@@ -302,6 +302,15 @@ Running log of decisions and open issues. Update this at the end of every sessio
   (`window.dispatchEvent`) instead of CDP `Input.dispatchKeyEvent`, which is focus-dependent and
   was not reaching the page; it also launches Chromium with the target URL directly.
 
+## 2026-10-09 — Phase E: chase camera
+
+- **D061** `ChaseCamera` now sets a **fixed offset** behind the car each frame instead of
+  `lerp`-ing world position. The old first-order lag trailed ~`speed/6` metres behind, so at
+  speed the car shrank toward the vanishing point (worse after the top-speed cap). Defaults
+  pulled in (`distance` 8→6, `height` 3.2→2.6, `lookHeight` 0.7→0.9, `speedFov` 18→6) and made
+  tunable via `?camDist`/`?camHeight`/`?camFov`/`?camSpeedFov`. Verified with the headless bench
+  (screenshot + 60 fps).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

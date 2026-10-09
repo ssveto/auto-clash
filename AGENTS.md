@@ -79,7 +79,8 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
 ### Host gotchas
 
 - The served host is **network mode by default** (it hosts a room). Add `?local=1` for
-  keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`.
+  keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`,
+  `?camDist` / `?camHeight` / `?camFov` / `?camSpeedFov` (chase camera).
 - Rapier's vehicle forward axis is **+Z** while our car forward is **−Z**, so engine force and
   steering are negated in `src/physics/vehicle.ts` (regression-tested — don't flip it back).
 - Brake-vs-reverse must use **signed** forward speed (`forwardSpeed()`), not speed magnitude, or
