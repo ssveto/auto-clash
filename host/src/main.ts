@@ -126,7 +126,15 @@ async function main(): Promise<void> {
       scene,
       cameras.map((chase) => chase.camera)
     );
-    hud.update(vehicles, { fps, frameMs: dt * 1000 });
+    const stats = renderer.stats();
+    hud.update(vehicles, {
+      fps,
+      frameMs: dt * 1000,
+      drawCalls: stats.drawCalls,
+      triangles: stats.triangles,
+      colliders: world.colliders.len(),
+      viewMs: stats.viewMs,
+    });
 
     requestAnimationFrame(frame);
   }

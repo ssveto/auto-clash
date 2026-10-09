@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (11) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (14) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (1) |
@@ -65,6 +65,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 - **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.6 s,
   top ≈ 198 km/h, radius@50 ≈ 9 m, brake 100→5 ≈ 31 m, roll ≈ 2°, and a ~18° handbrake slide.
+- **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
+  all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
 
 **Unverified — needs a real browser (the current gate):**
 
@@ -79,7 +81,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 **Phase C — verify + tune the city host**
 1. ~~Browser-verify spawn/no fall-through/snagging~~ **physics half done headlessly (D041)**;
    remaining: confirm the track *renders* correctly in a browser (`?track=banja_luka&local=1`).
-2. Bench 4-player city FPS (`?players=1` vs `?players=4`); add metrics to the HUD if needed.
+2. Bench 4-player city FPS (`?players=1` vs `?players=4`); the HUD now reports
+   draws/tris/colliders and per-view render ms (**D047/D048**), so one run gives the budget.
 3. ~~Rapier handling tuning pass~~ **envelope tuned + verified headlessly (D044–D046)**;
    subjective feel still wants a browser pass.
 4. ~~Check `trimesh` collider build time~~ **done: ~7 ms, no worker (D041)**.

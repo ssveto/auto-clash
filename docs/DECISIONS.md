@@ -193,6 +193,18 @@ Running log of decisions and open issues. Update this at the end of every sessio
   is primary and has diverged. Final "feel" still needs a browser; these are envelope/lock-in
   checks, not subjective ones.
 
+## 2026-10-09 — Phase C: bench instrumentation in the HUD
+
+- **D047** `ViewportRenderer` now accumulates draw statistics across all scissored viewports:
+  `renderer.info.autoReset = false` and a single `info.reset()` per frame (three otherwise
+  resets per `render()` call, so with N views you'd only see the last). `renderViews()` also
+  times each `renderer.render()` and `stats()` returns `{ drawCalls, triangles, viewMs }`.
+- **D048** The HUD shows a `draws / tris / colliders` line and a per-view `views … ms` line
+  alongside FPS and per-player speed/wheels; `colliders = world.colliders.len()`. The line
+  builder is a pure `hudLines(players, metrics)` so it is unit-tested in Node
+  (`host/test/hud.test.ts`) without a DOM. This is prep for the Phase C item 2 browser bench —
+  one run now yields frame rate *and* the draw/triangle/collider budget.
+
 ## Open issues (current)
 
 - Host **rendering** of the city track is still unverified in a browser — no headless GPU
