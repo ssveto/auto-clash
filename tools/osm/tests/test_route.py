@@ -10,7 +10,7 @@ from osmconv.build import build_track, preview_track
 from osmconv.config import TrackConfig
 from osmconv.geometry import Projection
 from osmconv.osm import OsmData, Way
-from osmconv.route import largest_component, longest_cycle
+from osmconv.route import largest_component, longest_cycle, raceway_loop
 
 
 def _grid() -> tuple[dict, float, float, float]:
@@ -186,6 +186,48 @@ class TestLongestCycle(unittest.TestCase):
         cycle = longest_cycle(data, Projection(lat0, lon0), only={"raceway"})
         # The big square encloses more area than the pit loop, so it wins.
         self.assertEqual(set(cycle), {1, 2, 3, 4})
+
+
+class TestRacewayLoop(unittest.TestCase):
+    lat0 = 45.0
+    lon0 = 9.0
+
+    def _data(self, points: dict[int, tuple[float, float]], ways: list[tuple[int, list[int]]]):
+        import math
+
+        data = OsmData()
+        m_lon = 111_320.0 * math.cos(math.radians(self.lat0))
+        for node_id, (x, z) in points.items():
+            data.nodes[node_id] = (self.lat0 - z / 111_320.0, self.lon0 + x / m_lon)
+        for way_id, nodes in ways:
+            data.ways[way_id] = Way(way_id, list(nodes), {"highway": "raceway"})
+        return data
+
+    def test_pit_chord_is_removed(self) -> None:
+        # A rectangle lap with a diagonal pit-lane chord across it. The chord makes A and C odd;
+        # the resolver must drop it and keep the four-corner loop.
+        points = {1: (0.0, 0.0), 2: (100.0, 0.0), 3: (100.0, 100.0), 4: (0.0, 100.0)}
+        ways = [(10, [1, 2]), (11, [2, 3]), (12, [3, 4]), (13, [4, 1]), (14, [1, 3])]
+        loop = raceway_loop(self._data(points, ways), Projection(self.lat0, self.lon0))
+        self.assertEqual(set(loop), {1, 2, 3, 4})
+
+    def test_figure_eight_visits_the_crossing_twice(self) -> None:
+        # Two triangles sharing a degree-4 crossing node: a closed trail through all six edges.
+        points = {0: (0.0, 0.0), 1: (100.0, 0.0), 2: (0.0, 100.0),
+                  3: (-100.0, 0.0), 4: (0.0, -100.0)}
+        ways = [(10, [0, 1]), (11, [1, 2]), (12, [2, 0]),
+                (20, [0, 3]), (21, [3, 4]), (22, [4, 0])]
+        loop = raceway_loop(self._data(points, ways), Projection(self.lat0, self.lon0))
+        self.assertGreaterEqual(loop.count(0), 2)
+        self.assertEqual(set(loop), {0, 1, 2, 3, 4})
+
+    def test_open_start_finish_is_closed(self) -> None:
+        # Three sides of a square form an open arc; the resolver joins the two ends.
+        points = {1: (0.0, 0.0), 2: (100.0, 0.0), 3: (100.0, 100.0), 4: (0.0, 100.0)}
+        ways = [(10, [1, 2]), (11, [2, 3]), (12, [3, 4])]
+        loop = raceway_loop(self._data(points, ways), Projection(self.lat0, self.lon0))
+        self.assertEqual(set(loop), {1, 2, 3, 4})
+        self.assertEqual(loop[0], loop[-1])
 
 
 if __name__ == "__main__":

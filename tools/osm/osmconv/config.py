@@ -40,6 +40,9 @@ class TrackConfig:
     origin_latlon: tuple[float, float] | None = None
     road_width_m: float = 8.0
     building_radius_m: float = 70.0
+    # Buildings whose footprint comes within road_width/2 + this margin of the racing line are
+    # dropped, so nothing is ever extruded on top of the road (a blocker at the start line).
+    building_road_clearance_m: float = 2.5
     max_buildings: int = 1200
     default_levels: int = 3
     lap_count: int = 3
@@ -93,6 +96,7 @@ class TrackConfig:
             origin_latlon=tuple(origin) if origin else None,
             road_width_m=float(raw.get("road_width_m", 8.0)),
             building_radius_m=float(raw.get("building_radius_m", 70.0)),
+            building_road_clearance_m=float(raw.get("building_road_clearance_m", 2.5)),
             max_buildings=int(raw.get("max_buildings", 1200)),
             default_levels=int(raw.get("default_levels", 3)),
             lap_count=int(raw.get("lap_count", 3)),

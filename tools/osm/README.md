@@ -9,13 +9,13 @@ Offline converter from OpenStreetMap data to the track content described in
 # 1. Download an extract (Overpass API). bbox = min_lat,min_lon,max_lat,max_lon
 python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 
-# 1b. Paris: roads only from OSM (buildings come from Overture, so skip Overpass buildings)
-python -m osmconv fetch --bbox 48.8480,2.3380,48.8640,2.3570 --roads-only --out data/paris_center_roads.json
+# 1b. City tracks: roads only from OSM (buildings come from Overture, so skip Overpass buildings)
+python -m osmconv fetch --bbox 48.8566,2.3400,48.8700,2.3600 --roads-only --out data/city_roads.json
 #     Buildings from Overture Maps (external fetch; the converter stays stdlib-only). The CLI
 #     lives in an isolated venv so nothing is added to the repo:
 python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps
-/tmp/ov/bin/overturemaps download --bbox=2.3380,48.8480,2.3570,48.8640 -f geojson \
-    --type=building -o data/paris_cite_buildings.geojson
+/tmp/ov/bin/overturemaps download --bbox=2.3400,48.8566,2.3600,48.8700 -f geojson \
+    --type=building -o data/city_buildings.geojson
 #     (bbox order differs: Overpass is min_lat,min_lon,max_lat,max_lon; Overture is W,S,E,N.)
 #     tools/osm/data/ is git-ignored; set `buildings_geojson` in the config to use the export.
 
@@ -74,8 +74,14 @@ them with shortest paths (Dijkstra), closing the loop:
   `finish_line` at a different spot is treated as the last gate, not a separate finish.
 - Run `preview` first and open the GeoJSON in <https://geojson.io> to check the loop.
 
-Alternatives when no route spec is given: `route_ways` (explicit OSM way ids, chained into a
-loop) or `auto_loop` (best-effort heuristic cycle).
+Alternatives when no route spec is given: `route_ways` (explicit OSM way ids) or `route_raceway`
+(auto-detect a permanent circuit) — both now resolve through the **raceway-loop** algorithm rather
+than a naive chain. It builds the largest connected **closed trail** (Eulerian subgraph): it joins
+a split start/finish, peels dead-end spurs to the 2-core, removes a minimum **T-join** (the
+pit-lane chord) and runs Hierholzer. That handles pit lanes, multi-layout venues and
+figure-of-eights (Suzuka) that a single-loop heuristic cannot; `way_ids` can name the circuit's
+ways explicitly (e.g. the members of an OSM `type=circuit` relation) and the resolver orders,
+reverses and de-spurs them. `auto_loop` remains a last-resort heuristic.
 
 ### Generating a route (optional)
 
@@ -84,9 +90,9 @@ compact loop with the most corners (two disjoint shortest paths, then rotated so
 on a straight). It is deterministic and writes a route GeoJSON you can feed straight to `build`:
 
 ```sh
-python -m osmconv genroute --osm data/paris_center_roads.json \
+python -m osmconv genroute --osm data/city_roads.json \
   --center 48.8565,2.3475 --radius 750 --min-length 2200 --max-length 3800 \
-  --name "Cité & Latin Quarter" --out configs/paris_cite.geojson
+  --name "My City Circuit" --out configs/city.geojson
 ```
 
 It is a convenience, **not** a substitute for a curated layout (a real circuit or a hand-traced
@@ -97,9 +103,11 @@ length; `--center` picks the neighbourhood.
 
 `configs/invalides.json` (the Formula E **Circuit des Invalides** — a hand-traced route GeoJSON
 around Les Invalides), `configs/linas.json` (the **Autodrome de Linas-Montlhéry** —
-`route_ways` pointing at the closed OSM `highway=raceway` oval) and `configs/laguna_seca.json`
-(**Laguna Seca** — `route_raceway` auto-detects the loop) build real layouts. Fetch/build commands
-are in `docs/PLAN.md`; the wider wish-list of famous circuits is in
+`route_ways` pointing at the closed OSM `highway=raceway` oval), `configs/laguna_seca.json`,
+`configs/suzuka.json`, `configs/brands_hatch.json`, `configs/interlagos.json` and
+`configs/imola.json` (`route_raceway` finds the main loop) and `configs/monaco.json` /
+`configs/macau.json` (`route_ways` = the OSM `type=circuit` relation's member ways) build real
+circuits. Fetch/build commands are in `docs/PLAN.md`; the wider wish-list is in
 [`docs/TRACKS.md`](../../docs/TRACKS.md).
 
 ## Config
@@ -110,11 +118,12 @@ are in `docs/PLAN.md`; the wider wish-list of famous circuits is in
 |---|---|
 | `bbox` | fetch bounds; also the default projection origin |
 | `route_geojson` | route spec (typed points or a traced LineString). **Preferred** |
-| `route_ways` | explicit OSM way ids; overrides `route_geojson` |
-| `route_raceway` | auto-detect the largest `highway=raceway` loop (single-layout permanent circuits) |
+| `route_ways` | explicit OSM way ids; the raceway-loop resolver orders them into a circuit |
+| `route_raceway` | find the main `highway=raceway` loop (permanent circuits, incl. figure-8s) |
 | `origin_latlon` | local (0,0) origin; defaults to the bbox centre |
 | `road_width_m` | road ribbon width |
 | `building_radius_m` | only extrude buildings within this distance of the route |
+| `building_road_clearance_m` | drop a building that comes this close (beyond road half-width) to the racing line (default 2.5) |
 | `max_buildings` | cap on extruded buildings |
 | `default_levels` | fallback building height (`levels * 3 m`) when tags are missing |
 | `checkpoint_spacing_m` | gate spacing when the route spec has no typed checkpoints |

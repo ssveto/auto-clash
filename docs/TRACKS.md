@@ -11,14 +11,16 @@ straights. Tracks are built from OpenStreetMap (roads/`highway=raceway`) + Overt
 |---|---|---|---|
 | **Trace** | `route_geojson` (a hand-drawn LineString) | Street circuits (Monaco, Invalides, Macau) | High — you draw the line |
 | **Explicit ways** | `route_ways: [ids…]` | A permanent circuit whose segments you pick | High — exact, but you must find the ids |
-| **Auto raceway** | `route_raceway: true` | A permanent circuit that is **one** connected raceway loop | Medium — see caveat below |
+| **Auto raceway** | `route_raceway: true` | A permanent circuit made of `highway=raceway` ways | High — raceway-loop resolver (D070) |
+| **Relation ways** | `route_ways: [ids…]` from a `type=circuit` relation | A mapped circuit (Monaco, Macau) | High — exact way list, resolver orders it |
 | **Generated** | `osmconv genroute` | New technical loops through any city's streets | High — but not a real circuit |
 
-**Caveat (auto raceway).** `route_raceway` snaps nearby raceway nodes and takes the loop enclosing
-the largest area. It works for single-layout circuits (Laguna Seca ✓, Linas ✓) but is **unreliable
-when a venue has several layouts or shared segments** — Monza has the banked oval *and* the GP loop;
-Brands Hatch has Indy *and* GP; Spa/Suzuka/Interlagos fragment across ways. Those need `route_ways`
-or a trace.
+**Note (raceway-loop).** `route_raceway` builds the largest connected **closed trail** over the
+raceway ways: it joins a split start/finish, peels spurs to the 2-core, removes a minimum **T-join**
+(the pit-lane chord) and runs Hierholzer. This handles multi-layout venues and figure-of-eights
+(Suzuka) that a single-loop area heuristic could not, and it rejects tracks with too few corners.
+For a mapped circuit whose ways don't share nodes cleanly (Monaco), take the `type=circuit`
+relation's member way ids and pass them as `route_ways` — the resolver does the ordering.
 
 **Elevation is ignored** (D043) — tracks are flat. Circuits whose character is vertical
 (Nordschleife, Spa, Bathurst, Laguna's Corkscrew) lose that dimension; corner-rich layouts still
@@ -29,13 +31,29 @@ elevation.
 
 ## Already built
 
-| Track | Where | Real length | Method |
+| Track | Where | Built length | Method |
 |---|---|---|---|
 | `race_track` (Race Track Circuit) | Banja Luka | 2.5 km | trace |
-| `paris_cite` (Cité & Latin Quarter) | Paris | 3.3 km | genroute |
-| `invalides` (Circuit des Invalides) | Paris | 1.93 km / 14 turns | trace |
+| `invalides` (Circuit des Invalides) | Paris | 1.84 km | trace |
 | `linas` (Autodrome de Linas-Montlhéry) | France | 2.55 km oval | explicit ways |
-| `laguna_seca` | USA | 3.60 km | auto raceway ✓ |
+| `laguna_seca` | USA | 3.60 km | raceway loop |
+| **`suzuka`** | Japan | 5.96 km | raceway loop (figure-8) |
+| **`monaco`** (Circuit de Monaco) | Monaco | 3.32 km | relation ways (trace) |
+| **`brands_hatch`** (Brands Hatch GP) | UK | 3.90 km | raceway loop |
+| **`interlagos`** (Autódromo José Carlos Pace) | Brazil | 4.27 km | raceway loop |
+| **`imola`** (Autodromo Enzo e Dino Ferrari) | Italy | 4.77 km | raceway loop |
+| **`macau`** (Circuito da Guia) | Macau | 6.10 km | relation ways (trace) |
+
+`paris_cite` (a `genroute` loop through central Paris) was **deleted** — 28 "corners" that were
+mostly shallow, so it drove as a long straight. We now prefer fewer, corner-dense circuits.
+
+**Method note (D070).** `route_raceway` no longer uses the area heuristic (`longest_cycle`); it uses
+the **raceway-loop** resolver, which finds the largest connected **closed trail** (Eulerian
+subgraph) — robust to pit-lane chords, a split start/finish and figure-of-eights. `route_ways`
+(Monaco/Macau, from the OSM `type=circuit` relation) routes through the same resolver, so the
+"explicit ways" list only has to name the circuit's ways; ordering, reversal and pit spurs are
+handled. Both were needed because multi-layout/fragmented venues (`route_raceway` old) and naive
+way chaining gave partial or doubled laps.
 
 ## Permanent circuits (worldwide)
 
@@ -91,16 +109,19 @@ Street circuits aren't `highway=raceway`; they're public roads, so they need a t
 
 ## Recommended next batch (fun-first)
 
-1. **Suzuka** — the single best layout for a driving game (explicit ways).
-2. **Monaco** — the most famous street circuit (trace).
-3. **Brands Hatch GP** — compact, corner-rich, short lap (explicit ways).
-4. **Interlagos** — punchy and short (explicit ways).
-5. **Imola** or **Mugello** — flowing Italian circuits (explicit ways).
-6. **Macau Guia** — the ultimate technical challenge (trace).
+The corner-dense batch is **built** (Suzuka, Monaco, Brands Hatch, Interlagos, Imola, Macau — D070).
+Next, still fun-first:
 
-For permanent circuits the work is **finding and chaining the right `highway=raceway` way ids**
-(`osmconv inspect` + a small probe script); for street circuits it is **tracing the published map**
-and checking it with `osmconv preview` (target length + gate count).
+1. **Mount Panorama (Bathurst)** — a public-road circuit; `trace` (probe aleady fetched).
+2. **Pau** — old-school French street circuit, all walls; `trace`.
+3. **Zandvoort** — Tarzan + banked Hugenholtz; `route_raceway`.
+4. **Watkins Glen** — fast esses, the Boot; `route_raceway`.
+5. **Spa-Francorchamps** — Eau Rouge (elevation lost); `route_raceway`.
+6. **Monza** — the GP loop, not the oval; `route_raceway`.
+
+For permanent circuits you just pick the venue bbox and set `route_raceway: true` (the resolver
+finds the lap); for street circuits, either trace the published map (`osmconv preview` to check
+length/gates) or take the `type=circuit` relation's member ways as `route_ways`.
 
 ## Attribution
 

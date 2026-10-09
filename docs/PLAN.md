@@ -42,7 +42,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 | `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (42) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
-| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (7) |
+| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
 | `game/` | Godot host, **archived** | Godot 4.7 GDScript | headless smoke |
 | `tools/nfs/` | NFS pipeline, **deferred** | Python | — |
 
@@ -93,14 +93,18 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
   manifest degrades to the arena. `?start=1` skips the menu (bench).
-- **Current content: five tracks** — `race_track` ("Race Track Circuit", 2.5 km, traced GeoJSON,
-  313 buildings); **`paris_cite`** ("Cité & Latin Quarter", 3.3 km, **28 sharp corners**, 1338
-  buildings); **`invalides`** (the Formula E **Circuit des Invalides**, 1.84 km / 14 gates, clockwise
-  around Les Invalides); **`linas`** (the **Autodrome de Linas-Montlhéry** 2.55 km banked oval,
-  built from OSM `highway=raceway`); and **`laguna_seca`** (3.35 km, `route_raceway` auto-detect).
-  The converter learned **LineString route specs** (`is_closed_loop`), snaps to the **largest
-  connected** drivable component, can **generate** a twisty loop (D067), and can **auto-detect a
-  raceway circuit** (D069). A wish-list of famous circuits is in [`docs/TRACKS.md`](TRACKS.md).
+- **Current content: ten tracks** — five city/curated layouts (`race_track` 2.5 km,
+  `invalides` 1.84 km ePrix, `linas` 2.55 km oval, `laguna_seca` 3.60 km, plus the traced
+  Banja-Luka `race_track`) and **six real circuits** added for their corner density (D070):
+  **`suzuka`** (5.96 km, the figure-of-eight), **`monaco`** (3.32 km street circuit),
+  **`brands_hatch`** (3.90 km GP), **`interlagos`** (4.27 km), **`imola`** (4.77 km) and
+  **`macau`** (6.10 km, the tightest street circuit). The permanent circuits resolve through the
+  new **raceway-loop** algorithm (D070) — a closed-trail search robust to pit chords, a split
+  start/finish and figure-of-eights; `monaco`/`macau` use the OSM `type=circuit` relation's
+  explicit ways. Tracks without many corners were rejected ([`docs/TRACKS.md`](TRACKS.md));
+  `paris_cite` was **deleted** (too few meaningful corners for its size). The converter also
+  learned a **building–road clearance** filter (D071) so nothing is ever extruded onto the racing
+  line (fixes the blocker at Laguna Seca's start).
 - **Stylized building materials** (`tools/osm`): buildings are flat tag-driven colours
   (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
   window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps
@@ -110,9 +114,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   bbox GeoJSON** (`buildings_geojson`), normalised into a `Building` model shared with OSM.
   `building_roofs` are now actual gable/hip/**mansard**/pyramid geometry, driven by a configurable
   default policy (`default_roof_shape` + `roof_bands`) because roof tags are sparse in the data.
-  Collision stays flat-topped. `fetch --roads-only` avoids Overpass timeouts. `paris_cite` is a
-  deliberately twisty central-Paris loop verified at **60 fps** 4-player, 92 draws / 156k tris;
-  details D065.
+  Collision stays flat-topped. `fetch --roads-only` avoids Overpass timeouts. The circuit tracks
+  (D070) all use Overture buildings; details D065.
 
 **Still unverified:**
 
@@ -163,13 +166,30 @@ python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 python -m osmconv build --osm city.json --config configs/race_track.json --out ../../host/content/race_track
 python -m osmconv manifest --dir ../../host/content
 
-# Paris: roads from OSM (highways only), buildings from Overture (external fetch, not a repo dep)
-python -m osmconv fetch --bbox 48.8480,2.3380,48.8640,2.3570 --roads-only --out data/paris_center_roads.json
-python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps        # one-off, isolated
-/tmp/ov/bin/overturemaps download --bbox=2.3380,48.8480,2.3570,48.8640 -f geojson \
-    --type=building -o data/paris_cite_buildings.geojson
-python -m osmconv build --osm data/paris_center_roads.json \
-    --config configs/paris_cite.json --out ../../host/content/paris_cite
+# Real circuits (D070). Permanent circuits: an Overpass extract + Overture buildings; the config
+# sets `route_raceway: true` and the new raceway-loop resolver finds the lap. Street circuits
+# (Monaco/Macau) build from the OSM `type=circuit` relation's explicit ways (`route_ways`).
+python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps       # one-off, isolated
+# Suzuka / Brands Hatch: roads+buildings straight from Overpass (full extract)
+python -m osmconv fetch --bbox 34.8349,136.5203,34.8594,136.5559 --out data/suzuka_full.json
+python -m osmconv build --osm data/suzuka_full.json --config configs/suzuka.json --out ../../host/content/suzuka
+python -m osmconv fetch --bbox 51.3363,0.2357,51.3808,0.2823 --out data/brands_hatch_full.json
+python -m osmconv build --osm data/brands_hatch_full.json --config configs/brands_hatch.json --out ../../host/content/brands_hatch
+# Interlagos / Imola: light roads-only extract + Overture buildings
+python -m osmconv fetch --bbox -23.7135,-46.7118,-23.6649,-46.6823 --roads-only --out data/interlagos_roads.json
+/tmp/ov/bin/overturemaps download --bbox=-46.7118,-23.7135,-46.6823,-23.6649 -f geojson \
+    --type=building -o data/interlagos_buildings.geojson
+python -m osmconv build --osm data/interlagos_roads.json --config configs/interlagos.json --out ../../host/content/interlagos
+python -m osmconv fetch --bbox 44.3044,11.6924,44.3521,11.7373 --roads-only --out data/imola_roads.json
+/tmp/ov/bin/overturemaps download --bbox=11.6924,44.3044,11.7373,44.3521 -f geojson \
+    --type=building -o data/imola_buildings.geojson
+python -m osmconv build --osm data/imola_roads.json --config configs/imola.json --out ../../host/content/imola
+# Monaco (OSM roads+buildings) and Macau (OSM roads + Overture buildings); way ids live in the configs
+python -m osmconv fetch --bbox 43.7300,7.4150,43.7420,7.4350 --out data/monaco_full.json
+python -m osmconv build --osm data/monaco_full.json --config configs/monaco.json --out ../../host/content/monaco
+/tmp/ov/bin/overturemaps download --bbox=113.5350,22.1850,113.5600,22.2050 -f geojson \
+    --type=building -o data/macau_buildings.geojson
+python -m osmconv build --osm data/macau_roads.json --config configs/macau.json --out ../../host/content/macau
 python -m osmconv manifest --dir ../../host/content
 
 # Curated circuits: Invalides (hand-traced street circuit) and Linas-Montlhery (OSM raceway oval)
@@ -203,6 +223,13 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
   `?camDist`/`?camHeight`/`?camFov`/`?camSpeedFov`.
 - The menu's track list comes from `content/manifest.json` (`osmconv manifest --dir host/content`);
   missing/invalid entries are skipped, never a crash.
+- **Permanent circuits use the raceway-loop resolver** (`route.raceway_loop`, D070), not a plain
+  way chain: it closes a split start/finish, peels spurs to the 2-core, removes a min **T-join**
+  (pit chords) and returns the largest connected **closed trail** (so figure-of-eights like Suzuka
+  work). `route_ways` routes through it too, so explicit relation ways (Monaco/Macau) build cleanly.
+- **Buildings are kept off the racing line** (`building_road_clearance_m`, D071): a footprint that
+  covers the road (or comes within road-half + margin) is dropped, so no OSM/Overture building is
+  extruded over the start straight.
 - **Car forward is −Z.** The custom vehicle applies forces directly (no Rapier controller), so the
   engine/steering sign lives in `host/src/physics/vehicle.ts` and is regression-tested
   (`throttle drives forward (-Z) and steer +1 turns right`) — don't flip it.

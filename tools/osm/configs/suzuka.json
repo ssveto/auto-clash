@@ -1,0 +1,17 @@
+{
+  "name": "Suzuka Circuit",
+  "bbox": [34.8349, 136.5203, 34.8594, 136.5559],
+  "origin_latlon": [34.84715, 136.53810],
+  "route_raceway": true,
+  "road_width_m": 14.0,
+  "building_radius_m": 150.0,
+  "max_buildings": 350,
+  "default_levels": 2,
+  "lap_count": 3,
+  "smooth_iterations": 2,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.12,
+  "default_roof_shape": "gable"
+}

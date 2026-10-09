@@ -442,9 +442,18 @@ def osm_buildings(data: OsmData, projection: Projection) -> list[Building]:
 
 
 def _select_buildings(
-    buildings: list[Building], route: list[tuple[float, float]], radius_m: float, max_count: int
+    buildings: list[Building],
+    route: list[tuple[float, float]],
+    radius_m: float,
+    max_count: int,
+    clearance_m: float = 0.0,
 ) -> list[Building]:
-    """Keep buildings whose centroid is within `radius_m` of the route, capped at `max_count`."""
+    """Keep buildings whose centroid is within `radius_m` of the route, capped at `max_count`.
+
+    `clearance_m` (typically road half-width + a margin) drops any building that would sit on the
+    racing line: a building is skipped when a route point falls inside its footprint or within the
+    clearance of one of its edges. This is what stops a converted OSM/Overture footprint from
+    becoming a wall across the start straight."""
     selected: list[Building] = []
     for building in buildings:
         outline = building.outline
@@ -454,10 +463,55 @@ def _select_buildings(
         )
         if _min_distance(centroid, route) > radius_m:
             continue
+        if clearance_m > 0 and _overlaps_route(outline, route, clearance_m):
+            continue
         selected.append(building)
         if len(selected) >= max_count:
             break
     return selected
+
+
+def _overlaps_route(
+    outline: list[tuple[float, float]], route: list[tuple[float, float]], clearance_m: float
+) -> bool:
+    """True if any route point lies inside the footprint, or within `clearance_m` of an edge."""
+    if len(outline) < 3:
+        return False
+    edges = [
+        (outline[i], outline[(i + 1) % len(outline)]) for i in range(len(outline))
+    ]
+    for point in route:
+        for a, b in edges:
+            if _point_segment_distance(point, a, b) <= clearance_m:
+                return True
+        if _point_in_polygon(point, outline):
+            return True
+    return False
+
+
+def _point_segment_distance(
+    point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]
+) -> float:
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    length_sq = dx * dx + dz * dz
+    if length_sq <= 1e-9:
+        return _dist(point, a)
+    t = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dz) / length_sq
+    t = max(0.0, min(1.0, t))
+    return _dist(point, (a[0] + t * dx, a[1] + t * dz))
+
+
+def _point_in_polygon(point: tuple[float, float], polygon: list[tuple[float, float]]) -> bool:
+    inside = False
+    count = len(polygon)
+    for i in range(count):
+        ax, az = polygon[i]
+        bx, bz = polygon[(i + 1) % count]
+        if (az > point[1]) != (bz > point[1]):
+            x_at = ax + (point[1] - az) / (bz - az) * (bx - ax)
+            if point[0] < x_at:
+                inside = not inside
+    return inside
 
 
 def buildings_mesh(
@@ -466,12 +520,13 @@ def buildings_mesh(
     radius_m: float,
     max_count: int,
     default_levels: int,
+    clearance_m: float = 0.0,
 ) -> Mesh:
     """Flat-topped closed solids used for collision (roofs are cosmetic and omitted here)."""
     positions: list[float] = []
     normals: list[float] = []
     indices: list[int] = []
-    for building in _select_buildings(buildings, route, radius_m, max_count):
+    for building in _select_buildings(buildings, route, radius_m, max_count, clearance_m):
         _extrude_footprint(
             building.outline,
             _building_height(building, default_levels),
@@ -685,6 +740,7 @@ def buildings_visual(
     default_levels: int,
     facade_tile_m: float = 3.0,
     roof_policy: RoofPolicy | None = None,
+    clearance_m: float = 0.0,
 ) -> tuple[Mesh, Mesh]:
     """Buildings as coloured wall/roof meshes (vertex colours + shared emissive facade).
 
@@ -696,7 +752,7 @@ def buildings_visual(
     # One texture tile covers FACADE_CELLS windows (see textures.facade_png).
     span = max(0.5, facade_tile_m * FACADE_CELLS)
 
-    for building in _select_buildings(buildings, route, radius_m, max_count):
+    for building in _select_buildings(buildings, route, radius_m, max_count, clearance_m):
         height = _building_height(building, default_levels)
         wall_color = building.wall_color or _palette_color(building.occupancy)
         roof_color = building.roof_color or _roof_color(wall_color)

@@ -451,6 +451,31 @@ Running log of decisions and open issues. Update this at the end of every sessio
   to find the building collider by name (`col_wall*`) instead of "the largest mesh" — a sparse
   circuit has a bigger road mesh than its buildings.
 
+## 2026-10-09 — Phase D: six real circuits + raceway-loop resolver
+
+- **D070** Replaced the area heuristic (`route.longest_cycle`) with **`route.raceway_loop`** for both
+  `route_raceway` and `route_ways`. OSM maps a circuit as `highway=raceway` ways with pit lanes and
+  alternate layouts attached as chords, and the start/finish often split. A lap is a **closed
+  trail** (each edge once), so the resolver builds the largest connected Eulerian subgraph: join the
+  open ends (two wherever they are; more when they cluster at one point), peel dangling spurs to the
+  2-core, remove a minimum **T-join** (the odd-degree vertices left by the pit chords), choosing the
+  join that leaves the largest connected component, then Hierholzer. This gets Suzuka's
+  **figure-of-eight** (5.74 km vs 5.81 real) and multi-layout venues the old heuristic missed.
+  Six corner-dense circuits added (built length / real): **`suzuka`** 5.96/5.81 km,
+  **`brands_hatch`** 3.90/3.92, **`interlagos`** 4.27/4.31, **`imola`** 4.77/4.91,
+  **`monaco`** 3.32/3.34, **`macau`** 6.10/6.12. Monaco/Macau build from the OSM `type=circuit`
+  relation's explicit member ways (`monaco.json`/`macau.json`); the permanent circuits use
+  `route_raceway: true`. **Deleted `paris_cite`** — a `genroute` loop whose 28 "corners" were
+  mostly shallow, so it drove as a long straight; fun is corners, so it was removed rather than
+  padded out. `docs/TRACKS.md` is updated with the built list and the next fun-first batch.
+- **D071** Building–**road clearance**: `building_road_clearance_m` (default 2.5 m) drops any
+  building whose footprint covers the racing line (a route point inside it) or comes within
+  road-half + margin of it, in both the visual and collision meshes. This fixes **Laguna Seca**,
+  where a converted footprint sat across the start straight. `_overlaps_route` uses
+  point-in-polygon plus point-to-edge distance.
+  Tests: `tools/osm/tests/test_route.py` adds the raceway-loop cases (pit chord removed, figure-8,
+  open start/finish closed) — **30 converter tests**, all green.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -463,5 +488,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
   richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
-- Track select is in (`/game/` menu, D062); four tracks load — `race_track`, `paris_cite`,
-  `invalides` and `linas` (D067/D068). A **car select** and more cities remain.
+- Track select is in (`/game/` menu, D062); **ten tracks** load — `race_track`, `invalides`,
+  `linas`, `laguna_seca` plus the six real circuits (D070). A **car select** and more cities remain.
+- The permanent-circuit laps are flat (elevation ignored, D043); Suzuka's crossover and Monaco's
+  climb/tunnel lose their vertical character. Worth revisiting if/when elevation lands.

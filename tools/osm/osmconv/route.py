@@ -156,6 +156,320 @@ def longest_cycle(
     return best
 
 
+def _merge_coincident(
+    data: OsmData, projection: Projection, node_ids: set[int], snap_m: float
+) -> dict[int, int]:
+    """Union-find that merges nodes closer than `snap_m` (OSM often splits a junction into two
+    coincident nodes). Returns node -> representative."""
+    parent = {node: node for node in node_ids}
+
+    def find(node: int) -> int:
+        root = node
+        while parent[root] != root:
+            root = parent[root]
+        while parent[node] != root:
+            parent[node], node = root, parent[node]
+        return root
+
+    if snap_m > 0:
+        xy = {node: projection.to_xy(*data.nodes[node]) for node in node_ids}
+        cell = max(snap_m, 1.0)
+        grid: dict[tuple[int, int], list[int]] = {}
+        for node in node_ids:
+            x, z = xy[node]
+            grid.setdefault((int(x // cell), int(z // cell)), []).append(node)
+        for (cx, cz), bucket in grid.items():
+            for dx in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    other = grid.get((cx + dx, cz + dz))
+                    if other is None:
+                        continue
+                    for a in bucket:
+                        for b in other:
+                            if a < b and math.hypot(
+                                xy[a][0] - xy[b][0], xy[a][1] - xy[b][1]
+                            ) <= snap_m:
+                                ra, rb = find(a), find(b)
+                                if ra != rb:
+                                    parent[ra] = rb
+    return {node: find(node) for node in node_ids}
+
+
+def _join(
+    data: OsmData,
+    projection: Projection,
+    adjacency: dict[int, set[int]],
+    lengths: dict[tuple[int, int], float],
+    a: int,
+    b: int,
+) -> None:
+    """Add a straight closing edge between two open ends."""
+    key = (a, b) if a < b else (b, a)
+    x, z = projection.to_xy(*data.nodes[a])
+    ex, ez = projection.to_xy(*data.nodes[b])
+    lengths[key] = math.hypot(x - ex, z - ez)
+    adjacency[a].add(b)
+    adjacency[b].add(a)
+
+
+def _largest_component(
+    adjacency: dict[int, set[int]], lengths: dict[tuple[int, int], float]
+) -> set[int]:
+    seen: set[int] = set()
+    best: set[int] = set()
+    best_length = -1.0
+    for start in adjacency:
+        if start in seen:
+            continue
+        stack = [start]
+        seen.add(start)
+        component = {start}
+        while stack:
+            node = stack.pop()
+            for neighbour in adjacency[node]:
+                if neighbour not in seen:
+                    seen.add(neighbour)
+                    component.add(neighbour)
+                    stack.append(neighbour)
+        length = sum(
+            lengths[(a, b)]
+            for a in component
+            for b in adjacency[a]
+            if a < b and (a, b) in lengths
+        )
+        if length > best_length:
+            best_length = length
+            best = component
+    return best
+
+
+def _dijkstra_tree(
+    adjacency: dict[int, set[int]], lengths: dict[tuple[int, int], float], start: int
+) -> tuple[dict[int, float], dict[int, int]]:
+    distances: dict[int, float] = {start: 0.0}
+    previous: dict[int, int] = {}
+    queue: list[tuple[float, int]] = [(0.0, start)]
+    visited: set[int] = set()
+    while queue:
+        distance, node = heapq.heappop(queue)
+        if node in visited:
+            continue
+        visited.add(node)
+        for neighbour in adjacency.get(node, ()):
+            key = (node, neighbour) if node < neighbour else (neighbour, node)
+            candidate = distance + lengths[key]
+            if candidate < distances.get(neighbour, float("inf")):
+                distances[neighbour] = candidate
+                previous[neighbour] = node
+                heapq.heappush(queue, (candidate, neighbour))
+    return distances, previous
+
+
+def _pairings(items: list[int]):
+    """All perfect matchings of an even-length list (small T only)."""
+    if not items:
+        yield []
+        return
+    first = items[0]
+    for index in range(1, len(items)):
+        partner = items[index]
+        rest = items[1:index] + items[index + 1 :]
+        for tail in _pairings(rest):
+            yield [(first, partner), *tail]
+
+
+def _hierholzer_walk(adjacency: dict[int, set[int]], start: int) -> list[int]:
+    """Ordered node sequence of an Eulerian circuit (all degrees even, connected)."""
+    local = {node: set(neighbours) for node, neighbours in adjacency.items()}
+    stack = [start]
+    out: list[int] = []
+    while stack:
+        node = stack[-1]
+        if local.get(node):
+            neighbour = local[node].pop()
+            local[neighbour].discard(node)
+            stack.append(neighbour)
+        else:
+            out.append(stack.pop())
+    out.reverse()
+    return out
+
+
+def raceway_loop(
+    data: OsmData,
+    projection: Projection,
+    way_ids: list[int] | None = None,
+    only: set[str] | None = None,
+    snap_m: float = 0.0,
+    max_join_nodes: int = 14,
+) -> list[int]:
+    """The racing loop of a permanent circuit as an ordered closed trail of node ids.
+
+    Permanent circuits are mapped as `highway=raceway` ways meeting at junctions, with pit lanes
+    and alternate layouts attached as chords. A lap is a **closed trail** (each track edge once);
+    a figure-of-eight visits its crossing twice. This finds the largest connected Eulerian
+    subgraph:
+
+    1. Build the graph over the selected ways (optionally merging coincident nodes).
+    2. Take the largest component and join its two open ends (the start/finish is often split).
+    3. Pit lanes / layout links leave odd-degree nodes; remove a minimum **T-join** so every
+       degree is even, choosing the join that leaves the largest connected Eulerian component
+       (the circuit).
+    4. Hierholzer gives the lap order.
+
+    `way_ids` selects explicit ways; otherwise `only` filters by highway type (e.g.
+    `{"raceway"}`). Returns [] when no loop is found."""
+    if way_ids is not None:
+        selected = [data.ways[w] for w in way_ids if w in data.ways and len(data.ways[w].nodes) >= 2]
+    else:
+        selected = [
+            way
+            for way in data.ways.values()
+            if len(way.nodes) >= 2
+            and way.highway in DRIVABLE
+            and (only is None or way.highway in only)
+        ]
+    if not selected:
+        return []
+
+    node_ids = {node for way in selected for node in way.nodes if node in data.nodes}
+    if not node_ids:
+        return []
+    representative = _merge_coincident(data, projection, node_ids, snap_m)
+
+    lengths: dict[tuple[int, int], float] = {}
+    for way in selected:
+        sequence: list[int] = []
+        for node in way.nodes:
+            if node not in representative:
+                continue
+            merged = representative[node]
+            if not sequence or sequence[-1] != merged:
+                sequence.append(merged)
+        for a, b in zip(sequence, sequence[1:]):
+            if a == b:
+                continue
+            key = (a, b) if a < b else (b, a)
+            x, z = projection.to_xy(*data.nodes[a])
+            ex, ez = projection.to_xy(*data.nodes[b])
+            length = math.hypot(x - ex, z - ez)
+            if key not in lengths or length < lengths[key]:
+                lengths[key] = length
+
+    adjacency: dict[int, set[int]] = {}
+    for a, b in lengths:
+        adjacency.setdefault(a, set()).add(b)
+        adjacency.setdefault(b, set()).add(a)
+    if not adjacency:
+        return []
+
+    # If the circuit is an open arc (the start/finish is mapped as a split), the largest component
+    # has open ends. Join them before peeling spurs: two ends are joined wherever they are (the
+    # start/finish gap); more than two are joined only when they cluster (a split start/finish
+    # mapped as several stubs around one point, e.g. the Monaco relation).
+    component = _largest_component(adjacency, lengths)
+    adjacency = {n: {m for m in adjacency[n] if m in component} for n in component}
+    lengths = {k: v for k, v in lengths.items() if k[0] in component and k[1] in component}
+
+    ends = [node for node in adjacency if len(adjacency[node]) == 1]
+    if len(ends) == 2:
+        _join(data, projection, adjacency, lengths, ends[0], ends[1])
+    elif len(ends) > 2:
+        positions = [projection.to_xy(*data.nodes[node]) for node in ends]
+        spread = max(
+            math.hypot(a[0] - b[0], a[1] - b[1]) for a in positions for b in positions
+        )
+        if spread <= 60.0:
+            for a, b in zip(ends, ends[1:]):
+                _join(data, projection, adjacency, lengths, a, b)
+        else:
+            return []
+
+    # Peel dangling spurs (short dead-ends in the mapping) down to the 2-core.
+    changed = True
+    while changed:
+        changed = False
+        for node in list(adjacency):
+            if len(adjacency[node]) == 1:
+                neighbour = next(iter(adjacency[node]))
+                adjacency[neighbour].discard(node)
+                del adjacency[node]
+                lengths.pop((node, neighbour) if node < neighbour else (neighbour, node), None)
+                changed = True
+    if not adjacency:
+        return []
+
+    component = _largest_component(adjacency, lengths)
+    adjacency = {n: {m for m in adjacency[n] if m in component} for n in component}
+    lengths = {k: v for k, v in lengths.items() if k[0] in component and k[1] in component}
+
+    # Any remaining open ends mean a genuinely broken circuit; fall back.
+    ends = [node for node in adjacency if len(adjacency[node]) == 1]
+    if len(ends) == 2:
+        _join(data, projection, adjacency, lengths, ends[0], ends[1])
+    elif ends:
+        return []
+
+    odd = sorted(node for node in component if len(adjacency[node]) % 2 == 1)
+    if not odd:
+        return _hierholzer_walk(adjacency, next(iter(component)))
+    if len(odd) > max_join_nodes:
+        return []
+
+    trees = {node: _dijkstra_tree(adjacency, lengths, node) for node in odd}
+
+    def path_edges(start: int, goal: int) -> set[tuple[int, int]]:
+        previous = trees[start][1]
+        edges: set[tuple[int, int]] = set()
+        node = goal
+        while node != start:
+            parent = previous[node]
+            edges.add((node, parent) if node < parent else (parent, node))
+            node = parent
+        return edges
+
+    best_edges: set[tuple[int, int]] | None = None
+    best_length = -1.0
+    cache: dict[frozenset[tuple[int, int]], float] = {}
+    for matching in _pairings(odd):
+        removal: set[tuple[int, int]] = set()
+        for a, b in matching:
+            removal |= path_edges(a, b)
+        key = frozenset(removal)
+        if key in cache:
+            if cache[key] > best_length:
+                best_length = cache[key]
+            continue
+        kept = {edge: length for edge, length in lengths.items() if edge not in removal}
+        kept_adjacency: dict[int, set[int]] = {}
+        for a, b in kept:
+            kept_adjacency.setdefault(a, set()).add(b)
+            kept_adjacency.setdefault(b, set()).add(a)
+        candidate = _largest_component(kept_adjacency, kept)
+        if not candidate:
+            cache[key] = 0.0
+            continue
+        length = sum(
+            kept[(a, b)] for a in candidate for b in kept_adjacency[a] if a < b
+        )
+        cache[key] = length
+        if length > best_length:
+            best_length = length
+            best_edges = kept
+
+    if not best_edges:
+        return []
+    kept_adjacency = {}
+    for a, b in best_edges:
+        kept_adjacency.setdefault(a, set()).add(b)
+        kept_adjacency.setdefault(b, set()).add(a)
+    circuit = _largest_component(kept_adjacency, best_edges)
+    if not circuit:
+        return []
+    sub = {n: {m for m in kept_adjacency[n] if m in circuit} for n in circuit}
+    return _hierholzer_walk(sub, next(iter(circuit)))
+
+
 def _polygon_area(points: list[tuple[float, float]]) -> float:
     total = 0.0
     for (x1, z1), (x2, z2) in zip(points, points[1:] + points[:1]):

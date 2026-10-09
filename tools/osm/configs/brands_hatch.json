@@ -1,0 +1,17 @@
+{
+  "name": "Brands Hatch GP",
+  "bbox": [51.3363, 0.2357, 51.3808, 0.2823],
+  "origin_latlon": [51.35855, 0.25900],
+  "route_raceway": true,
+  "road_width_m": 12.0,
+  "building_radius_m": 150.0,
+  "max_buildings": 300,
+  "default_levels": 2,
+  "lap_count": 4,
+  "smooth_iterations": 2,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.12,
+  "default_roof_shape": "gable"
+}

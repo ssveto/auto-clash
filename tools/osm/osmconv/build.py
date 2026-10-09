@@ -27,7 +27,7 @@ from .geometry import (
 from .gltf import Mesh, Texture, write_glb
 from .osm import OsmData, load_osm
 from .overture import load_buildings
-from .route import DRIVABLE, auto_loop, chain_ways, longest_cycle, resolve_route
+from .route import DRIVABLE, auto_loop, chain_ways, raceway_loop, resolve_route
 from .textures import facade_png
 
 ROAD_Y = 0.05
@@ -62,12 +62,15 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
     road = road_mesh(centerline, half_width, ROAD_Y)
     ground = ground_mesh(centerline)
     building_list = _load_buildings(data, projection, config)
+    # Keep buildings clear of the racing line (road half-width + a margin).
+    clearance = half_width + config.building_road_clearance_m
     buildings = buildings_mesh(
         building_list,
         centerline,
         config.building_radius_m,
         config.max_buildings,
         config.default_levels,
+        clearance,
     )
 
     visual: list[Mesh] = [road, ground]
@@ -81,6 +84,7 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
             config.default_levels,
             config.facade_tile_m,
             _roof_policy(config),
+            clearance,
         )
         if walls.indices:
             visual.extend([walls, roofs])
@@ -196,9 +200,14 @@ def _resolve(
         sequence, snapped = resolve_route(data, projection, via)
         return sequence, snapped, route_points
     if config.route_ways:
-        return chain_ways(data, config.route_ways), [], []
+        # Explicit ways: find the circuit loop through them (robust to pit chords / figure-8s /
+        # a split start-finish). Fall back to a plain chain if no loop can be formed.
+        sequence = raceway_loop(data, projection, way_ids=config.route_ways)
+        if not sequence:
+            sequence = chain_ways(data, config.route_ways)
+        return sequence, [], []
     if config.route_raceway:
-        return longest_cycle(data, projection, only={"raceway"}), [], []
+        return raceway_loop(data, projection, only={"raceway"}), [], []
     return auto_loop(data), [], []
 
 
