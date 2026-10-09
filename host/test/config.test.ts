@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { configFromLocation, defaultConfig, isQualityPreset } from "../src/config";
+import { configFromLocation, defaultConfig, isQualityPreset, isTimeOfDay } from "../src/config";
 
 /** Run `body` with a stubbed `location.search`, restoring the real global afterwards. */
 function withSearch(search: string, body: () => void): void {
@@ -53,4 +53,27 @@ test("isQualityPreset accepts only the three presets", () => {
   assert.equal(isQualityPreset("high"), true);
   assert.equal(isQualityPreset("ultra"), false);
   assert.equal(isQualityPreset(""), false);
+});
+
+test("defaultConfig is a daytime look", () => {
+  assert.equal(defaultConfig().timeOfDay, "day");
+});
+
+test("configFromLocation parses ?time= and falls back on a bad value", () => {
+  withSearch("?time=dusk", () => {
+    assert.equal(configFromLocation().timeOfDay, "dusk");
+  });
+  withSearch("?time=night", () => {
+    assert.equal(configFromLocation().timeOfDay, "day");
+  });
+  withSearch("", () => {
+    assert.equal(configFromLocation().timeOfDay, "day");
+  });
+});
+
+test("isTimeOfDay accepts only day and dusk", () => {
+  assert.equal(isTimeOfDay("day"), true);
+  assert.equal(isTimeOfDay("dusk"), true);
+  assert.equal(isTimeOfDay("night"), false);
+  assert.equal(isTimeOfDay(""), false);
 });

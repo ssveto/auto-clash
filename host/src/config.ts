@@ -6,6 +6,13 @@ export function isQualityPreset(value: string): value is QualityPreset {
   return value === "low" || value === "medium" || value === "high";
 }
 
+/** Time-of-day look. Parsed from `?time=`. */
+export type TimeOfDay = "day" | "dusk";
+
+export function isTimeOfDay(value: string): value is TimeOfDay {
+  return value === "day" || value === "dusk";
+}
+
 /** Runtime configuration. URL params let the browser host be reconfigured without a rebuild
  *  (mirrors the Godot bench rig's approach). */
 export interface HostConfig {
@@ -15,6 +22,8 @@ export interface HostConfig {
   renderScale: number;
   /** Visual quality preset (set by `?quality=low|medium|high`). Effects read this to gate. */
   quality: QualityPreset;
+  /** Time-of-day look (set by `?time=day|dusk`). */
+  timeOfDay: TimeOfDay;
   /** Relay WebSocket URL. Empty = derive from the page origin on web, or local-only. */
   networkUrl: string;
   /** Force local keyboard/gamepad mode even when served (set by `?local=1`). */
@@ -38,6 +47,7 @@ export function defaultConfig(): HostConfig {
     physicsHz: 60,
     renderScale: 1.0,
     quality: "high",
+    timeOfDay: "day",
     networkUrl: "",
     forceLocal: false,
     trackId: "",
@@ -71,6 +81,10 @@ export function configFromLocation(): HostConfig {
   const quality = params.get("quality");
   if (quality !== null && isQualityPreset(quality)) {
     config.quality = quality;
+  }
+  const time = params.get("time");
+  if (time !== null && isTimeOfDay(time)) {
+    config.timeOfDay = time;
   }
   const relay = params.get("relay");
   if (relay !== null && relay !== "") {

@@ -527,6 +527,18 @@ Running log of decisions and open issues. Update this at the end of every sessio
   tests still green; verified by headless screenshot (split-screen cars are now distinguishable and
   shadows read on the road).
 
+## 2026-10-09 — Phase F: dusk preset
+
+- **D075** Added a **time-of-day** preset. `HostConfig.timeOfDay` (`"day" | "dusk"`, parsed from
+  `?time=`, default `day`) selects a palette in `host/src/render/environment.ts`: dusk uses an
+  indigo zenith with a **warm orange horizon**, a **low sun** (long light, lower intensity),
+  `exposure 1.25` and muted mauve fog. `applyWindowEmissive` scales the converter's baked building
+  **window `emissiveMap`** (`emissiveIntensity` 1 → 2.4) so lit windows read after sunset; the
+  car head/tail lights already glow. No new geometry or draw calls; uncapped 4-player cost is
+  unchanged (`monaco` dusk **~460 fps / 2.3 ms**, 132 draws, 90k tris). Config parsing unit-tested
+  (**51 host tests**); verified by headless dusk screenshot. A menu control for `?time=` is part of
+  the Phase F UI pass.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

@@ -16,7 +16,7 @@ import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
 import { Race } from "./race/race";
 import { ChaseCamera } from "./render/chase_camera";
-import { addEnvironment } from "./render/environment";
+import { addEnvironment, applyWindowEmissive } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { Hud } from "./ui/hud";
@@ -40,7 +40,7 @@ async function startGame(config: HostConfig): Promise<void> {
 
   // Renderer first: the environment builds a one-time PMREM env map from the sky.
   const renderer = new ViewportRenderer(canvas, config);
-  addEnvironment(scene, renderer.renderer, config.quality);
+  addEnvironment(scene, renderer.renderer, config.quality, config.timeOfDay);
 
   let spawnPoints: SpawnPoint[] = SPAWN_POINTS.map((position) => ({ position, yawDeg: 0 }));
   let trackName = "";
@@ -48,6 +48,7 @@ async function startGame(config: HostConfig): Promise<void> {
   if (config.trackId !== "") {
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
+    applyWindowEmissive(track.scene, config.timeOfDay);
     track.addColliders(world);
     spawnPoints = track.spawnPoints;
     trackName = track.name;

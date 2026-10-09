@@ -209,3 +209,7 @@ Sky gradient + fog, ACES tone mapping, a PMREM env map, the low-poly car (paint/
 and the fake contact shadows cost **no measurable frame time** at this resolution; the added draws
 come from the car detail (7 meshes/car vs 5) and the shadow decal. The env map is skipped on
 `?quality=low` (sky/fog stay).
+
+**Dusk preset (D075):** `?time=dusk` swaps in the indigo/warm-horizon palette, a low sun and
+`exposure 1.25`, and boosts the baked building window emissive so windows glow. Same cost:
+`monaco` dusk **~460 fps / 2.3 ms**, 132 draws, 90k tris.
