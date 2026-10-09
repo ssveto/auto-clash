@@ -1,0 +1,364 @@
+﻿Phone-Controlled Split-Screen Racer (Godot 4 + NFS III Assets): Execution Plan
+Corrections to the draft plan
+Fix these first, because each one would otherwise cost you a session.
+1. Socket.IO is not plain WebSocket. Godot's WebSocketPeer can't speak the Socket.IO protocol. Use the plain ws library on the relay and a small JSON protocol of your own. You can use TypeScript with ws on both the relay and the phone page.
+2. Motion sensors need HTTPS. iOS Safari and Chrome on Android only expose DeviceOrientation in a secure context. A plain http://192.168.x.x page will not work. Use mkcert or a self-signed cert on the relay, or a tunnel. Then the phone uses wss:// too.
+3. Forward+ does not run on web. Godot 4 web export needs the Compatibility renderer. For a PC-hosted game, export a native build and treat web export as optional.
+4. VehicleBody3D is hard to tune for arcade handling. Build the car on a RigidBody3D with your own raycast suspension. It is more work up front but far easier to tune and to keep deterministic.
+5. Legal. Extracting assets from a copy you own, for personal use, is a reasonable hobby project. Don't distribute extracted assets or a build containing them. Keep the project asset-agnostic, so it runs with placeholder cars and tracks and treats NFS data as optional "mods". Check the license of any parser you reference (e.g. OpenNFS) before copying code.
+________________
+
+
+1. System Architecture & Data Flow
+┌──────────────────────────────────────────────────────────────┐
+│ HOST (PC / laptop on TV)                                       │
+│ Godot 4 native app                                             │
+│  ├─ NetClient    (WebSocketPeer → relay, emits typed signals)  │
+│  ├─ InputRouter  (player_id → PlayerInput resource)            │
+│  ├─ VehicleController (RigidBody3D + raycast wheels)           │
+│  ├─ SplitScreen  (SubViewportContainer x2..4)                  │
+│  ├─ TrackLoader / CarLoader (glTF + JSON sidecar metadata)     │
+│  └─ GameRules    (laps, police, scoring)                       │
+└───────────────────────▲──────────────────────────────────────┘
+                        │ wss:// JSON (host role)
+┌───────────────────────┴──────────────────────────────────────┐
+│ RELAY SERVER  (Node.js + TypeScript + `ws`)                    │
+│  ├─ RoomManager  (5-char codes, host + N controllers)          │
+│  ├─ Protocol     (shared message schema, validated)            │
+│  ├─ Static HTTPS (serves controller page + QR page)            │
+│  └─ Forwarder    (input → host, host events → phones)          │
+└───────────────────────▲──────────────────────────────────────┘
+                        │ wss:// JSON (controller role)
+┌───────────────────────┴──────────────────────────────────────┐
+│ PHONE CONTROLLER (static HTML + TS, no framework)              │
+│  ├─ Motion  (DeviceOrientation, calibration, smoothing)        │
+│  ├─ Touch   (gas, brake, handbrake, nitro)                     │
+│  ├─ Net     (reconnect, heartbeat, send at 60 Hz)              │
+│  └─ Haptics/feedback (navigator.vibrate on host events)        │
+└──────────────────────────────────────────────────────────────┘
+
+
+OFFLINE ASSET PIPELINE (separate tool, never shipped in the game)
+ NFS III files ──► Python converter ──► .glb + .json metadata
+ (.VIV/.QFS/.FCE/.FRD/.COL)             (cars, tracks, collision, spawn points)
+                                              │
+                                              ▼
+                                   res://content/ (git-ignored)
+
+
+Stack
+Layer
+	Choice
+	Game
+	Godot 4.3+ (GDScript), native desktop export, Compatibility or Forward+
+	Relay
+	Node 20+, TypeScript, ws, qrcode (generating the QR), mkcert for local HTTPS
+	Phone
+	Static page, TypeScript bundled with esbuild, no framework
+	Protocol
+	JSON over WebSocket, versioned ("v":1)
+	Assets
+	Python 3 converter script, glTF 2.0 output, JSON sidecars for metadata
+	Database
+	None. Room state lives in memory.
+	Separation of concerns (the rules that keep sessions independent)
+* The protocol is the only contract. Phase 2 defines PROTOCOL.md and a shared protocol.ts. Godot mirrors it in one file (net_messages.gd).
+* The game never knows where input comes from. Vehicles read a PlayerInput resource (steer, throttle, brake, handbrake). A keyboard, gamepad or phone all fill it identically.
+* The game never knows where content comes from. Cars and tracks load through a ContentManifest that points at glTF plus JSON. Placeholder content and NFS-converted content use the same format.
+* The relay holds no game logic. It only handles rooms and forwarding.
+* The converter is a standalone CLI with no Godot dependency.
+Repo layout
+/docs        PROTOCOL.md, CONTENT_FORMAT.md, DECISIONS.md
+/relay       Node server + shared protocol.ts
+/controller  phone web app
+/game        Godot project
+/tools/nfs   asset converter (Python)
+
+
+________________
+
+
+2. Roadmap Overview
+Phase
+	Name
+	Key deliverable
+	Depends on
+	0
+	Repo, contracts, docs
+	PROTOCOL.md, CONTENT_FORMAT.md, skeleton
+	none
+	1
+	Godot core: car + split-screen
+	Two keyboard-driven cars on a test arena
+	0
+	2
+	Relay + phone controller
+	Phone tilt drives a car in Godot
+	0 (and 1 for the integration step)
+	3
+	Asset pipeline
+	NFS car + track render in Godot
+	0, 1
+	4
+	Mechanics & polish
+	Police, laps, effects, QR join flow
+	1, 2, 3
+	Phases 1, 2 and 3 are largely independent once Phase 0 is done. You can run them in any order, or interleave them if one stalls. Phase 3 is the riskiest, so don't let it block the game.
+Session rules
+* At the end of every session, update docs/DECISIONS.md with what changed and any open issues.
+* At the start of every session, paste the contract files (PROTOCOL.md, CONTENT_FORMAT.md) and only the source files relevant to the task.
+* Commit after every passing sub-task. Revert rather than patch if a session goes sideways.
+________________
+
+
+Phase 0: Repo, Contracts, Skeleton
+Goal: Lock the interfaces so later sessions can't drift.
+Sub-tasks
+1. Create the repo layout above, a .gitignore (including game/content/nfs/), and a README.
+2. Write docs/PROTOCOL.md with these message types:
+   * host_create → room_created {code}
+   * join {code, name} → joined {playerId, slot}
+   * input {playerId, t, steer, throttle, brake, handbrake, nitro}, where steer and throttle are floats in [-1, 1] and [0, 1]
+   * event {type, ...} (host to phone, e.g. vibrate, finished)
+   * ping/pong, and error {code}
+3. Write docs/CONTENT_FORMAT.md: a car is car.glb plus car.json (wheel positions, mass hint, dimensions). A track is track.glb, track_collision.glb and track.json (spawn points, checkpoints, AI path).
+4. Scaffold the empty relay, controller and Godot projects (they must build and run).
+Kickoff prompt
+You are a senior engineer scaffolding a multi-component project. Do not write feature code yet.
+
+
+PROJECT: A local multiplayer racing game. Godot 4 host (split-screen), a Node.js/TypeScript
+WebSocket relay (using the plain `ws` library, NOT Socket.IO), and a phone web controller
+(static TS page using DeviceOrientation). Phones send steering/pedal input; the relay forwards
+it to the host. Optional offline Python tool converts Need for Speed III assets to glTF.
+
+
+TASK:
+1. Create this repo layout: /docs /relay /controller /game /tools/nfs
+2. Write docs/PROTOCOL.md defining versioned JSON messages: host_create, room_created, join,
+   joined, input (steer -1..1, throttle 0..1, brake 0..1, handbrake bool, nitro bool, t ms),
+   event (host->phone), ping/pong, error. Include room-code rules (5 chars, no ambiguous
+   chars like 0/O/1/I), roles (host, controller), max 4 players, and validation rules.
+3. Write docs/CONTENT_FORMAT.md: a car = car.glb + car.json (wheel positions, mass,
+   dimensions); a track = track.glb + track_collision.glb + track.json (spawn points,
+   checkpoints, AI path). Define the JSON schemas.
+4. Scaffold relay (npm + TS + tsc), controller (esbuild), and an empty Godot 4 project that
+   opens. Each must build/run with one command, documented in README.
+5. Create docs/DECISIONS.md and log the decisions made.
+
+
+CONSTRAINTS: No feature logic. Keep files small. Ask me before deviating from the
+architecture. Finish by listing the exact commands I run to verify.
+
+
+Verification checkpoint
+* npm run build succeeds in relay and controller. The Godot project opens with no errors.
+* Both docs exist and you have read them yourself and agree with the protocol.
+________________
+
+
+Phase 1: Godot Core (Vehicle + Split-Screen)
+Goal: A drivable, tunable arcade car and a working split-screen, using keyboard input only.
+Sub-tasks
+1. PlayerInput resource and InputRouter with keyboard and gamepad sources. Two keyboard layouts (WASD and arrows) for testing.
+2. Test arena: flat ground, ramps, a few walls, plus a simple oval track made from CSG.
+3. Vehicle.gd on RigidBody3D: four raycast wheels with spring and damper suspension, engine force, speed-limited steering, and a lateral-friction curve with a drift threshold. Expose tuning values as @export or a VehicleTuning resource.
+4. Chase camera script (smooth follow, speed-based FOV).
+5. SplitScreen.tscn: 1 to 4 SubViewportContainers that share one World3D, with a layout that adapts to player count.
+6. A debug HUD (speed, grounded wheels, input values per player).
+Kickoff prompt
+You are a senior Godot 4 (GDScript) engineer. I'm building a local multiplayer arcade racer.
+Read docs/PROTOCOL.md and docs/CONTENT_FORMAT.md for context (pasted below) but this phase
+touches ONLY /game.
+
+
+RULES:
+- Vehicles read a `PlayerInput` Resource (steer, throttle, brake, handbrake, nitro). They must
+  never reference keyboard, gamepad or network code.
+- Do NOT use VehicleBody3D. Use a RigidBody3D with raycast suspension; all tuning exposed via
+  a VehicleTuning Resource.
+- Use typed GDScript, small scripts, one responsibility each.
+- Native desktop target, so Forward+ is OK.
+
+
+CURRENT TASK: [paste ONE sub-task from the list]
+
+
+Deliver: file paths, full code for each file, how to wire the scene in the editor, and a
+30-second manual test I can run. Do not refactor files outside this task.
+
+
+[paste PROTOCOL.md, CONTENT_FORMAT.md, and the current relevant scripts]
+
+
+(Run it once per sub-task. Don't combine tasks 3 and 5.)
+Verification checkpoint
+* Two cars drive independently in split-screen at a steady 60 FPS.
+* The car doesn't flip on flat ground at full speed and can be drifted deliberately.
+* Changing VehicleTuning values changes the handling without code edits.
+* Swapping the keyboard source for a gamepad needs no vehicle code change.
+________________
+
+
+Phase 2: Relay + Phone Controller
+Goal: Tilt a phone and see the car turn with imperceptible lag.
+Sub-tasks
+1. Relay core (ws, TS): RoomManager (create/join/leave, host disconnect closes the room, player-slot assignment), schema validation, rate limiting, and unit tests with a fake client.
+2. HTTPS setup: mkcert instructions, serve the controller over HTTPS and wss, and document how to trust the cert on iOS and Android.
+3. Controller UI: join screen (room code prefilled from the URL ?room=), landscape layout, and gas/brake/handbrake/nitro touch zones with multi-touch.
+4. Motion module: the iOS requestPermission() flow triggered by a tap, gamma/beta handling that accounts for screen orientation, a "hold your phone like this and tap Calibrate" step, a dead zone, smoothing and a response curve.
+5. Net module: send input at 60 Hz (send immediately on change, and at a steady rate otherwise), a heartbeat, and auto-reconnect that keeps the player slot.
+6. Godot NetClient: WebSocketPeer polling in _process, parse messages, emit signals, create the room and display its code.
+7. Integration: a PhoneInputSource that fills PlayerInput, the joined flow assigning a vehicle, and a disconnect/reconnect UI.
+Kickoff prompt
+You are a senior real-time systems engineer. Stack: Node.js + TypeScript + the `ws` library
+(NOT Socket.IO, since Godot's WebSocketPeer can't speak it), a static TS phone web page, and
+Godot 4 GDScript.
+
+
+The wire contract is docs/PROTOCOL.md (pasted below). Treat it as law; if you believe it needs
+changing, propose the change and STOP.
+
+
+HARD REQUIREMENTS:
+- Phone sensors need a secure context: the controller is served over HTTPS and connects via wss.
+- iOS requires DeviceOrientationEvent.requestPermission() called from a user gesture.
+- Handle landscape orientation: map steering correctly using screen.orientation angle.
+- Relay holds no game logic and no persistent storage.
+- Input messages are small and sent at ~60 Hz; stale packets must be droppable (use `t`).
+
+
+CURRENT TASK: [paste ONE sub-task, e.g. "Relay core: RoomManager + tests"]
+
+
+Deliver: full code, commands to run it, and a manual test procedure with expected output.
+Do not touch components outside the task's folder.
+
+
+[paste PROTOCOL.md and relevant existing files]
+
+
+Verification checkpoint
+* Unit tests: a room is created, two controllers join, input reaches the host, a host disconnect tears down the room, and invalid messages are rejected.
+* On real iPhone and Android devices over local Wi-Fi: the page loads over HTTPS with no cert errors, the motion permission prompt works, and tilting left or right steers the correct way in landscape.
+* Add a debug ping overlay: round-trip time stays under about 30 ms on a good router.
+* Switching off phone Wi-Fi for 5 seconds and back reconnects into the same slot.
+* Two phones drive two cars at once.
+________________
+
+
+Phase 3: NFS III Asset Pipeline
+Goal: Turn original NFS III data into the Phase 0 content format, with proper collision. Time-box it, because this is the riskiest phase.
+Formats you'll deal with
+Data
+	Format
+	Archives
+	.VIV (car archive), .QFS (compressed, "RefPack")
+	Car mesh
+	.FCE
+	Track geometry
+	.FRD (the track's segment data)
+	Track collision
+	.COL
+	Textures
+	embedded in .QFS or loose
+	Use the documented format specs and the OpenNFS source as references, and check its license before reusing any code.
+Sub-tasks (each is a CLI command in /tools/nfs)
+1. QFS/RefPack decompressor plus a .VIV unpacker. Test on a known file and compare hashes against a reference tool.
+2. FCE parser → glTF: vertices, normals, UVs, part names (body, wheels, lights). Output a debug .obj first, then .glb.
+3. Car metadata: derive the wheel positions from the part names or geometry and write car.json.
+4. Textures: extract the textures and bind them to materials in the .glb.
+5. FRD parser: read the track segments and convert them to a .glb (it may need splitting into chunks).
+6. Collision track mesh: build track_collision.glb from the road surface, or use .COL if its data proves reliable.
+7. Track metadata: spawn points, checkpoints, AI path (derive them from the road centerline).
+8. Godot loaders: CarLoader and TrackLoader reading the format from CONTENT_FORMAT.md, with a retro-style shader (vertex snapping, nearest-neighbor textures, no mipmaps).
+Add a small coordinate and scale conversion layer. NFS uses different axes and units from Godot, and getting it wrong shows up as upside-down or mirrored cars.
+Kickoff prompt
+You are a senior engineer experienced in reverse-engineering legacy game file formats and in
+Python tooling. I own a legitimate copy of Need for Speed III: Hot Pursuit and want a PERSONAL
+converter from its files to glTF 2.0. Do not embed any game data in the repo.
+
+
+Work in /tools/nfs only (Python 3.11, minimal dependencies: numpy, pygltflib/trimesh). Output
+must match docs/CONTENT_FORMAT.md (pasted below).
+
+
+APPROACH: Implement from your knowledge of the documented community specs of the formats
+(QFS/RefPack, VIV, FCE, FRD, COL). Where you're uncertain of a field's layout, SAY SO and add
+a debug dump command so we can inspect the real bytes, rather than guessing silently.
+
+
+RULES:
+- Each step is a standalone CLI subcommand with a clear input/output path.
+- Add a debug exporter (OBJ) before the final glTF so I can eyeball geometry in Blender.
+- Isolate coordinate/scale conversion to one module.
+- Write tests that use small synthetic inputs, not copyrighted data.
+
+
+CURRENT TASK: [paste ONE sub-task]
+
+
+Deliver: code, usage, and a verification step I can run on my own game files.
+
+
+[paste CONTENT_FORMAT.md and any parser code from earlier steps]
+
+
+Verification checkpoint
+* A converted car opens in Blender with correct proportions, upright, with textures.
+* A converted track shows the road continuous, with no missing segments, in Godot.
+* A test car drives the full track without falling through the road or snagging on invisible walls.
+* Swapping between placeholder content and NFS content needs no game code changes.
+Fallback: If the track format fights you, ship with cars only on a hand-built track, or generate tracks from a spline. The game doesn't depend on this phase.
+________________
+
+
+Phase 4: Gameplay Mechanics & Polish
+Goal: A complete pursuit loop with a smooth join experience.
+Sub-tasks
+1. Race rules: checkpoints, lap counting, positions, countdown start, and results screen.
+2. Respawn/reset: flip detection, a "reset to last checkpoint" action, and a wrong-way warning.
+3. Police AI: follow the track's AI path, pursue the target (the leader or any car over a speed threshold) with steering and avoidance, a "busted" rule (proximity for N seconds), and a state machine (patrol → pursue → ram → cooldown).
+4. Spike strips and pickups: a simple trigger-zone system with tire-deflate behavior.
+5. Effects: skid marks (decals), tire smoke, engine pitch tied to RPM, collision sparks and sounds, and phone vibrate events on crashes.
+6. Menu flow: a main menu that shows the room code and QR code, a lobby with player slots and ready status, and a car-select screen.
+7. Playtest tuning pass: tune the vehicle and AI difficulty values.
+Kickoff prompt
+You are a senior gameplay programmer working in Godot 4 (typed GDScript). The project
+already has: Vehicle (reads PlayerInput), SplitScreen, NetClient, CarLoader/TrackLoader, and
+a track.json with spawn points, checkpoints and an AI path (docs/CONTENT_FORMAT.md pasted below).
+
+
+RULES:
+- Game rules live in a GameRules autoload/node that communicates via signals; vehicles do not
+  know about laps or police.
+- Police use the same Vehicle class, driven by an AIInput that fills PlayerInput, so physics
+  behave the same as the players' cars.
+- Every tunable number goes in an exported Resource.
+- No changes to the network protocol; if you need a new phone event, propose a protocol
+  change and stop.
+
+
+CURRENT TASK: [paste ONE sub-task]
+
+
+Deliver: new/changed files, scene wiring steps, and a 2-minute playtest script.
+
+
+[paste relevant scripts]
+
+
+Verification checkpoint
+* Full flow with no editor intervention: launch → QR → two phones join → lobby → race → results → rematch.
+* Police reliably catch a stationary or slow player and can't easily be lost without skill.
+* 30 minutes of play with no desync, crash or runaway memory use.
+* A phone disconnecting mid-race pauses or replaces the player cleanly.
+________________
+
+
+Tips for Working with the Coding Assistant
+* One sub-task per session whenever you can, and always paste the contract docs first.
+* Ask for the test first. For each task, ask the assistant to describe the test before writing the code.
+* Keep a running CONTEXT.md (a half-page summary of architecture, conventions and current state) and paste it at the top of every session.
+* If quality degrades, start a fresh session with CONTEXT.md plus the one failing file, not the whole conversation.
+I can also put this into a Markdown file, expand any phase into more granular sub-task prompts, or draft the actual PROTOCOL.md for you so Phase 0 is already done.

@@ -1,0 +1,4 @@
+# Phase 3 asset converter. Python 3.11+, minimal dependencies.
+numpy
+pygltflib
+trimesh

@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Godot
+game/.godot/
+game/.import/
+game/export/
+# NFS content is converted locally and never committed or shipped.
+game/content/nfs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+*.swp

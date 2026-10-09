@@ -1,0 +1,21 @@
+{
+  "name": "nfs-relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WebSocket relay for the NFS Godot racer. Holds rooms, forwards messages.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "watch": "tsc -w -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.12",
+    "typescript": "^5.6.0"
+  }
+}
