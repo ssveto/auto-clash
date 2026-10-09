@@ -77,6 +77,8 @@ export class Vehicle {
   update(dt: number, input: PlayerInput): void {
     const speed = this.speedMs();
     const forward = this.forwardSpeed();
+    // Nitro raises the ceiling; when it lapses the car bleeds back to the normal cap.
+    const cap = input.nitro ? this.tuning.nitroMaxSpeed : this.tuning.maxSpeed;
     const limit =
       degToRad(this.tuning.maxSteerDeg) *
       clamp(1 - speed / this.tuning.steerSpeedLimit, this.tuning.minSteerFactor, 1);
@@ -100,21 +102,32 @@ export class Vehicle {
       let engine = 0;
       let brake = 0;
       // Rapier's vehicle controller treats the forward axis as +Z; our car's forward is -Z,
-      // so throttle drives negative engine force and reverse is positive. Use the *signed*
-      // forward speed so that once reversing, holding brake keeps reversing instead of
-      // fighting itself (the old magnitude check re-braked the moment reverse started).
-      if (input.throttle > 0 && forward < this.tuning.maxSpeed) {
-        engine =
-          -this.tuning.engineForce *
-          input.throttle *
-          (input.nitro ? this.tuning.nitroMultiplier : 1);
+      // so throttle drives negative engine force and reverse is positive. Decisions use the
+      // *signed* forward speed so reversing doesn't fight the brake (see forwardSpeed()).
+      if (input.throttle > 0) {
+        if (forward < cap) {
+          // Soft limiter: full power until the last ~20% of the range, then taper to the cap.
+          const taperWindow = cap * 0.2;
+          const taper =
+            forward <= cap - taperWindow
+              ? 1
+              : clamp((cap - forward) / taperWindow, 0, 1);
+          engine =
+            -this.tuning.engineForce *
+            input.throttle *
+            (input.nitro ? this.tuning.nitroMultiplier : 1) *
+            taper;
+        } else {
+          // Over the cap (e.g. just after nitro released): bleed back proportionally.
+          brake = this.tuning.brakeForce * clamp((forward - cap) / (cap * 0.15), 0, 1);
+        }
       } else if (input.brake > 0) {
         if (forward > this.tuning.reverseThreshold) {
           brake = this.tuning.brakeForce * input.brake;
         } else if (forward > -this.tuning.reverseMaxSpeed) {
           engine = this.tuning.reverseForce * input.brake;
         }
-      } else if (input.throttle === 0 && !input.handbrake) {
+      } else if (!input.handbrake) {
         // Coasting: gentle rolling resistance so releasing the throttle slows the car.
         brake = this.tuning.coastBrake;
       }

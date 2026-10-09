@@ -183,7 +183,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D044** `host/test/handling.test.ts` measures the handling envelope headlessly (large ground
   plane) and asserts it: 0–100 km/h, top speed, turn radius at 50 km/h, max roll in a hard
   turn, braking distance, and a handbrake slide. Current values:
-  **0–100 ≈ 4.6 s, top ≈ 198 km/h, radius@50 ≈ 9 m, brake 100→5 ≈ 31 m, roll ≈ 2°**.
+  **0–100 ≈ 4.6 s, top 140 km/h (nitro 166), radius@50 ≈ 8.5 m, brake 100→5 ≈ 31 m, roll ≈ 2°**.
 - **D045** Tuning changes: `engineForce` 2600 → **3600** (0–100 from 6.4 s to 4.6 s; top speed
   is capped by `maxSpeed` so it is unchanged). Added `handbrakeFrictionScale` (0.4): the
   handbrake now drops rear-tire grip in `vehicle.ts`, producing a controlled **~18° slide**
@@ -286,6 +286,21 @@ Running log of decisions and open issues. Update this at the end of every sessio
   the rebuilt custom route; the browser bench renders it at **60 fps** 4-player (draws ~85,
   tris ~158k, real Intel HD 530). Also fixed a decision-number collision (previous D054/D055
   renumbered to D056/D057).
+
+## 2026-10-09 — Phase E: 140 km/h speed cap + nitro overspeed
+
+- **D059** Top speed was **198 km/h** — too fast for 9 m city streets with solid buildings (you
+  cross a 2.5 km lap in ~1:05 and corners are untakeable). `maxSpeed` is now **39 m/s (140 km/h)**
+  with **nitro overspeed to 46 m/s (166 km/h)**: the throttle ceiling is `nitro ? nitroMaxSpeed :
+  maxSpeed`, so nitro stays meaningful at the top end. A **soft limiter** tapers engine force over
+  the last ~20% of the range (full punch below that, so 0–100 is unchanged at 4.6 s) and bleeds
+  back proportionally when over the cap, so releasing nitro settles to 140. `steerSpeedLimit`
+  retuned 45 → 35 to match the new range (radius@50 ≈ 8.5 m). Tests: envelope updated, plus a
+  nitro-exceeds-then-bleeds-back test (`host/test/handling.test.ts`, 28 total). Measured headless:
+  0–100 4.63 s, top 140.4, nitro 165.6, back to 140.4.
+- **D060** `host/scripts/browser_bench.mjs` drives the car with a synthetic DOM `KeyboardEvent`
+  (`window.dispatchEvent`) instead of CDP `Input.dispatchKeyEvent`, which is focus-dependent and
+  was not reaching the page; it also launches Chromium with the target URL directly.
 
 ## Open issues (current)
 

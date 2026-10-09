@@ -137,13 +137,40 @@ test("handling envelope: acceleration, top speed, cornering, braking", () => {
     accel.seconds > 3.5 && accel.seconds < 5.5,
     `0-100 out of arcade range: ${accel.seconds.toFixed(2)}s`
   );
-  assert.ok(accel.topKmh > 160, `top speed too low: ${accel.topKmh.toFixed(0)}km/h`);
+  assert.ok(
+    accel.topKmh > defaultTuning().maxSpeed * 3.6 - 8,
+    `top speed too low: ${accel.topKmh.toFixed(0)}km/h`
+  );
   assert.ok(
     accel.topKmh < defaultTuning().maxSpeed * 3.6 * 1.05,
     `exceeds maxSpeed: ${accel.topKmh.toFixed(0)}km/h`
   );
   assert.ok(radius > 5 && radius < 16, `turn radius out of range: ${radius.toFixed(1)}m`);
   assert.ok(brake > 15 && brake < 60, `brake distance out of range: ${brake.toFixed(1)}m`);
+});
+
+test("nitro briefly exceeds the cap, then bleeds back", () => {
+  const tuning = defaultTuning();
+  const capKmh = tuning.maxSpeed * 3.6;
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  drive(vehicle, world, input, 60 * 12);
+  assert.ok(vehicle.speedKmh() <= capKmh + 3, `over cap without nitro: ${vehicle.speedKmh().toFixed(0)}`);
+
+  input.nitro = true;
+  drive(vehicle, world, input, 60 * 12);
+  const boosted = vehicle.speedKmh();
+  console.log(`[handling] nitro top=${boosted.toFixed(0)}km/h (cap ${capKmh.toFixed(0)})`);
+  assert.ok(boosted > capKmh + 12, `nitro did not raise the cap: ${boosted.toFixed(0)}`);
+  assert.ok(
+    boosted <= tuning.nitroMaxSpeed * 3.6 * 1.05,
+    `nitro overshot: ${boosted.toFixed(0)}`
+  );
+
+  input.nitro = false;
+  drive(vehicle, world, input, 60 * 10);
+  assert.ok(vehicle.speedKmh() <= capKmh + 3, `did not bleed back: ${vehicle.speedKmh().toFixed(0)}`);
 });
 
 test("anti-flip: hard high-speed turn stays upright and grounded", () => {

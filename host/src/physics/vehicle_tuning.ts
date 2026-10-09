@@ -36,6 +36,8 @@ export interface VehicleTuning {
   coastBrake: number;
   nitroMultiplier: number;
   maxSpeed: number;
+  /** Top speed while nitro is held (m/s). */
+  nitroMaxSpeed: number;
   /** Top speed while reversing (m/s). */
   reverseMaxSpeed: number;
   /** Forward speed below which holding brake engages reverse. */
@@ -75,13 +77,14 @@ export function defaultTuning(): VehicleTuning {
     handbrakeFrictionScale: 0.4,
     coastBrake: 6,
     nitroMultiplier: 1.6,
-    maxSpeed: 55,
+    maxSpeed: 39,
+    nitroMaxSpeed: 46,
     reverseMaxSpeed: 12,
     reverseThreshold: 0.5,
 
     maxSteerDeg: 32,
     steerResponse: 8,
-    steerSpeedLimit: 45,
+    steerSpeedLimit: 35,
     minSteerFactor: 0.35,
   };
 }

@@ -81,7 +81,7 @@ const chrome = spawn(
     `--user-data-dir=${profile}`,
     `--remote-debugging-port=${args.port}`,
     "--window-size=1280,720",
-    "about:blank",
+    args.url,
   ],
   { stdio: "ignore", detached: true }
 );
@@ -109,7 +109,6 @@ try {
   cdp = new CDP(ws);
   await cdp.send("Runtime.enable");
   await cdp.send("Page.enable");
-  await cdp.send("Page.navigate", { url: args.url });
 
   // Wait for the HUD to exist (the app booted), then let it settle.
   for (let i = 0; i < 60; i += 1) {
@@ -120,17 +119,22 @@ try {
   await sleep(Number(args.settle));
 
   const KEYS = [
-    { code: "KeyW", key: "w", vk: 87 },
-    { code: "ArrowUp", key: "ArrowUp", vk: 38 },
+    { code: "KeyW", key: "w" },
+    { code: "ArrowUp", key: "ArrowUp" },
   ];
+  const keyEvent = (type, code, key) =>
+    cdp.eval(
+      `window.dispatchEvent(new KeyboardEvent('${type}', { code: '${code}', key: '${key}' }))`
+    );
   if (Number(args.drive) > 0) {
-    for (const k of KEYS) {
-      await cdp.send("Input.dispatchKeyEvent", {
-        type: "keyDown", code: k.code, key: k.key,
-        windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk,
-      });
+    // Re-assert periodically: a window blur clears held keys in KeyboardSource.
+    const deadline = Date.now() + Number(args.drive);
+    while (Date.now() < deadline) {
+      for (const k of KEYS) {
+        await keyEvent("keydown", k.code, k.key);
+      }
+      await sleep(200);
     }
-    await sleep(Number(args.drive));
   }
 
   const probe = `(() => {
@@ -158,10 +162,7 @@ try {
 
   if (Number(args.drive) > 0) {
     for (const k of KEYS) {
-      await cdp.send("Input.dispatchKeyEvent", {
-        type: "keyUp", code: k.code, key: k.key,
-        windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk,
-      });
+      await keyEvent("keyup", k.code, k.key);
     }
   }
 } catch (err) {

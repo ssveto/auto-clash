@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (27) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (28) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (2) |
@@ -70,7 +70,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 - **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.6 s,
-  top ≈ 198 km/h, radius@50 ≈ 9 m, brake 100→5 ≈ 31 m, roll ≈ 2°, and a ~18° handbrake slide.
+  top **140 km/h** (nitro **166 km/h**), radius@50 ≈ 8.5 m, brake 100→5 ≈ 31 m, roll ≈ 2°, and a
+  ~18° handbrake slide.
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
 - **Browser-verified** (headless Chromium, hardware GL — the box has a target-class Intel HD 530):

@@ -64,7 +64,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + HUD + race rules (27 tests)
+npm test          # vehicle + track + handling + HUD + race rules (28 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" --drive 5000
 ```
