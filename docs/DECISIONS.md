@@ -255,7 +255,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
 
 ## 2026-10-09 — Phase E: handling fixes + building collision
 
-- **D054** The `vehicle.ts` throttle/brake/reverse switch used **speed magnitude**, so the moment
+- **D056** The `vehicle.ts` throttle/brake/reverse switch used **speed magnitude**, so the moment
   the car started rolling back it re-applied the brake — reverse oscillated at ~0.3 m/s and never
   engaged, and holding brake after stopping felt uncontrollable. It now uses **signed forward
   speed** (`forwardSpeed()`, local −Z projected on XZ): brake while moving forward, reverse once
@@ -263,7 +263,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `coastBrake` so releasing the throttle actually slows the car (it previously coasted forever).
   Measured: coast 100→66 km/h in 8 s; reverse reaches 43 km/h; brake 100→2 km/h in 31 m. Tests in
   `host/test/handling.test.ts` (coast, reverse from rest, brake→reverse).
-- **D055** **Building collision** was missing — the converter only emitted `col_road_01` +
+- **D057** **Building collision** was missing — the converter only emitted `col_road_01` +
   `col_off_ground`, so cars drove through buildings. `tools/osm/osmconv/build.py` now also writes
   the (closed) extruded buildings as a `col_wall_buildings` trimesh barrier (CONTENT_FORMAT
   §4 `col_wall`); the host already trimeshes every collision mesh. Rebuilt `banja_luka` (3704
@@ -271,6 +271,21 @@ Running log of decisions and open issues. Update this at the end of every sessio
   synthetic test asserts the node; host tests assert 3 collision meshes, a ray hits a building
   triangle, and a moving ball is **blocked** by a wall; browser bench shows `colliders 4`
   (road+ground+buildings+car) at 60 fps. Collider build ~19 ms for banja_luka → still no worker.
+
+## 2026-10-09 — Phase D: road appearance + surrounding streets
+
+- **D058** The converter builds a richer road, **all geometry** (no shaders/textures):
+  - a **smoothed centreline** (Chaikin, `smooth_iterations`) resampled to `centerline_spacing_m`,
+    shared by the road, markings, curbs and collision so the car drives what it sees;
+  - **markings** — edge lines, dashed centre, start/finish band — merged into one `markings` mesh;
+  - **curbs + sidewalks** (`curbs`, `sidewalks` meshes);
+  - **background streets** — all drivable ways within `streets_radius_m` merged into `streets`;
+  - per-highway widths (`road_width_by_highway`) applied to background streets.
+  New config flags (default on): `markings`, `curbs`, `streets` plus dimensions. The race road
+  stays uniform (`road_width_m`). Collision is unchanged. Verified: 27 host tests pass against
+  the rebuilt custom route; the browser bench renders it at **60 fps** 4-player (draws ~85,
+  tris ~158k, real Intel HD 530). Also fixed a decision-number collision (previous D054/D055
+  renumbered to D056/D057).
 
 ## Open issues (current)
 

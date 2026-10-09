@@ -5,6 +5,24 @@ import json
 import os
 from dataclasses import dataclass, field
 
+DEFAULT_WIDTH_BY_HIGHWAY: dict[str, float] = {
+    "motorway": 16.0,
+    "trunk": 15.0,
+    "primary": 14.0,
+    "secondary": 12.0,
+    "tertiary": 10.0,
+    "unclassified": 8.0,
+    "residential": 8.0,
+    "living_street": 7.0,
+    "service": 6.0,
+    "road": 8.0,
+    "motorway_link": 8.0,
+    "trunk_link": 8.0,
+    "primary_link": 8.0,
+    "secondary_link": 8.0,
+    "tertiary_link": 8.0,
+}
+
 
 @dataclass
 class TrackConfig:
@@ -25,6 +43,22 @@ class TrackConfig:
     lap_count: int = 3
     # Fallback gate spacing (metres) when the route spec has no typed checkpoints.
     checkpoint_spacing_m: float = 150.0
+
+    # Road shape / appearance.
+    smooth_iterations: int = 2
+    centerline_spacing_m: float = 4.0
+    road_width_by_highway: dict[str, float] = field(
+        default_factory=lambda: dict(DEFAULT_WIDTH_BY_HIGHWAY)
+    )
+    markings: bool = True
+    curbs: bool = True
+    curb_height_m: float = 0.15
+    curb_width_m: float = 0.25
+    sidewalk_width_m: float = 1.6
+    # Background street network within this radius of the route (visual only).
+    streets: bool = True
+    streets_radius_m: float = 100.0
+
     # Directory of the config file, used to resolve relative paths (not serialised).
     base_dir: str | None = None
 
@@ -35,6 +69,7 @@ class TrackConfig:
         bbox = raw.get("bbox")
         origin = raw.get("origin_latlon")
         route_geojson = raw.get("route_geojson")
+        widths = raw.get("road_width_by_highway")
         config = cls(
             name=raw.get("name", "Track"),
             bbox=tuple(bbox) if bbox else None,
@@ -47,6 +82,20 @@ class TrackConfig:
             default_levels=int(raw.get("default_levels", 3)),
             lap_count=int(raw.get("lap_count", 3)),
             checkpoint_spacing_m=float(raw.get("checkpoint_spacing_m", 150.0)),
+            smooth_iterations=int(raw.get("smooth_iterations", 2)),
+            centerline_spacing_m=float(raw.get("centerline_spacing_m", 4.0)),
+            road_width_by_highway=(
+                {str(k): float(v) for k, v in widths.items()}
+                if widths
+                else dict(DEFAULT_WIDTH_BY_HIGHWAY)
+            ),
+            markings=bool(raw.get("markings", True)),
+            curbs=bool(raw.get("curbs", True)),
+            curb_height_m=float(raw.get("curb_height_m", 0.15)),
+            curb_width_m=float(raw.get("curb_width_m", 0.25)),
+            sidewalk_width_m=float(raw.get("sidewalk_width_m", 1.6)),
+            streets=bool(raw.get("streets", True)),
+            streets_radius_m=float(raw.get("streets_radius_m", 100.0)),
         )
         config.base_dir = os.path.dirname(os.path.abspath(path))
         return config

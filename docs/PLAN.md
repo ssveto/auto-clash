@@ -60,7 +60,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   `col_off_ground` collision GLBs; served 200 through the relay.
 - **GeoJSON route resolver** (`tools/osm`): typed waypoints (spawn/checkpoint/finish) snap to
   the road graph and connect via Dijkstra into a loop; `preview` writes GeoJSON; the typed
-  points become gates. A custom 5.3 km Banja Luka route verified through all 22 host tests.
+  points become gates. A custom 5.3 km Banja Luka route verified through all 27 host tests.
+- **Richer road** (`tools/osm`, geometry only): smoothed centreline, lane markings, curbs +
+  sidewalks, and the surrounding street network merged into a few meshes; per-highway street
+  widths. Browser bench: **60 fps** 4-player, ~85 draws / ~158k tris (D058).
 - Keyboard driving and direction signs fixed (`?local=1`); FPS HUD added.
 - Real-track **physics** verified headlessly in Node (`host/test/track.test.ts`, no GPU):
   `banja_luka` GLBs parse, every spawn point has ground beneath it, the car settles on its
@@ -81,7 +84,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 - **Building collision**: the OSM converter now emits buildings as a `col_wall_buildings` trimesh
   barrier (cars no longer drive through them); both tracks rebuilt. **Handling fix**: brake/reverse
   now use signed forward speed (reverse was broken — stalled at ~0.3 m/s), plus rolling resistance
-  so releasing the throttle slows the car. Details + numbers: D054/D055.
+  so releasing the throttle slows the car. Details + numbers: D056/D057.
 
 **Still unverified:**
 
@@ -101,7 +104,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 5. ~~Per-route configs~~ **done: GeoJSON route spec (`route_geojson`) + `preview`, snap +
    Dijkstra loop (D054)**.
 6. Track-select UI + loading screen; `host/content/<id>/` layout is already in place.
-7. Detail pass: road markings, building textures/landmark curation.
+7. Detail pass: ~~road smoothing, markings, curbs, surrounding streets~~ **done (D058)**;
+   building textures / landmark curation remain.
 
 **Phase E — gameplay**
 8. Race rules from `track.json`: ~~checkpoints, lap counting, positions, countdown~~

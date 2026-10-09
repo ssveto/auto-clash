@@ -71,13 +71,10 @@ def yaw_deg(direction: tuple[float, float]) -> float:
     return math.degrees(math.atan2(-dx, -dz))
 
 
-def road_mesh(points: list[tuple[float, float]], half_width: float, y: float = 0.02) -> Mesh:
-    """Triangle strip with averaged (mitred) edge normals so there are no gaps at corners."""
+def lateral_normals(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Unit lateral (left) normal at each point, averaged across neighbours (mitred)."""
     count = len(points)
-    if count < 2:
-        return Mesh(name="road", positions=[], indices=[], color=(0.16, 0.16, 0.18, 1.0))
-
-    offsets: list[tuple[float, float]] = []
+    normals: list[tuple[float, float]] = []
     for i in range(count):
         if i == 0:
             dx, dz = points[1][0] - points[0][0], points[1][1] - points[0][1]
@@ -87,27 +84,94 @@ def road_mesh(points: list[tuple[float, float]], half_width: float, y: float = 0
             dx = points[i + 1][0] - points[i - 1][0]
             dz = points[i + 1][1] - points[i - 1][1]
         length = math.hypot(dx, dz) or 1.0
-        nx, nz = -dz / length, dx / length
-        offsets.append((nx * half_width, nz * half_width))
+        normals.append((-dz / length, dx / length))
+    return normals
 
+
+def _offset_value(value, index: int) -> float:
+    if isinstance(value, (list, tuple)):
+        return value[index]
+    return value
+
+
+def _hw_list(half_width, count: int) -> list[float]:
+    if isinstance(half_width, (list, tuple)):
+        return list(half_width)
+    return [half_width] * count
+
+
+def strip_mesh(name: str, points, offset_a, offset_b, y: float, color) -> Mesh:
+    """Flat ribbon between two lateral offsets (each a scalar or per-point list)."""
+    count = len(points)
+    if count < 2:
+        return Mesh(name=name, positions=[], indices=[], color=color)
+    normals = lateral_normals(points)
     positions: list[float] = []
-    normals: list[float] = []
+    face_normals: list[float] = []
     for i, (x, z) in enumerate(points):
-        ox, oz = offsets[i]
-        positions.extend([x + ox, y, z + oz])
-        normals.extend([0.0, 1.0, 0.0])
+        nx, nz = normals[i]
+        a = _offset_value(offset_a, i)
+        positions.extend([x + nx * a, y, z + nz * a])
+        face_normals.extend([0.0, 1.0, 0.0])
     for i, (x, z) in enumerate(points):
-        ox, oz = offsets[i]
-        positions.extend([x - ox, y, z - oz])
-        normals.extend([0.0, 1.0, 0.0])
-
+        nx, nz = normals[i]
+        b = _offset_value(offset_b, i)
+        positions.extend([x + nx * b, y, z + nz * b])
+        face_normals.extend([0.0, 1.0, 0.0])
     indices: list[int] = []
     for i in range(count - 1):
-        left0, left1 = i, i + 1
-        right0, right1 = count + i, count + i + 1
-        indices.extend([left0, left1, right1, left0, right1, right0])
+        a0, a1 = i, i + 1
+        b0, b1 = count + i, count + i + 1
+        indices.extend([a0, a1, b1, a0, b1, b0])
+    return Mesh(name=name, positions=positions, indices=indices, normals=face_normals, color=color)
 
-    return Mesh(name="road", positions=positions, indices=indices, normals=normals, color=(0.16, 0.16, 0.18, 1.0))
+
+def vertical_strip_mesh(name: str, points, offset, y0: float, y1: float, color, sign: float = 1.0) -> Mesh:
+    """Vertical face at a lateral offset, between two heights (curb faces)."""
+    count = len(points)
+    if count < 2:
+        return Mesh(name=name, positions=[], indices=[], color=color)
+    normals = lateral_normals(points)
+    positions: list[float] = []
+    face_normals: list[float] = []
+    for height in (y0, y1):
+        for i, (x, z) in enumerate(points):
+            nx, nz = normals[i]
+            offset_value = _offset_value(offset, i)
+            positions.extend([x + nx * offset_value, height, z + nz * offset_value])
+            face_normals.extend([nx * sign, 0.0, nz * sign])
+    indices: list[int] = []
+    for i in range(count - 1):
+        a0, a1 = i, i + 1
+        b0, b1 = count + i, count + i + 1
+        indices.extend([a0, a1, b1, a0, b1, b0])
+    return Mesh(name=name, positions=positions, indices=indices, normals=face_normals, color=color)
+
+
+def merge_meshes(name: str, meshes: list[Mesh], color) -> Mesh:
+    positions: list[float] = []
+    normals: list[float] = []
+    indices: list[int] = []
+    for mesh in meshes:
+        if not mesh.positions or not mesh.indices:
+            continue
+        base = len(positions) // 3
+        positions.extend(mesh.positions)
+        normals.extend(
+            mesh.normals if mesh.normals else [0.0, 1.0, 0.0] * (len(mesh.positions) // 3)
+        )
+        indices.extend(index + base for index in mesh.indices)
+    return Mesh(name=name, positions=positions, indices=indices, normals=normals, color=color)
+
+
+def _negate(value):
+    if isinstance(value, (list, tuple)):
+        return [-item for item in value]
+    return -value
+
+
+def road_mesh(points: list[tuple[float, float]], half_width, y: float = 0.05) -> Mesh:
+    return strip_mesh("road", points, half_width, _negate(half_width), y, (0.16, 0.16, 0.18, 1.0))
 
 
 def ground_mesh(
@@ -126,6 +190,201 @@ def ground_mesh(
     normals = [0.0, 1.0, 0.0] * 4
     indices = [0, 2, 1, 0, 3, 2]
     return Mesh(name="ground", positions=positions, indices=indices, normals=normals, color=(0.24, 0.34, 0.2, 1.0))
+
+
+def smooth_closed(points: list[tuple[float, float]], iterations: int = 2) -> list[tuple[float, float]]:
+    """Chaikin corner-cutting on a closed loop (keeps it closed)."""
+    if len(points) < 3:
+        return list(points)
+    loop = list(points)
+    if _dist(loop[0], loop[-1]) < 0.01:
+        loop = loop[:-1]
+    for _ in range(max(0, iterations)):
+        refined: list[tuple[float, float]] = []
+        count = len(loop)
+        for i in range(count):
+            x0, z0 = loop[i]
+            x1, z1 = loop[(i + 1) % count]
+            refined.append((0.75 * x0 + 0.25 * x1, 0.75 * z0 + 0.25 * z1))
+            refined.append((0.25 * x0 + 0.75 * x1, 0.25 * z0 + 0.75 * z1))
+        loop = refined
+    loop.append(loop[0])
+    return loop
+
+
+def prepare_centerline(
+    points: list[tuple[float, float]], iterations: int, spacing: float
+) -> list[tuple[float, float]]:
+    """Smooth a closed centreline and resample to a bounded spacing."""
+    closed = smooth_closed(points, iterations)
+    if spacing > 0:
+        closed = resample(closed, spacing)
+        if _dist(closed[0], closed[-1]) > 0.01:
+            closed.append(closed[0])
+    return closed
+
+
+def nearest_on_polyline(
+    point: tuple[float, float], polyline: list[tuple[float, float]]
+) -> tuple[float, float]:
+    best = polyline[0]
+    best_sq = float("inf")
+    px, pz = point
+    for a, b in zip(polyline, polyline[1:]):
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        length_sq = dx * dx + dz * dz
+        t = 0.0 if length_sq == 0 else max(0.0, min(1.0, ((px - a[0]) * dx + (pz - a[1]) * dz) / length_sq))
+        qx, qz = a[0] + t * dx, a[1] + t * dz
+        distance_sq = (qx - px) ** 2 + (qz - pz) ** 2
+        if distance_sq < best_sq:
+            best_sq = distance_sq
+            best = (qx, qz)
+    return best
+
+
+def _first_arc(points: list[tuple[float, float]], length: float) -> list[tuple[float, float]]:
+    if len(points) < 2:
+        return list(points)
+    result = [points[0]]
+    travelled = 0.0
+    for a, b in zip(points, points[1:]):
+        segment = _dist(a, b)
+        if travelled + segment >= length:
+            t = (length - travelled) / segment if segment > 0 else 0.0
+            result.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            return result
+        result.append(b)
+        travelled += segment
+    return result
+
+
+def _dash_mesh(
+    points: list[tuple[float, float]],
+    half_dash: float,
+    dash: float,
+    gap: float,
+    y: float,
+    color,
+) -> Mesh:
+    period = dash + gap
+    normals = lateral_normals(points)
+    positions: list[float] = []
+    face_normals: list[float] = []
+    indices: list[int] = []
+    travelled = 0.0
+    for i in range(len(points) - 1):
+        segment = _dist(points[i], points[i + 1])
+        midpoint = travelled + segment / 2
+        travelled += segment
+        if segment <= 0 or period <= 0 or (midpoint % period) >= dash:
+            continue
+        base = len(positions) // 3
+        for j in (i, i + 1):
+            nx, nz = normals[j]
+            positions.extend([points[j][0] + nx * half_dash, y, points[j][1] + nz * half_dash])
+            face_normals.extend([0.0, 1.0, 0.0])
+        for j in (i, i + 1):
+            nx, nz = normals[j]
+            positions.extend([points[j][0] - nx * half_dash, y, points[j][1] - nz * half_dash])
+            face_normals.extend([0.0, 1.0, 0.0])
+        indices.extend([base, base + 1, base + 3, base, base + 3, base + 2])
+    return Mesh(name="dashes", positions=positions, indices=indices, normals=face_normals, color=color)
+
+
+def markings_mesh(
+    points: list[tuple[float, float]],
+    half_width,
+    y: float = 0.1,
+    line_width: float = 0.18,
+    edge_inset: float = 0.4,
+    dash: float = 3.0,
+    gap: float = 6.0,
+    band_m: float = 1.0,
+    color=(0.92, 0.92, 0.92, 1.0),
+) -> Mesh:
+    """Painted markings as thin geometry: edge lines, dashed centre, start/finish band."""
+    hw = _hw_list(half_width, len(points))
+    pieces: list[Mesh] = [
+        strip_mesh(
+            "edge_left",
+            points,
+            [h - edge_inset for h in hw],
+            [h - edge_inset - line_width for h in hw],
+            y,
+            color,
+        ),
+        strip_mesh(
+            "edge_right",
+            points,
+            [-h + edge_inset + line_width for h in hw],
+            [-h + edge_inset for h in hw],
+            y,
+            color,
+        ),
+        _dash_mesh(points, line_width / 2, dash, gap, y, color),
+    ]
+    band = _first_arc(points, band_m)
+    if len(band) >= 2:
+        pieces.append(strip_mesh("start_band", band, half_width, _negate(half_width), y + 0.01, color))
+    return merge_meshes("markings", pieces, color)
+
+
+def curbs_mesh(
+    points: list[tuple[float, float]],
+    half_width,
+    base_y: float,
+    curb_height: float,
+    curb_width: float,
+    sidewalk_width: float,
+    curb_color=(0.55, 0.55, 0.58, 1.0),
+    sidewalk_color=(0.62, 0.62, 0.64, 1.0),
+) -> tuple[Mesh, Mesh]:
+    """Returns (curbs, sidewalks) meshes: raised edges plus a footway strip, both sides."""
+    hw = _hw_list(half_width, len(points))
+    top = base_y + curb_height
+    curbs: list[Mesh] = []
+    sidewalks: list[Mesh] = []
+    for sign in (1.0, -1.0):
+        inner = [sign * h for h in hw]
+        outer = [sign * (h + curb_width) for h in hw]
+        walk_outer = [sign * (h + curb_width + sidewalk_width) for h in hw]
+        curbs.append(strip_mesh("curb_top", points, inner, outer, top, curb_color))
+        curbs.append(vertical_strip_mesh("curb_face", points, inner, base_y, top, curb_color, sign=sign))
+        sidewalks.append(strip_mesh("sidewalk", points, outer, walk_outer, top, sidewalk_color))
+    return (
+        merge_meshes("curbs", curbs, curb_color),
+        merge_meshes("sidewalks", sidewalks, sidewalk_color),
+    )
+
+
+def streets_mesh(
+    data: OsmData,
+    projection: Projection,
+    route: list[tuple[float, float]],
+    radius_m: float,
+    width_by_highway: dict[str, float],
+    default_width: float,
+    drivable: set[str],
+    max_streets: int = 4000,
+    y: float = 0.01,
+    color=(0.13, 0.13, 0.15, 1.0),
+) -> Mesh:
+    """All drivable ways within `radius_m` of the route, merged into one backdrop mesh."""
+    pieces: list[Mesh] = []
+    for way in data.ways.values():
+        if way.highway not in drivable or len(way.nodes) < 2:
+            continue
+        if len(pieces) >= max_streets:
+            break
+        nodes = [node for node in way.nodes if node in data.nodes]
+        if len(nodes) < 2:
+            continue
+        pts = [projection.to_xy(*data.nodes[node]) for node in nodes]
+        if _min_distance(pts[0], route) > radius_m and _min_distance(pts[-1], route) > radius_m:
+            continue
+        width = width_by_highway.get(way.highway, default_width)
+        pieces.append(strip_mesh("street", pts, width / 2, -width / 2, y, color))
+    return merge_meshes("streets", pieces, color)
 
 
 def buildings_mesh(

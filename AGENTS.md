@@ -84,7 +84,7 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   steering are negated in `src/physics/vehicle.ts` (regression-tested — don't flip it back).
 - Brake-vs-reverse must use **signed** forward speed (`forwardSpeed()`), not speed magnitude, or
   reverse stalls the instant it starts rolling back. Coasting applies `coastBrake` (rolling
-  resistance) — without it the car never slows when you release the throttle (D054).
+  resistance) — without it the car never slows when you release the throttle (D056).
 - `@dimforge/rapier3d-compat` inlines its wasm → the bundle is ~5.5 MB.
 - `host/content/` is git-ignored; tracks come from `tools/osm`.
 

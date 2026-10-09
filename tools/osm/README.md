@@ -21,9 +21,14 @@ python -m osmconv build --osm city.json --config configs/example.json --out ../.
 
 Output (consumed by the host's `content/track_loader.ts`):
 
-- `track.glb` — road ribbon + extruded buildings + ground
-- `track_collision.glb` — `col_road_01` (road surface) + `col_off_ground`
+- `track.glb` — `road`, `buildings`, `ground`, `streets` (background network), `markings`
+  (edge lines + dashed centre + start band), `curbs`, `sidewalks`
+- `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`
 - `track.json` — `spawnPoints`, `checkpoints`, `aiPath`, `lapCount`
+
+The road is a **smoothed** centreline (Chaikin) shared by the visual road, markings, curbs and
+collision, so the car drives exactly what it sees. Markings/curbs/streets are merged into a few
+meshes (one draw call each) to keep the 4-viewport frame budget.
 
 ## Choosing the route
 
@@ -61,6 +66,13 @@ loop) or `auto_loop` (best-effort heuristic cycle).
 | `default_levels` | fallback building height (`levels * 3 m`) when tags are missing |
 | `checkpoint_spacing_m` | gate spacing when the route spec has no typed checkpoints |
 | `lap_count` | `track.json` lap count |
+| `smooth_iterations` | Chaikin corner-cutting passes on the centreline (default 2) |
+| `centerline_spacing_m` | resample spacing after smoothing (default 4 m) |
+| `road_width_by_highway` | per-type width (m) for **background streets**; the race road uses `road_width_m` |
+| `markings` | painted edge lines, dashed centre and start/finish band (default on) |
+| `curbs` | raised curbs + sidewalks (default on) |
+| `curb_height_m` / `curb_width_m` / `sidewalk_width_m` | curb/footway dimensions |
+| `streets` / `streets_radius_m` | render the surrounding street network within this radius (visual only) |
 
 ## Tests
 

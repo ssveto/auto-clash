@@ -9,16 +9,23 @@ from .geojson import RoutePoint, load_route_points
 from .geometry import (
     Projection,
     buildings_mesh,
+    curbs_mesh,
     dedupe,
     ground_mesh,
+    markings_mesh,
+    nearest_on_polyline,
     polyline_length,
+    prepare_centerline,
     resample,
     road_mesh,
+    streets_mesh,
     yaw_deg,
 )
 from .gltf import Mesh, write_glb
 from .osm import OsmData, load_osm
-from .route import auto_loop, chain_ways, resolve_route
+from .route import DRIVABLE, auto_loop, chain_ways, resolve_route
+
+ROAD_Y = 0.05
 
 
 def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
@@ -30,27 +37,63 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
             "no route found; add `route_geojson` (points) or `route_ways` (way ids) to the config"
         )
 
-    points = dedupe([projection.to_xy(*data.nodes[n]) for n in sequence if n in data.nodes])
-    if len(points) < 2:
+    raw = dedupe([projection.to_xy(*data.nodes[n]) for n in sequence if n in data.nodes])
+    if len(raw) < 2:
         raise SystemExit("route has fewer than 2 valid points")
-    if _dist(points[0], points[-1]) > 1.0:
-        points.append(points[0])
+    if _dist(raw[0], raw[-1]) > 1.0:
+        raw.append(raw[0])
+
+    # One smoothed centreline is shared by the road, collision, markings and curbs so the
+    # car drives exactly what it sees.
+    centerline = prepare_centerline(raw, config.smooth_iterations, config.centerline_spacing_m)
 
     gate_positions = _gate_positions(data, projection, snapped, route_points)
+    if gate_positions is not None:
+        gate_positions = dedupe([nearest_on_polyline(g, centerline) for g in gate_positions])
+        if len(gate_positions) < 2:
+            gate_positions = None
 
-    road = road_mesh(points, config.road_width_m / 2)
-    ground = ground_mesh(points)
+    half_width = config.road_width_m / 2
+    road = road_mesh(centerline, half_width, ROAD_Y)
+    ground = ground_mesh(centerline)
     buildings = buildings_mesh(
         data,
         projection,
-        points,
+        centerline,
         config.building_radius_m,
         config.max_buildings,
         config.default_levels,
     )
 
+    visual: list[Mesh] = [road, buildings, ground]
+    if config.streets:
+        visual.append(
+            streets_mesh(
+                data,
+                projection,
+                centerline,
+                config.streets_radius_m,
+                config.road_width_by_highway,
+                config.road_width_m,
+                DRIVABLE,
+            )
+        )
+    if config.markings:
+        visual.append(markings_mesh(centerline, half_width))
+    if config.curbs:
+        curbs, sidewalks = curbs_mesh(
+            centerline,
+            half_width,
+            ROAD_Y,
+            config.curb_height_m,
+            config.curb_width_m,
+            config.sidewalk_width_m,
+        )
+        visual.extend([curbs, sidewalks])
+
     os.makedirs(out_dir, exist_ok=True)
-    write_glb(os.path.join(out_dir, "track.glb"), [road, buildings, ground])
+    write_glb(os.path.join(out_dir, "track.glb"), visual)
+
     collision = [
         Mesh("col_road_01", road.positions, road.indices, road.normals, road.color),
         Mesh("col_off_ground", ground.positions, ground.indices, ground.normals, ground.color),
@@ -69,16 +112,16 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         )
     write_glb(os.path.join(out_dir, "track_collision.glb"), collision)
 
-    meta = _metadata(points, config, gate_positions)
+    meta = _metadata(centerline, config, gate_positions)
     with open(os.path.join(out_dir, "track.json"), "w", encoding="utf-8") as handle:
         json.dump(meta, handle, indent=2)
 
     return {
-        "points": len(points),
+        "points": len(centerline),
         "gates": len(meta["checkpoints"]),
-        "length_m": round(polyline_length(points), 1),
-        "buildings": len(buildings.indices) // 12 if buildings.indices else 0,
-        "vertices": len(road.positions) // 3 + len(buildings.positions) // 3,
+        "length_m": round(polyline_length(centerline), 1),
+        "buildings": len(buildings.indices) // 36 if buildings.indices else 0,
+        "vertices": sum(len(mesh.positions) // 3 for mesh in visual),
     }
 
 
