@@ -163,9 +163,8 @@ function slipAngleDeg(vehicle: Vehicle): number {
   return (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
 }
 
-test("hard cornering does not spin out (brake+turn, throttle+turn, lift+turn)", () => {
+test("hard throttle/lift cornering does not spin out", () => {
   const scenarios = [
-    { label: "brake+turn", throttle: 0, brake: 1 },
     { label: "throttle+turn", throttle: 1, brake: 0 },
     { label: "lift+turn", throttle: 0, brake: 0 },
   ];
@@ -193,4 +192,39 @@ test("hard cornering does not spin out (brake+turn, throttle+turn, lift+turn)", 
     assert.ok(maxSlip < 35, `${scenario.label} spun out: slip ${maxSlip.toFixed(0)}deg`);
     assert.ok(vehicle.groundedWheels() >= 1, `${scenario.label} left the ground`);
   }
+});
+
+test("brake+turn induces a controllable drift that recovers", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 100) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  // Brake into the turn: the rear steps out into a drift.
+  input.throttle = 0;
+  input.brake = 1;
+  input.steer = 1;
+  let driftSlip = 0;
+  for (let i = 0; i < 60 * 2; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    if (vehicle.speedKmh() > 20) {
+      driftSlip = Math.max(driftSlip, slipAngleDeg(vehicle));
+    }
+  }
+  // Off the brake, still steering: the drift should settle instead of becoming a spin.
+  input.brake = 0;
+  for (let i = 0; i < 60 * 2; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const recovered = slipAngleDeg(vehicle);
+  console.log(
+    `[dynamics] brake-drift slip=${driftSlip.toFixed(0)} recovered=${recovered.toFixed(0)}deg`
+  );
+  assert.ok(driftSlip > 15, `brake+turn did not drift: ${driftSlip.toFixed(0)}deg`);
+  assert.ok(driftSlip < 60, `brake+turn spun out: ${driftSlip.toFixed(0)}deg`);
+  assert.ok(recovered < 25, `drift did not recover: ${recovered.toFixed(0)}deg`);
 });

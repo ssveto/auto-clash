@@ -49,6 +49,12 @@ export interface VehicleTuning {
   yawDamping: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
   handbrakeGripScale: number;
+  /** Rear lateral grip multiplier while braking *and* steering (brake-induced drift). */
+  brakeDriftGripScale: number;
+  /** Chassis slip (degrees) past which rear grip is progressively restored so a drift can't spin. */
+  driftMaxSlipDeg: number;
+  /** Degrees of slip (beyond `driftMaxSlipDeg`) over which grip is fully restored. */
+  driftRecoveryRangeDeg: number;
   /** Constant rolling resistance (N), always opposing motion. */
   rollingResistance: number;
   /** Extra resistance (N) with no throttle/brake — engine braking. */
@@ -102,6 +108,9 @@ export function defaultTuning(): VehicleTuning {
     steerFrictionReserve: 0.5,
     yawDamping: 1400,
     handbrakeGripScale: 0.45,
+    brakeDriftGripScale: 0.7,
+    driftMaxSlipDeg: 30,
+    driftRecoveryRangeDeg: 20,
     rollingResistance: 260,
     engineBraking: 700,
     dragCoefficient: 2.7,

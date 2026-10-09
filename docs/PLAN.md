@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (41) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (42) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (7) |
@@ -71,9 +71,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 - **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.9 s,
   top **137 km/h** (nitro **161 km/h**), radius@50 ≈ 14.6 m, brake 100→0 ≈ 26 m, roll ≈ 6°, and a
-  ~21° handbrake slide. The custom raycast vehicle (D066) replaced Rapier's controller; a stable
-  suspension, a no-phantom-launch guarantee, and the nitro boost are regression-locked
-  (`host/test/dynamics.test.ts`).
+  ~21° handbrake slide, plus a **brake-induced drift** (~48° at 100 km/h) that self-recovers to
+  ~15°. The custom raycast vehicle (D066) replaced Rapier's controller; a stable suspension, a
+  no-phantom-launch guarantee, the nitro boost, and the drifting/no-spin behaviour are
+  regression-locked (`host/test/dynamics.test.ts`).
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
 - **Browser-verified** (headless Chromium, hardware GL — the box has a target-class Intel HD 530):

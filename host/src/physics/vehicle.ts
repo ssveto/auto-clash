@@ -133,6 +133,18 @@ export class Vehicle {
 
     const handbrake = input.handbrake;
     const steerAmount = Math.abs(clamp(input.steer, -1, 1));
+    // Brake-induced drift: braking while turning cuts rear lateral grip so the back steps out. Gated
+    // on speed so a low-speed stop doesn't fishtail.
+    const speedGate = clamp((this.speedMs() - 3) / 5, 0, 1);
+    const brakeDrift = clamp(input.brake, 0, 1) * steerAmount * speedGate;
+    // Grip recovery: once the chassis slip passes `driftMaxSlipDeg`, blend rear grip back to full so
+    // a drift settles instead of spinning out.
+    const chassisSlipDeg = this.chassisSlipDeg();
+    const recovery = clamp(
+      (chassisSlipDeg - tuning.driftMaxSlipDeg) / tuning.driftRecoveryRangeDeg,
+      0,
+      1
+    );
     const wheelCount = this.wheels.length;
     const poweredCount = this.wheels.reduce((n, wheel) => n + (wheel.powered ? 1 : 0), 0) || 1;
     const rearCount = this.wheels.reduce((n, wheel) => n + (wheel.front ? 0 : 1), 0) || 1;
@@ -217,8 +229,16 @@ export class Vehicle {
       const slipAngle = Math.atan2(vLat, Math.abs(vLong) + 1);
 
       let mu = wheel.front ? tuning.gripFront : tuning.gripRear;
-      if (handbrake && !wheel.front) {
-        mu *= tuning.handbrakeGripScale;
+      if (!wheel.front) {
+        let scale = 1;
+        if (handbrake) {
+          scale *= tuning.handbrakeGripScale;
+        }
+        if (brakeDrift > 0) {
+          scale *= 1 - (1 - tuning.brakeDriftGripScale) * brakeDrift;
+        }
+        scale += (1 - scale) * recovery;
+        mu *= scale;
       }
 
       const lateral = lateralForce(mu, load, slipAngle, peakSlip);
@@ -257,7 +277,9 @@ export class Vehicle {
     // the handbrake is pulled so a deliberate drift is still possible.
     const yawRate = body.angvel().y;
     if (yawRate !== 0) {
-      const damping = handbrake ? tuning.yawDamping * 0.15 : tuning.yawDamping;
+      // Escape the slide harder once past the drift limit so a drift can't become a spin.
+      const base = handbrake ? tuning.yawDamping * 0.15 : tuning.yawDamping;
+      const damping = base * (1 + 4 * recovery);
       body.applyTorqueImpulse({ x: 0, y: -yawRate * damping * dt, z: 0 }, false);
     }
 
@@ -303,6 +325,19 @@ export class Vehicle {
     const ux = length > 1e-4 ? fx / length : 0;
     const uz = length > 1e-4 ? fz / length : -1;
     return velocity.x * ux + velocity.z * uz;
+  }
+
+  /** Angle (degrees) between the car's heading and its actual travel direction. */
+  private chassisSlipDeg(): number {
+    const velocity = this.body.linvel();
+    const speed = Math.hypot(velocity.x, velocity.z);
+    if (speed < 2) {
+      return 0;
+    }
+    const heading = rotate(this.body.rotation(), FORWARD);
+    const flat = Math.hypot(heading.x, heading.z);
+    const dot = (heading.x * velocity.x + heading.z * velocity.z) / (flat * speed);
+    return (Math.acos(clamp(dot, -1, 1)) * 180) / Math.PI;
   }
 
   speedMs(): number {

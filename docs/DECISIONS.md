@@ -402,10 +402,14 @@ Running log of decisions and open issues. Update this at the end of every sessio
   *and* still turns (trail-braking) instead of plowing. (2) The same reserve applies to drive
   (traction control). (3) The front/rear grip are **balanced neutral** with a low centre of mass and
   a `yawDamping` stability net, so hard cornering settles at a small slip angle instead of spinning
-  out — earlier it reached 60–160° slip under brake+turn/lift+turn (a spin). `host/test/dynamics.test.ts`
-  locks in the stable suspension, the no-launch guarantee, the nitro boost, a strong stop,
-  steering-under-braking, and a no-spin guarantee for brake/throttle/lift+turn: **41 host tests**,
-  all green.
+  out — earlier it reached 60–160° slip under brake+turn/lift+turn (a spin). Braking into a corner
+  now **induces a drift** on purpose: `brakeDriftGripScale` cuts rear grip while braking *and*
+  steering, and a slip-based grip recovery (`driftMaxSlipDeg` + `driftRecoveryRangeDeg`, with extra
+  yaw damping) makes the drift self-limit (~48° at 100 km/h) and settle back to ~15° once off the
+  brake — so you can brake, drift and carry on without spinning. `host/test/dynamics.test.ts` locks
+  in the stable suspension, the no-launch guarantee, the nitro boost, a strong stop,
+  steering-under-braking, no-spin for throttle/lift+turn, and the recovering brake-drift: **42 host
+  tests**, all green.
 
 ## 2026-10-09 — tools/osm: genroute helper
 
