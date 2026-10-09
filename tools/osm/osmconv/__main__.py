@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import urllib.parse
 import urllib.request
 
 from .build import build_track, preview_track
 from .config import TrackConfig
+from .manifest import write_manifest
 from .osm import load_osm
 from .route import drivable_ways
 
@@ -56,6 +58,10 @@ def build_parser() -> argparse.ArgumentParser:
     preview_cmd.add_argument("--config", required=True, help="track config JSON")
     preview_cmd.add_argument("--out", required=True, help="output .geojson path")
 
+    manifest_cmd = sub.add_parser("manifest", help="List built tracks in content/manifest.json")
+    manifest_cmd.add_argument("--dir", required=True, help="content directory to scan")
+    manifest_cmd.add_argument("--out", help="output path (default: <dir>/manifest.json)")
+
     return parser
 
 
@@ -81,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         config = TrackConfig.from_json(args.config)
         stats = preview_track(args.osm, config, args.out)
         print("preview", json.dumps(stats))
+    elif args.command == "manifest":
+        out = args.out or os.path.join(args.dir, "manifest.json")
+        manifest = write_manifest(args.dir, out)
+        print(f"manifest: {len(manifest['tracks'])} tracks -> {out}")
     return 0
 
 

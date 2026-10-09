@@ -1,8 +1,9 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 
-import { configFromLocation, resolveNetworkUrl } from "./config";
+import { configFromLocation, resolveNetworkUrl, type HostConfig } from "./config";
 import { addEnvironment, buildArena, SPAWN_POINTS } from "./content/arena";
+import { loadManifest } from "./content/manifest";
 import { loadTrack, type SpawnPoint } from "./content/track_loader";
 import { GamepadSource } from "./input/gamepad_source";
 import { InputRouter } from "./input/input_router";
@@ -18,13 +19,20 @@ import { ChaseCamera } from "./render/chase_camera";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { VehicleView } from "./render/vehicle_view";
 import { Hud } from "./ui/hud";
+import { Menu } from "./ui/menu";
 
-async function main(): Promise<void> {
-  await RAPIER.init();
+// Rapier's wasm init is cached: retrying after a failed start must not re-initialize it.
+let rapierReady: Promise<void> | null = null;
 
-  const config = configFromLocation();
+function initRapier(): Promise<void> {
+  rapierReady ??= RAPIER.init();
+  return rapierReady;
+}
+
+async function startGame(config: HostConfig): Promise<void> {
+  await initRapier();
+
   const canvas = document.getElementById("game") as HTMLCanvasElement;
-  const renderer = new ViewportRenderer(canvas, config);
   const scene = new THREE.Scene();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / config.physicsHz;
@@ -34,7 +42,7 @@ async function main(): Promise<void> {
   let race: Race | null = null;
   if (config.trackId !== "") {
     addEnvironment(scene);
-    const track = await loadTrack(config.trackId);
+    const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
     track.addColliders(world);
     spawnPoints = track.spawnPoints;
@@ -50,6 +58,7 @@ async function main(): Promise<void> {
     buildArena(scene, world);
   }
 
+  const renderer = new ViewportRenderer(canvas, config);
   const router = new InputRouter();
   const networkUrl = resolveNetworkUrl(config);
   const networkMode = networkUrl !== "";
@@ -213,6 +222,28 @@ function startNetwork(
     hud.setStatus(`relay error: ${String((message as { code: string }).code)}`);
   });
   net.hostRoom(url);
+}
+
+/** Show the main menu, then boot the chosen game. `?start=1` (or a programmatic caller) skips it. */
+async function main(): Promise<void> {
+  const initial = configFromLocation();
+  if (initial.start) {
+    await startGame(initial);
+    return;
+  }
+
+  const tracks = await loadManifest();
+  const menu = new Menu(initial, tracks);
+  const chosen = await menu.open();
+  menu.setBusy(`Loading ${chosen.trackId === "" ? "arena" : chosen.trackId}…`);
+  try {
+    await startGame(chosen);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    menu.setError(`Could not start: ${message}`);
+    return;
+  }
+  menu.close();
 }
 
 void main();

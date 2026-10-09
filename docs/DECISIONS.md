@@ -311,6 +311,19 @@ Running log of decisions and open issues. Update this at the end of every sessio
   tunable via `?camDist`/`?camHeight`/`?camFov`/`?camSpeedFov`. Verified with the headless bench
   (screenshot + 60 fps).
 
+## 2026-10-09 — Phase D: main menu + track manifest
+
+- **D062** `/game/` now opens a **main menu** (`host/src/ui/menu.ts`) before physics/render init.
+  It picks **track**, **players (1–4)**, **network vs local** mode and **render scale**, then boots
+  the game **in place** (no reload): `main.ts` splits into `main()` (menu vs `?start=1` auto-boot)
+  and `startGame(config)`. URL params still prefill the menu; `?start=1` skips it (the headless
+  bench uses this). Track discovery follows CONTENT_FORMAT §2 `content/manifest.json`
+  (`host/src/content/manifest.ts`); `parseManifest` is pure + Node-tested, skips invalid entries,
+  and disambiguates duplicate names with the track id. `osmconv` gains a **`manifest`** subcommand
+  (stdlib-only) that scans `content/*/track.json` and writes the file. A missing/invalid manifest
+  degrades to the arena — never a crash. `trackPath` lets a manifest entry point under a
+  subdirectory (`loadTrack(id, basePath)`).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -320,4 +333,4 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - Buildings are untextured extruded footprints; landmark/detail curation is future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
-- Multiple tracks + track select are future work.
+- Track select is in (`/game/` menu, D062); **more curated tracks** (and a car select) are future work.

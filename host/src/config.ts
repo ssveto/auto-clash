@@ -11,6 +11,10 @@ export interface HostConfig {
   forceLocal: boolean;
   /** CONTENT_FORMAT track id to load from `content/<id>/` (set by `?track=<id>`). */
   trackId: string;
+  /** Relative path under `content/` for the selected track (defaults to `trackId`). */
+  trackPath: string;
+  /** Skip the main menu and boot straight into the game (set by `?start=1`). */
+  start: boolean;
   /** Chase camera: distance behind, height above, base FOV, and FOV added at top speed. */
   camDistance: number;
   camHeight: number;
@@ -26,6 +30,8 @@ export function defaultConfig(): HostConfig {
     networkUrl: "",
     forceLocal: false,
     trackId: "",
+    trackPath: "",
+    start: false,
     camDistance: 6,
     camHeight: 2.6,
     camFov: 72,
@@ -57,6 +63,8 @@ export function configFromLocation(): HostConfig {
     config.networkUrl = relay.startsWith("ws") ? relay : `${scheme}://${relay}/ws`;
   }
   config.trackId = params.get("track") ?? "";
+  config.trackPath = config.trackId;
+  config.start = params.get("start") === "1";
   config.camDistance = positive(params.get("camDist"), config.camDistance);
   config.camHeight = positive(params.get("camHeight"), config.camHeight);
   config.camFov = positive(params.get("camFov"), config.camFov);

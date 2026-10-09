@@ -50,6 +50,79 @@
         text-shadow: 0 4px 24px #000;
         pointer-events: none;
       }
+      .menu {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 30%, #1a2433 0%, #0b0e13 70%);
+        color: #e8edf4;
+      }
+      .menu-panel {
+        width: min(360px, 90vw);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 28px;
+        border-radius: 14px;
+        background: #131a24;
+        box-shadow: 0 18px 50px #000a;
+      }
+      .menu-panel h1 {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: 0.04em;
+        color: #ffd766;
+      }
+      .menu-sub {
+        margin: -6px 0 4px;
+        color: #9aa7b8;
+        font-size: 14px;
+      }
+      .menu-panel label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+        color: #9aa7b8;
+      }
+      .menu-panel select {
+        padding: 9px 10px;
+        border-radius: 8px;
+        border: 1px solid #2c3a4d;
+        background: #0e141c;
+        color: #e8edf4;
+        font-size: 15px;
+      }
+      .menu-panel button {
+        margin-top: 6px;
+        padding: 12px;
+        border: 0;
+        border-radius: 8px;
+        background: #ffd766;
+        color: #1a1400;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .menu-panel button:hover:not(:disabled) {
+        background: #ffe392;
+      }
+      .menu-panel button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .menu-status {
+        min-height: 18px;
+        font-size: 13px;
+        color: #9aa7b8;
+        text-align: center;
+      }
+      .menu-error {
+        color: #ff8f8f;
+      }
     </style>
   </head>
   <body>

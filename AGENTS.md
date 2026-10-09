@@ -10,7 +10,9 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
 - `host/` — **primary host** (NEW): three.js renderer (N scissored viewports, one chase camera
   per player) + Rapier raycast vehicle; ports of the input/router/net/HUD from Godot. Bundled
   with esbuild; physics has Node tests (`npm test`). `src/config.ts` holds player count,
-  render scale and the network URL (auto-derived from the page origin on web).
+  render scale and the network URL (auto-derived from the page origin on web). `/game/` opens a
+  **main menu** (`src/ui/menu.ts`): pick a track (from `content/manifest.json`), player count,
+  network/local mode and render scale, then start.
 - `game/` — Godot 4.7.2 project, **archived** reference (vehicle model, bench rig). Served at
   `/godot/`; no longer the primary target.
 - `relay/` — Node + TS: `RoomManager` (rooms, slots, reconnect), validation, rate limiting,
@@ -20,17 +22,18 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
 - `tools/nfs/` — CLI subcommand stubs (deferred).
 - `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (stdlib-only). `fetch` (Overpass),
   `inspect`, `preview` (route GeoJSON), `build` (→ `track.glb`/`track_collision.glb`/
-  `track.json`). Preferred route spec is `route_geojson` (typed points; snap + Dijkstra);
-  `route_ways`/`auto_loop` are fallbacks. Collision output includes `col_road_01`,
-  `col_off_ground` and `col_wall_buildings` (building barriers). Tests:
-  `python -m unittest discover -s tests`. Output goes to `host/content/<id>/` (git-ignored)
-  and loads with `?track=<id>`.
+  `track.json`), `manifest` (→ `content/manifest.json` for the host menu). Preferred route spec
+  is `route_geojson` (typed points; snap + Dijkstra); `route_ways`/`auto_loop` are fallbacks.
+  Collision output includes `col_road_01`, `col_off_ground` and `col_wall_buildings` (building
+  barriers). Tests: `python -m unittest discover -s tests`. Output goes to `host/content/<id>/`
+  (git-ignored) and loads with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 **Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is verified in a browser
 (renders, 4-player holds **60 fps** on the reference iGPU — `docs/BENCH.md` §7). Phase E (gameplay)
-has started: race rules core + countdown/lap/position HUD are in (`host/src/race/`); Phase D
-(more tracks + select) remains.
+has started: race rules core + countdown/lap/position HUD are in (`host/src/race/`). Phase D
+track-select: the `/game/` main menu + `content/manifest.json` track discovery are in; more
+curated tracks remain.
 
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
 
@@ -43,7 +46,7 @@ Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" be
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
   still apply).
-- `docs/DECISIONS.md` — decision log (D001–D039).
+- `docs/DECISIONS.md` — decision log (D001–D062).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
@@ -64,9 +67,9 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + HUD + race rules (28 tests)
+npm test          # vehicle + track + handling + HUD + race rules + menu (32 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
-npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" --drive 5000
+npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4&start=1" --drive 5000
 ```
 
 **Rendering *is* testable headlessly here.** The box has an Intel HD 530 (target-class iGPU) and
@@ -78,9 +81,13 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
 
 ### Host gotchas
 
-- The served host is **network mode by default** (it hosts a room). Add `?local=1` for
-  keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`,
-  `?camDist` / `?camHeight` / `?camFov` / `?camSpeedFov` (chase camera).
+- The served host is **network mode by default** (it hosts a room), but `/game/` now shows the
+  **main menu** first. `?start=1` skips the menu and boots directly (the bench uses this).
+  Add `?local=1` for keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`,
+  `?relay=host:port`, `?camDist` / `?camHeight` / `?camFov` / `?camSpeedFov` (chase camera).
+- The menu lists tracks from `content/manifest.json` (CONTENT_FORMAT.md §2). Regenerate it after
+  building tracks: `cd tools/osm && python -m osmconv manifest --dir ../../host/content`.
+  A missing/invalid manifest degrades to the arena only — never a crash.
 - Rapier's vehicle forward axis is **+Z** while our car forward is **−Z**, so engine force and
   steering are negated in `src/physics/vehicle.ts` (regression-tested — don't flip it back).
 - Brake-vs-reverse must use **signed** forward speed (`forwardSpeed()`), not speed magnitude, or
@@ -96,6 +103,7 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
 ```sh
 cd tools/osm && python -m unittest discover -s tests
 python -m osmconv inspect --osm city.json          # node/way/building counts
+python -m osmconv manifest --dir ../../host/content  # refresh the host menu's track list
 ```
 
 ## Verifying Godot changes (archived)

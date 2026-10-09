@@ -105,11 +105,12 @@ export function buildTrack(
 }
 
 /**
- * Load a CONTENT_FORMAT track from `content/<id>/` (served under `/game/content/<id>/`).
+ * Load a CONTENT_FORMAT track from `content/<path>/` (served under `/game/content/<path>/`).
  * The visual `track.glb` becomes the scene; `track_collision.glb` becomes Rapier trimeshes.
+ * `basePath` defaults to `id`; the manifest may place a track elsewhere under `content/`.
  */
-export async function loadTrack(id: string): Promise<LoadedTrack> {
-  const base = `content/${id}`;
+export async function loadTrack(id: string, basePath: string = id): Promise<LoadedTrack> {
+  const base = `content/${basePath}`;
   const response = await fetch(`${base}/track.json`);
   if (!response.ok) {
     throw new Error(`track.json not found for "${id}" (${response.status})`);

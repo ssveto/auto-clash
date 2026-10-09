@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (28) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (32) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (2) |
@@ -86,6 +86,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   barrier (cars no longer drive through them); both tracks rebuilt. **Handling fix**: brake/reverse
   now use signed forward speed (reverse was broken — stalled at ~0.3 m/s), plus rolling resistance
   so releasing the throttle slows the car. Details + numbers: D056/D057.
+- **Main menu** (`host/src/ui/menu.ts`, `host/src/content/manifest.ts`, `osmconv manifest`): `/game/`
+  now opens a start screen — track (from `content/manifest.json`), player count, network vs local
+  mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
+  manifest degrades to the arena. `?start=1` skips the menu (bench).
 
 **Still unverified:**
 
@@ -104,7 +108,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 **Phase D — more tracks + track select**
 5. ~~Per-route configs~~ **done: GeoJSON route spec (`route_geojson`) + `preview`, snap +
    Dijkstra loop (D054)**.
-6. Track-select UI + loading screen; `host/content/<id>/` layout is already in place.
+6. ~~Track-select UI + loading screen~~ **done: `/game/` main menu (`host/src/ui/menu.ts`) —
+   track discovery from `content/manifest.json` (`osmconv manifest`), player count, network vs
+   local mode, render scale, loading/error state. `?start=1` skips it (bench).** The
+   `host/content/<id>/` layout was already in place.
 7. Detail pass: ~~road smoothing, markings, curbs, surrounding streets~~ **done (D058)**;
    building textures / landmark curation remain.
 
@@ -135,14 +142,19 @@ cd relay && npm install && npm test && npm run build
 TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm start
 
 # browser
-#   host:   http://localhost:8443/game/?track=banja_luka&local=1
+#   host:   http://localhost:8443/game/            (main menu: pick a track + start)
+#   host:   http://localhost:8443/game/?track=banja_luka&local=1&start=1   (skip the menu)
 #   phone:  https://<lan-ip>:8443/?room=CODE   (needs TLS, see docs/HTTPS.md)
 ```
 
 ## Gotchas (hard-won — do not rediscover)
 
-- The served host is **network mode by default** (hosts a room). Use `?local=1` for keyboard.
-  Other params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`.
+- The served host is **network mode by default** (hosts a room) but `/game/` shows the **main
+  menu** first. Use `?local=1` for keyboard, `?start=1` to skip the menu. Other params:
+  `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`,
+  `?camDist`/`?camHeight`/`?camFov`/`?camSpeedFov`.
+- The menu's track list comes from `content/manifest.json` (`osmconv manifest --dir host/content`);
+  missing/invalid entries are skipped, never a crash.
 - **Rapier's vehicle forward axis is +Z, our car forward is −Z**, so engine force and steering
   angle are negated in `host/src/physics/vehicle.ts` (regression-tested).
 - `@dimforge/rapier3d-compat` inlines its wasm → the host bundle is ~5.5 MB (acceptable).

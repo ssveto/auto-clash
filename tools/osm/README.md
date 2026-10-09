@@ -17,6 +17,9 @@ python -m osmconv preview --osm city.json --config configs/example.json --out pr
 
 # 4. Build content
 python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka_route
+
+# 5. Refresh the host menu's track list (CONTENT_FORMAT.md §2 manifest)
+python -m osmconv manifest --dir ../../host/content
 ```
 
 Output (consumed by the host's `content/track_loader.ts`):
@@ -25,6 +28,11 @@ Output (consumed by the host's `content/track_loader.ts`):
   (edge lines + dashed centre + start band), `curbs`, `sidewalks`
 - `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`
 - `track.json` — `spawnPoints`, `checkpoints`, `aiPath`, `lapCount`
+
+`osmconv manifest --dir host/content` scans every `<content>/<id>/track.json` and writes
+`<content>/manifest.json` (CONTENT_FORMAT.md §2). The host's `/game/` main menu reads it to list
+tracks, so a freshly built map appears with no host code change. Directories without a valid
+`track.json` are skipped.
 
 The road is a **smoothed** centreline (Chaikin) shared by the visual road, markings, curbs and
 collision, so the car drives exactly what it sees. Markings/curbs/streets are merged into a few

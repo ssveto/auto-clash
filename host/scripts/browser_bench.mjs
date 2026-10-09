@@ -11,8 +11,10 @@
  *   cd host && npm run build
  *   # relay serving host at :8443 (see docs/BENCH.md)
  *   node scripts/browser_bench.mjs \
- *     --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" \
+ *     --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4&start=1" \
  *     --drive 5000 --out /tmp/city4.png
+ *
+ * `&start=1` skips the main menu so the bench boots straight into the game.
  *
  * The printed `renderer` must contain your GPU (e.g. "Intel ... HD Graphics 530"); if it says
  * "SwiftShader" the number is software and NOT the real frame rate.
