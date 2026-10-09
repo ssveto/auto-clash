@@ -16,6 +16,11 @@
  *
  * `&start=1` skips the main menu so the bench boots straight into the game.
  *
+ * `--uncapped` disables vsync + the frame-rate limit (`--disable-gpu-vsync
+ * --disable-frame-rate-limit`), so the HUD reports the real, un-throttled frame rate and the
+ * headroom above 60 fps becomes visible. Without it the numbers sit on the 16.7 ms vsync
+ * boundary and hide the GPU cost of a change.
+ *
  * The printed `renderer` must contain your GPU (e.g. "Intel ... HD Graphics 530"); if it says
  * "SwiftShader" the number is software and NOT the real frame rate.
  */
@@ -26,21 +31,58 @@ import { join } from "node:path";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Flags that take no value (`--uncapped`), so the parser must not eat the next arg. */
+const BOOLEAN_FLAGS = new Set(["uncapped"]);
+
 function parseArgs(argv) {
-  const args = { settle: 8000, drive: 0, port: 9333, samples: 3, chromium: "chromium" };
+  const args = {
+    settle: 8000,
+    drive: 0,
+    port: 9333,
+    samples: 3,
+    chromium: "chromium",
+    uncapped: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
     if (!key.startsWith("--")) continue;
-    const value = argv[i + 1];
-    args[key.slice(2)] = value;
+    const name = key.slice(2);
+    if (BOOLEAN_FLAGS.has(name)) {
+      args[name] = true;
+      continue;
+    }
+    args[name] = argv[i + 1];
     i += 1;
   }
   if (!args.url) {
-    console.error("usage: browser_bench.mjs --url <host-url> [--out shot.png] [--settle ms] [--drive ms] [--port n]");
+    console.error(
+      "usage: browser_bench.mjs --url <host-url> [--uncapped] [--out shot.png] [--settle ms] [--drive ms] [--samples n] [--port n]"
+    );
     process.exit(2);
   }
   return args;
 }
+
+/** Pull the numeric frame budget out of the HUD text. `tris` may be "71.0k" or a plain count. */
+function parseStats(text) {
+  if (typeof text !== "string") return null;
+  const frame = /FPS\s+(\d+)\s+frame\s+([\d.]+)\s*ms/.exec(text);
+  const draws = /draws\s+(\d+)\s+tris\s+([\d.]+)\s*(k?)/.exec(text);
+  const tris = draws ? Number(draws[2]) * (draws[3] === "k" ? 1 : 0.001) : null;
+  return {
+    fps: frame ? Number(frame[1]) : null,
+    frameMs: frame ? Number(frame[2]) : null,
+    draws: draws ? Number(draws[1]) : null,
+    trisK: tris,
+  };
+}
+
+const average = (values) => {
+  const usable = values.filter((value) => value !== null && Number.isFinite(value));
+  return usable.length > 0 ? usable.reduce((sum, value) => sum + value, 0) / usable.length : null;
+};
+
+const format = (value, digits = 1) => (value === null ? "n/a" : value.toFixed(digits));
 
 class CDP {
   constructor(ws) {
@@ -71,22 +113,22 @@ class CDP {
 
 const args = parseArgs(process.argv.slice(2));
 const profile = mkdtempSync(join(tmpdir(), "racer-bench-"));
-const chrome = spawn(
-  args.chromium,
-  [
-    "--headless=new",
-    "--no-sandbox",
-    "--disable-dev-shm-usage",
-    "--use-angle=vulkan", // hardware GL; the printed renderer confirms it
-    "--enable-unsafe-swiftshader", // never hard-fail; renderer string reveals a software fallback
-    "--force-device-scale-factor=1",
-    `--user-data-dir=${profile}`,
-    `--remote-debugging-port=${args.port}`,
-    "--window-size=1280,720",
-    args.url,
-  ],
-  { stdio: "ignore", detached: true }
-);
+const chromeFlags = [
+  "--headless=new",
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+  "--use-angle=vulkan", // hardware GL; the printed renderer confirms it
+  "--enable-unsafe-swiftshader", // never hard-fail; renderer string reveals a software fallback
+  "--force-device-scale-factor=1",
+  `--user-data-dir=${profile}`,
+  `--remote-debugging-port=${args.port}`,
+];
+if (args.uncapped) {
+  // Expose headroom: without these the frame sits on the 16.7 ms vsync boundary.
+  chromeFlags.push("--disable-gpu-vsync", "--disable-frame-rate-limit");
+}
+chromeFlags.push("--window-size=1280,720", args.url);
+const chrome = spawn(args.chromium, chromeFlags, { stdio: "ignore", detached: true });
 
 let cdp;
 let exitCode = 0;
@@ -151,10 +193,31 @@ try {
       renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : String(gl && gl.getParameter(gl.RENDERER)),
     });
   })()`;
+  const rows = [];
+  let renderer = "unknown";
   for (let i = 0; i < Number(args.samples); i += 1) {
-    console.log(`sample ${i}:`, await cdp.eval(probe));
+    const raw = await cdp.eval(probe);
+    console.log(`sample ${i}:`, raw);
+    try {
+      const json = JSON.parse(raw);
+      rows.push(parseStats(json.stats));
+      if (json.renderer) renderer = json.renderer;
+    } catch {
+      rows.push(null);
+    }
     if (i + 1 < Number(args.samples)) await sleep(1000);
   }
+
+  const summary = {
+    fps: average(rows.map((row) => row?.fps ?? null)),
+    frameMs: average(rows.map((row) => row?.frameMs ?? null)),
+    draws: average(rows.map((row) => row?.draws ?? null)),
+    trisK: average(rows.map((row) => row?.trisK ?? null)),
+  };
+  console.log(
+    `summary${args.uncapped ? " (uncapped)" : ""}: fps=${format(summary.fps, 0)} frame=${format(summary.frameMs)}ms draws=${format(summary.draws, 0)} tris=${format(summary.trisK)}k`
+  );
+  console.log(`renderer: ${renderer}`);
 
   if (args.out) {
     const cap = await cdp.send("Page.captureScreenshot", { format: "png" });

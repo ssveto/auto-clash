@@ -1,3 +1,11 @@
+/** Visual quality preset. Later phases gate effects (fog, sky, bloom, ...) on this so the same
+ *  build serves the reference iGPU and stronger machines. Parsed from `?quality=`. */
+export type QualityPreset = "low" | "medium" | "high";
+
+export function isQualityPreset(value: string): value is QualityPreset {
+  return value === "low" || value === "medium" || value === "high";
+}
+
 /** Runtime configuration. URL params let the browser host be reconfigured without a rebuild
  *  (mirrors the Godot bench rig's approach). */
 export interface HostConfig {
@@ -5,6 +13,8 @@ export interface HostConfig {
   physicsHz: number;
   /** Per-view resolution multiplier (1.0 = full). The final perf trim. */
   renderScale: number;
+  /** Visual quality preset (set by `?quality=low|medium|high`). Effects read this to gate. */
+  quality: QualityPreset;
   /** Relay WebSocket URL. Empty = derive from the page origin on web, or local-only. */
   networkUrl: string;
   /** Force local keyboard/gamepad mode even when served (set by `?local=1`). */
@@ -27,6 +37,7 @@ export function defaultConfig(): HostConfig {
     playerCount: 4,
     physicsHz: 60,
     renderScale: 1.0,
+    quality: "high",
     networkUrl: "",
     forceLocal: false,
     trackId: "",
@@ -56,6 +67,10 @@ export function configFromLocation(): HostConfig {
   const scale = Number(params.get("scale"));
   if (Number.isFinite(scale) && scale > 0 && scale <= 2) {
     config.renderScale = scale;
+  }
+  const quality = params.get("quality");
+  if (quality !== null && isQualityPreset(quality)) {
+    config.quality = quality;
   }
   const relay = params.get("relay");
   if (relay !== null && relay !== "") {

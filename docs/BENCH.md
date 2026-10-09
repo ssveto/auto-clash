@@ -165,3 +165,34 @@ triangle count versus `race_track` and still sit on the vsync boundary.
 Network path (same machine, headless): host created a room, a second browser page loaded the
 controller, joined as `p1/slot 0`, and holding **GAS** drove host **P1 to 74 km/h** — the full
 phone → relay → host loop works in a browser.
+
+### Headroom probe (`--uncapped`, D073)
+
+The 60 fps numbers above are **vsync-capped** (16.7 ms), so they hide the GPU cost of a change.
+Pass `--uncapped` to disable vsync and the frame-rate limit (Chromium
+`--disable-gpu-vsync --disable-frame-rate-limit`); the HUD then reports the real, un-throttled
+rate and the headroom above 60 fps becomes visible. The script also prints a `summary:` line
+(average fps / frame ms / draws / tris across the samples).
+
+```sh
+cd host && npm run build
+npm run bench -- --uncapped \
+  --url "http://localhost:8443/game/?track=macau&local=1&players=4&start=1" --drive 3000
+```
+
+Reference machine (Intel HD 530), 1280×720 canvas, **4 players**, `scale=1.0`, uncapped:
+
+| Track | uncapped fps | frame ms | draws | tris | headroom vs 16.7 ms |
+|---|---|---|---|---|---|
+| `race_track` | ~550 | 1.7 | 92 | 71k | ~9× |
+| `suzuka` | ~560 | 1.4 | 92 | 144k | ~12× |
+| `macau` | ~460 | 2.8 | 92 | 161k | ~6× |
+
+Every circuit has **large** GPU headroom at the target resolution, so the visual pass can add
+fog/sky/tone-mapping/contact shadows/bloom and still land under 16.7 ms. Run the uncapped summary
+before/after each effect to keep it that way; a change that pushes a 4-player circuit past
+~8 ms is getting close and belongs in a lower `?quality=` preset. `?quality=low|medium|high`
+(default `high`) is the switch the effects will read.
+
+> `draws`/`tris` vary with the camera framing (the starting-grid view submits more than the
+> driving view); the table lists the steady driving numbers.

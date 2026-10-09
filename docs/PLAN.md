@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (44) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (48) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
@@ -81,6 +81,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   the `race_track` circuit **renders** (road, buildings, ground, sky, car); **4-player city holds
   60 fps** at `scale=1.0`; network mode creates a room, and a controller page **joined and drove
   host P1** via GAS. Method + numbers: `docs/BENCH.md` §7, `host/scripts/browser_bench.mjs`.
+- **Uncapped headroom probe** (D073): `npm run bench -- --uncapped` disables vsync so the real GPU
+  cost is visible (a `summary:` line averages fps/frame/draws/tris). At 1280×720, 4 players,
+  `scale=1.0` the reference iGPU runs `race_track` **~550 fps / 1.7 ms**, `suzuka` **~560 / 1.4**,
+  `macau` **~460 / 2.8** — **6–12×** under the 16.7 ms vsync budget, i.e. real room for a visual
+  pass. `HostConfig.quality` (`?quality=low|medium|high`, default `high`) is in place to gate it.
 - **Race rules core** (`host/src/race/race.ts`, pure + Node-tested): checkpoint gates (correct
   direction/width, next-gate ordering), lap counting, live standings, countdown → racing →
   finished, finish order. Wired into the host: cars freeze on the grid during the countdown,
@@ -150,9 +155,16 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 9. Optional: police AI, pickups, effects, phone vibrate events (protocol already supports
    `event`).
 
-**Phase F — polish**
-10. QR join flow, lobby, car select.
-11. Real-device phone pass over TLS.
+**Phase F — look & UI (in progress)**
+10. ~~Measurement rig: uncapped headroom probe + `quality` preset~~ **done (D073)**.
+11. 3D pass: tone mapping, gradient sky + fog, fake contact shadows, low-poly car, PMREM env;
+    **day + dusk** presets.
+12. Post FX gated by `quality`: half-res bloom + colour grade.
+13. UI overhaul: per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results, menu.
+
+**Phase G — polish**
+14. QR join flow, lobby, car select.
+15. Real-device phone pass over TLS.
 
 ## How to run / verify
 

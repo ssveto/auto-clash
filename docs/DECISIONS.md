@@ -495,6 +495,19 @@ Running log of decisions and open issues. Update this at the end of every sessio
   top **170**, nitro **195**, radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°, brake-drift ~60° that
   recovers. **44 host tests**, all green.
 
+## 2026-10-09 — Phase F: visual quality budget (measurement rig first)
+
+- **D073** Started the "push the look" pass with the **measurement rig**, because the recorded
+  60 fps numbers are vsync-capped and hide GPU headroom. `host/scripts/browser_bench.mjs` gained
+  `--uncapped` (Chromium `--disable-gpu-vsync --disable-frame-rate-limit`) plus a `summary:` line
+  (average fps / frame ms / draws / tris), and `HostConfig` gained a `quality: "low" | "medium" |
+  "high"` preset parsed from `?quality=` (default `high`) that the later visual phases gate effects
+  on. Measured **uncapped, 4 players, `scale=1.0`, reference iGPU**: `race_track` **~550 fps /
+  1.7 ms / 71k tris**, `suzuka` **~560 / 1.4 / 144k**, `macau` **~460 / 2.8 / 161k** — i.e.
+  **6–12×** headroom under the 16.7 ms vsync budget. Config parsing is unit-tested (**48 host
+  tests**). The visual plan (day + dusk presets; post FX gated by quality) is in `docs/PLAN.md`
+  Phase F; no visual effect is added yet, so the shipped look is unchanged.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

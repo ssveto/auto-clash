@@ -54,7 +54,7 @@ Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" be
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
   still apply).
-- `docs/DECISIONS.md` — decision log (D001–D069).
+- `docs/DECISIONS.md` — decision log (D001–D073).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
@@ -75,7 +75,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials (44 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (48 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
