@@ -86,6 +86,9 @@ solid**, so the racing surface and barrier stay simple. Building footprints come
 **Overture Maps bbox export** (`buildings_geojson` in the config). This is only a convention —
 any valid glTF 2.0 materials/textures are accepted.
 
+Track-side barriers are a single mesh with **red/white stripes baked as `COLOR_0` vertex
+colours** (one draw call), so the edge of the road reads clearly through every corner.
+
 ### `track_collision.glb`
 Collision-only geometry, simplified. Node names control behaviour:
 
@@ -97,7 +100,9 @@ Collision-only geometry, simplified. Node names control behaviour:
 
 Nodes without these prefixes are ignored. No materials needed. Converters should emit **buildings**
 as `col_wall*` barriers (closed extruded solids) so the car collides with them; the OSM converter
-writes `col_wall_buildings`.
+writes `col_wall_buildings`. Converters may also emit **track-side barriers** as `col_wall*`
+(closed solids, e.g. `col_wall_barriers`) so the car cannot leave the road; the OSM converter
+writes a red/white striped barrier wall down both sides of the centreline when `barriers` is on.
 
 ### `track.json`
 

@@ -365,6 +365,131 @@ def curbs_mesh(
     )
 
 
+def _self_crossing_skip(
+    points: list[tuple[float, float]], offsets: list[float], road_half_width: float
+) -> list[bool]:
+    """Flag centreline segments whose barrier would sit on another part of the road.
+
+    A wall is only a problem where it intrudes on a drivable lane. That happens when a barrier's
+    offset line comes within a road half-width of a non-adjacent centreline segment — e.g. a
+    **figure-8** (Suzuka) crossover, or the nose of a U-turn where an out-and-back rejoins. Two
+    passes running parallel (an out-and-back sharing a street) keep their walls: those sit outside
+    the road and merely coincide."""
+    segments = len(points) - 1
+    if segments < 3:
+        return [False] * max(0, segments)
+    skip = [False] * segments
+    normals = lateral_normals(points)
+    reach = road_half_width + 0.3  # wall thickness margin
+
+    # Bucket centreline segments into a grid so each query tests only nearby ones.
+    cell = max(reach, 4.0)
+    grid: dict[tuple[int, int], list[int]] = {}
+    for j in range(segments):
+        x0, z0 = points[j]
+        x1, z1 = points[j + 1]
+        for cx in range(math.floor(min(x0, x1) / cell), math.floor(max(x0, x1) / cell) + 1):
+            for cz in range(math.floor(min(z0, z1) / cell), math.floor(max(z0, z1) / cell) + 1):
+                grid.setdefault((cx, cz), []).append(j)
+
+    def near(point: tuple[float, float], i: int) -> bool:
+        px, pz = point
+        for cx in range(math.floor((px - reach) / cell), math.floor((px + reach) / cell) + 1):
+            for cz in range(math.floor((pz - reach) / cell), math.floor((pz + reach) / cell) + 1):
+                for j in grid.get((cx, cz), ()):
+                    if min(abs(j - i), segments - abs(j - i)) <= 2:
+                        continue
+                    if _point_segment_distance(point, points[j], points[j + 1]) < reach:
+                        return True
+        return False
+
+    for sign in (1.0, -1.0):
+        for i in range(segments):
+            nx0, nz0 = normals[i]
+            nx1, nz1 = normals[i + 1]
+            a = (points[i][0] + sign * nx0 * offsets[i], points[i][1] + sign * nz0 * offsets[i])
+            b = (points[i + 1][0] + sign * nx1 * offsets[i + 1], points[i + 1][1] + sign * nz1 * offsets[i + 1])
+            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            if near(a, i) or near(mid, i) or near(b, i):
+                skip[i] = True
+    return skip
+
+
+def barriers_mesh(
+    points: list[tuple[float, float]],
+    offset,
+    base_y: float,
+    height: float = 1.0,
+    thickness: float = 0.3,
+    segment_m: float = 4.0,
+    road_half_width: float = 0.0,
+    color_a=(0.80, 0.16, 0.16, 1.0),
+    color_b=(0.92, 0.92, 0.92, 1.0),
+    top_color=(0.30, 0.30, 0.32, 1.0),
+) -> Mesh:
+    """Red/white striped barrier walls down both sides of the centreline (one merged mesh).
+
+    Each side is a thin closed solid (inner face + outer face + top cap) at the given lateral
+    `offset` (typically road half-width + curb + sidewalk + a gap), so it has thickness and the
+    car cannot tunnel through it. Stripes alternate every `segment_m` metres. Segments whose wall
+    would sit on another part of the road are dropped (see `_self_crossing_skip`)."""
+    count = len(points)
+    if count < 2:
+        return Mesh(name="barriers", positions=[], indices=[], color=color_a)
+    normals = lateral_normals(points)
+    off = _hw_list(offset, count)
+    skip = _self_crossing_skip(points, off, road_half_width)
+    y0 = base_y
+    y1 = base_y + height
+    builder = _Builder()
+    travelled = 0.0
+    for i in range(count - 1):
+        ax, az = points[i]
+        bx, bz = points[i + 1]
+        segment = _dist(points[i], points[i + 1])
+        midpoint = travelled + segment / 2
+        travelled += segment
+        if skip[i] or segment < 1e-6:
+            continue
+        color = color_a if int(midpoint // segment_m) % 2 == 0 else color_b
+        for sign in (1.0, -1.0):
+            nax, naz = normals[i]
+            nbx, nbz = normals[i + 1]
+            oa, ob = off[i], off[i + 1]
+            ia_x, ia_z = ax + sign * nax * oa, az + sign * naz * oa
+            ib_x, ib_z = bx + sign * nbx * ob, bz + sign * nbz * ob
+            oa_x, oa_z = ax + sign * nax * (oa + thickness), az + sign * naz * (oa + thickness)
+            ob_x, ob_z = bx + sign * nbx * (ob + thickness), bz + sign * nbz * (ob + thickness)
+            nx0, nz0 = -sign * nax, -sign * naz
+            nx1, nz1 = -sign * nbx, -sign * nbz
+            # Inner face (looks toward the road).
+            vi0 = builder.vertex(ia_x, y0, ia_z, nx0, 0.0, nz0, 0.0, 0.0, color)
+            vi1 = builder.vertex(ia_x, y1, ia_z, nx0, 0.0, nz0, 0.0, 0.0, color)
+            vi2 = builder.vertex(ib_x, y1, ib_z, nx1, 0.0, nz1, 0.0, 0.0, color)
+            vi3 = builder.vertex(ib_x, y0, ib_z, nx1, 0.0, nz1, 0.0, 0.0, color)
+            builder.quad(vi0, vi1, vi2, vi3)
+            # Outer face (away from the road).
+            vo0 = builder.vertex(oa_x, y0, oa_z, -nx0, 0.0, -nz0, 0.0, 0.0, color)
+            vo1 = builder.vertex(oa_x, y1, oa_z, -nx0, 0.0, -nz0, 0.0, 0.0, color)
+            vo2 = builder.vertex(ob_x, y1, ob_z, -nx1, 0.0, -nz1, 0.0, 0.0, color)
+            vo3 = builder.vertex(ob_x, y0, ob_z, -nx1, 0.0, -nz1, 0.0, 0.0, color)
+            builder.quad(vo3, vo2, vo1, vo0)
+            # Top cap.
+            vt0 = builder.vertex(ia_x, y1, ia_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
+            vt1 = builder.vertex(oa_x, y1, oa_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
+            vt2 = builder.vertex(ob_x, y1, ob_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
+            vt3 = builder.vertex(ib_x, y1, ib_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
+            builder.quad(vt0, vt1, vt2, vt3)
+    return Mesh(
+        name="barriers",
+        positions=builder.positions,
+        indices=builder.indices,
+        normals=builder.normals,
+        colors=builder.colors,
+        color=(1.0, 1.0, 1.0, 1.0),
+    )
+
+
 def streets_mesh(
     data: OsmData,
     projection: Projection,

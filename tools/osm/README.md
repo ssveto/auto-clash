@@ -42,11 +42,13 @@ Real circuits are built from an OSM `type=circuit` relation instead — see
 Output (consumed by the host's `content/track_loader.ts`):
 
 - `track.glb` — `road`, `ground`, `streets` (background network), `markings`
-  (edge lines + dashed centre + start band), `curbs`, `sidewalks`, and buildings as
+  (edge lines + dashed centre + start band), `curbs`, `sidewalks`, `barriers`
+  (red/white striped walls down both sides of the road edge), and buildings as
   `building_walls` + `building_roofs` (flat vertex colours + an embedded matte window texture;
   roofs may be gable/hip/mansard/pyramid; a single `buildings` mesh is emitted instead when
   `textures` is off)
-- `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`
+- `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`,
+  `col_wall_barriers` (track-side walls; both stop the car leaving the road)
 - `track.json` — `spawnPoints`, `checkpoints`, `aiPath`, `lapCount`
 
 `osmconv manifest --dir host/content` scans every `<content>/<id>/track.json` and writes
@@ -166,6 +168,10 @@ python -m osmconv report --dir ../../host/content --min-corners-per-km 2.5 --max
 | `markings` | painted edge lines, dashed centre and start/finish band (default on) |
 | `curbs` | raised curbs + sidewalks (default on) |
 | `curb_height_m` / `curb_width_m` / `sidewalk_width_m` | curb/footway dimensions |
+| `barriers` | red/white striped walls down both sides of the road edge, with a matching `col_wall_barriers` collider (default on) |
+| `barrier_height_m` / `barrier_thickness_m` | barrier wall size (default 1.0 × 0.3 m) |
+| `barrier_gap_m` | extra gap between the sidewalk edge and the barrier (default 0.2 m) |
+| `barrier_segment_m` | stripe length: a red and a white segment alternate every this many metres (default 4) |
 | `streets` / `streets_radius_m` | render the surrounding street network within this radius (visual only) |
 | `textures` | flat colour buckets + the embedded matte window facade (default on); `false` = one flat `buildings` mesh |
 | `facade_tile_m` | metres per window cell in the facade texture (default 3) |

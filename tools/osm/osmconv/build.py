@@ -9,6 +9,7 @@ from .geojson import RoutePoint, load_route_points
 from .geometry import (
     Projection,
     RoofPolicy,
+    barriers_mesh,
     buildings_mesh,
     buildings_visual,
     curbs_mesh,
@@ -123,6 +124,23 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         )
         visual.extend([curbs, sidewalks])
 
+    barriers: Mesh | None = None
+    if config.barriers:
+        barrier_offset = (
+            half_width + config.curb_width_m + config.sidewalk_width_m + config.barrier_gap_m
+        )
+        barriers = barriers_mesh(
+            centerline,
+            barrier_offset,
+            ROAD_Y,
+            config.barrier_height_m,
+            config.barrier_thickness_m,
+            config.barrier_segment_m,
+            half_width,
+        )
+        if barriers.indices:
+            visual.append(barriers)
+
     os.makedirs(out_dir, exist_ok=True)
     write_glb(os.path.join(out_dir, "track.glb"), visual, textures)
 
@@ -140,6 +158,17 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
                 buildings.indices,
                 buildings.normals,
                 buildings.color,
+            )
+        )
+    if barriers is not None and barriers.indices:
+        # Track-side walls as `col_wall*` (CONTENT_FORMAT): the car cannot leave the road.
+        collision.append(
+            Mesh(
+                "col_wall_barriers",
+                barriers.positions,
+                barriers.indices,
+                barriers.normals,
+                barriers.color,
             )
         )
     write_glb(os.path.join(out_dir, "track_collision.glb"), collision)

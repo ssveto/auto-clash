@@ -62,6 +62,11 @@ function buildingCollider(meshes: CollisionMesh[]): CollisionMesh | undefined {
   return meshes.find((mesh) => mesh.name.startsWith("col_wall"));
 }
 
+/** The track-side barrier collider (`col_wall_barriers`) emitted by the OSM converter. */
+function barrierCollider(meshes: CollisionMesh[]): CollisionMesh | undefined {
+  return meshes.find((mesh) => mesh.name.startsWith("col_wall_barriers"));
+}
+
 test(`${TRACK_ID} metadata and collision GLB parse`, () => {
   assert.equal(meta.format, 1);
   assert.ok(track.name.length > 0, "track name");
@@ -169,6 +174,52 @@ test("a moving body is blocked by a building wall", () => {
   const p = ball.translation();
   const signed = (p.x - wall.point.x) * wall.normal.x + (p.z - wall.point.z) * wall.normal.z;
   assert.ok(signed > -1, `ball passed through the building wall (signed=${signed.toFixed(2)})`);
+});
+
+test("a moving body is blocked by a track barrier", () => {
+  const barriers = barrierCollider(extractCollisionMeshes(collisionScene));
+  assert.ok(barriers, "no col_wall_barriers collider in the track");
+  const positions = barriers.positions;
+  const indices = barriers.indices;
+  const vertex = (i: number): THREE.Vector3 =>
+    new THREE.Vector3(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+
+  // A barrier wall is a vertical face ~1 m tall (the top cap is flat).
+  let wall: { point: THREE.Vector3; normal: THREE.Vector3 } | null = null;
+  for (let t = 0; t + 2 < indices.length && wall === null; t += 3) {
+    const a = vertex(indices[t]);
+    const b = vertex(indices[t + 1]);
+    const c = vertex(indices[t + 2]);
+    const span = Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y);
+    if (span < 0.4) continue; // skip the flat top cap
+    const normal = new THREE.Vector3()
+      .subVectors(b, a)
+      .cross(new THREE.Vector3().subVectors(c, a))
+      .normalize();
+    if (Math.abs(normal.y) > 0.5) continue;
+    wall = { point: a.clone().add(b).add(c).multiplyScalar(1 / 3), normal };
+  }
+  assert.ok(wall, "no vertical barrier wall triangle found");
+
+  // Zero-gravity world with only the barriers collider: fire a ball at the wall.
+  const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  world.timestep = FIXED_DT;
+  const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(RAPIER.ColliderDesc.trimesh(positions, indices), fixed);
+  const start = wall.point.clone().addScaledVector(wall.normal, 4);
+  const ball = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(start.x, start.y, start.z)
+      .setCcdEnabled(true)
+  );
+  world.createCollider(RAPIER.ColliderDesc.ball(0.5), ball);
+  ball.setLinvel({ x: -wall.normal.x * 12, y: 0, z: -wall.normal.z * 12 }, true);
+  for (let i = 0; i < 120; i += 1) {
+    world.step();
+  }
+  const p = ball.translation();
+  const signed = (p.x - wall.point.x) * wall.normal.x + (p.z - wall.point.z) * wall.normal.z;
+  assert.ok(signed > -1, `ball passed through the barrier wall (signed=${signed.toFixed(2)})`);
 });
 
 test("every spawn point sits on the collision mesh", () => {

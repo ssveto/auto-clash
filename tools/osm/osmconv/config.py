@@ -75,6 +75,13 @@ class TrackConfig:
     curb_height_m: float = 0.15
     curb_width_m: float = 0.25
     sidewalk_width_m: float = 1.6
+    # Track-side barriers: red/white striped walls beyond the sidewalk on both sides, with a
+    # matching `col_wall_barriers` collider so the car cannot leave the road.
+    barriers: bool = True
+    barrier_height_m: float = 1.0
+    barrier_thickness_m: float = 0.3
+    barrier_gap_m: float = 0.2
+    barrier_segment_m: float = 4.0
     # Background street network within this radius of the route (visual only).
     streets: bool = True
     streets_radius_m: float = 100.0
@@ -131,6 +138,11 @@ class TrackConfig:
             curb_height_m=float(raw.get("curb_height_m", 0.15)),
             curb_width_m=float(raw.get("curb_width_m", 0.25)),
             sidewalk_width_m=float(raw.get("sidewalk_width_m", 1.6)),
+            barriers=bool(raw.get("barriers", True)),
+            barrier_height_m=float(raw.get("barrier_height_m", 1.0)),
+            barrier_thickness_m=float(raw.get("barrier_thickness_m", 0.3)),
+            barrier_gap_m=float(raw.get("barrier_gap_m", 0.2)),
+            barrier_segment_m=float(raw.get("barrier_segment_m", 4.0)),
             streets=bool(raw.get("streets", True)),
             streets_radius_m=float(raw.get("streets_radius_m", 100.0)),
         )

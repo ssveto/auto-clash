@@ -25,8 +25,9 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   `inspect`, `preview` (route GeoJSON), `build` (→ `track.glb`/`track_collision.glb`/
   `track.json`), `manifest` (→ `content/manifest.json` for the host menu). Preferred route spec
   is `route_geojson` (typed points; snap + Dijkstra); `route_ways`/`auto_loop` are fallbacks.
-  Collision output includes `col_road_01`, `col_off_ground` and `col_wall_buildings` (building
-  barriers). Buildings are styled (`building_walls`/`building_roofs`: flat tag-driven vertex
+  Collision output includes `col_road_01`, `col_off_ground`, `col_wall_buildings` (building
+  barriers) and `col_wall_barriers` (red/white striped track-side walls beyond the sidewalk, with a
+  self-overlap guard so a figure-8 crossover isn't fenced off). Buildings are styled (`building_walls`/`building_roofs`: flat tag-driven vertex
   colours + a procedurally generated embedded matte window texture, `textures:false` opts out)
   with **roofs** (gable/hip/mansard/pyramid via `roof_bands`); footprints can come from an
   **Overture Maps** bbox GeoJSON (`buildings_geojson`) instead of OSM. `fetch --roads-only` keeps
@@ -75,7 +76,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (56 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (57 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```

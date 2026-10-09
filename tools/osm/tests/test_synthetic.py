@@ -119,6 +119,8 @@ class TestSyntheticBuild(unittest.TestCase):
             collision_nodes = _glb_node_names(os.path.join(out_dir, "track_collision.glb"))
             self.assertIn("col_road_01", collision_nodes)
             self.assertIn("col_wall_buildings", collision_nodes)
+            # Track-side barriers must also collide so the car can't leave the road.
+            self.assertIn("col_wall_barriers", collision_nodes)
 
             with open(os.path.join(out_dir, "track.json"), encoding="utf-8") as handle:
                 meta = json.load(handle)

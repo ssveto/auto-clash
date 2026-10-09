@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (52) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (57) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
@@ -109,6 +109,12 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   barrier (cars no longer drive through them); both tracks rebuilt. **Handling fix**: brake/reverse
   now use signed forward speed (reverse was broken — stalled at ~0.3 m/s), plus rolling resistance
   so releasing the throttle slows the car. Details + numbers: D056/D057.
+- **Track-side barriers** (`tools/osm`, D097): a red/white striped wall (one draw, stripes baked as
+  `COLOR_0` vertex colours) runs down both sides of every road edge, with a matching
+  `col_wall_barriers` collider so the car cannot leave the track. **No host change** — the loader
+  already collides every mesh in `track_collision.glb`. A self-overlap guard drops the wall at a
+  figure-8 crossover (Suzuka). All fifteen tracks rebuilt; a `host/test/track.test.ts` case proves a
+  moving body is blocked.
 - **Main menu** (`host/src/ui/menu.ts`, `host/src/content/manifest.ts`, `osmconv manifest`): `/game/`
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing

@@ -806,6 +806,22 @@ Running log of decisions and open issues. Update this at the end of every sessio
   Note: source edits only reach the browser after `npm run build` (the `/game/` page loads
   `host/dist/main.js`).
 
+- **D097** User request: **track-side barriers** down the whole lap, both as a turn cue and to keep
+  the car on the road. Implemented in the converter (`tools/osm`), not the host: the host already
+  builds a trimesh collider for every mesh in `track_collision.glb` (it ignores node names), so a
+  new `col_wall_barriers` mesh is contained with **no host change**. `geometry.barriers_mesh` emits
+  one closed-solid ribbon per side at `road_half_width + curb_width + sidewalk_width + barrier_gap`
+  (so curb+sidewalk remain a ~2 m runoff strip), `barrier_height_m` 1.0, `barrier_thickness_m` 0.3.
+  Red/white stripes are baked as `COLOR_0` vertex colours alternating every `barrier_segment_m`
+  (4 m), so the visual barrier is **one draw call**. A segment is dropped only where its wall would
+  intrude on another part of the road (within a road half-width of a non-adjacent centreline
+  segment) — so a **figure-8** (Suzuka) crossover isn't fenced off, while an out-and-back that
+  merely shares a street keeps its (coincident) walls. Config: `barriers` (default on) + the four
+  dimensions. Contract first (`CONTENT_FORMAT.md` `col_wall*`), then `README.md` + a
+  `test_synthetic` assertion + a `host/test/track.test.ts` case (a moving body is blocked by the
+  wall). All fifteen tracks rebuilt; `col_wall_barriers` is ~7k triangles on `race_track` (max ~18k
+  on the 6 km `macau`).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
