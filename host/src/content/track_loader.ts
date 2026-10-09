@@ -17,9 +17,17 @@ export interface SpawnPoint {
   yawDeg: number;
 }
 
+export interface Checkpoint {
+  position: { x: number; y: number; z: number };
+  yawDeg: number;
+  width: number;
+}
+
 export interface LoadedTrack {
   name: string;
+  lapCount: number;
   spawnPoints: SpawnPoint[];
+  checkpoints: Checkpoint[];
   scene: THREE.Object3D;
   addColliders(world: RAPIER.World): void;
 }
@@ -76,9 +84,15 @@ export function buildTrack(
 ): LoadedTrack {
   return {
     name: meta.name,
+    lapCount: meta.lapCount,
     spawnPoints: meta.spawnPoints.map((spawn) => ({
       position: { x: spawn.pos[0], y: spawn.pos[1], z: spawn.pos[2] },
       yawDeg: spawn.yawDeg,
+    })),
+    checkpoints: meta.checkpoints.map((checkpoint) => ({
+      position: { x: checkpoint.pos[0], y: checkpoint.pos[1], z: checkpoint.pos[2] },
+      yawDeg: checkpoint.yawDeg,
+      width: checkpoint.width,
     })),
     scene: visual,
     addColliders(world: RAPIER.World): void {

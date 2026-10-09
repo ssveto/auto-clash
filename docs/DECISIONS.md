@@ -224,6 +224,21 @@ Running log of decisions and open issues. Update this at the end of every sessio
   74 km/h** (phone → relay → host). Docs corrected: `AGENTS.md`, `PLAN.md` and `BENCH.md`
   replaced the stale "no headless GPU / needs a real browser" claims with the bench method.
 
+## 2026-10-09 — Phase E: race rules core
+
+- **D052** `host/src/race/race.ts` implements the race as a **pure, engine-agnostic module**
+  (no Rapier/three): it consumes car positions each fixed step and produces countdown → racing
+  → finished, per-player laps/next checkpoint, live standings and finish order. Checkpoints
+  (`track.json`) are **gates**: `forward` is the direction arriving from the previous checkpoint;
+  a lap counts when gate 0 (start/finish) is crossed after the rest of the loop. Ordering,
+  wrong-direction and wide crossings are rejected (unit-tested, `host/test/race.test.ts`, 6 tests).
+- **D053** `LoadedTrack` now exposes `lapCount` + `checkpoints`. `main.ts` builds a `Race` when a
+  track has ≥2 checkpoints, **freezes throttle/steer on the grid during the countdown** (physics
+  still settles the cars), feeds positions after each `world.step()`, and passes a race view to
+  the HUD. The HUD adds `pos x/y lap x/y` per player and a centred `3/2/1/GO/FINISHED` banner
+  (`hudLines`/`bannerText`, unit-tested). Verified live in the browser via `npm run bench`:
+  banner `3→2→1→GO`, cars frozen until green, then `pos`/`lap` update while driving.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -232,4 +247,5 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - `auto_loop` is heuristic; supply `route_ways` for a deliberate circuit.
 - Buildings are untextured extruded footprints; landmark/detail curation is future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
+- Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
 - Multiple tracks + track select are future work.

@@ -24,9 +24,10 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   (git-ignored) and is loaded by the host with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
-**Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is now verified in a
-browser (renders, and 4-player holds **60 fps** on the reference iGPU — see `docs/BENCH.md` §7);
-next up is Phase D (more tracks + select) and Phase E (gameplay).
+**Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is verified in a browser
+(renders, 4-player holds **60 fps** on the reference iGPU — `docs/BENCH.md` §7). Phase E (gameplay)
+has started: race rules core + countdown/lap/position HUD are in (`host/src/race/`); Phase D
+(more tracks + select) remains.
 
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
 
@@ -60,7 +61,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + banja_luka track + handling envelope + HUD (14 tests)
+npm test          # vehicle + track + handling + HUD + race rules (22 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" --drive 5000
 ```

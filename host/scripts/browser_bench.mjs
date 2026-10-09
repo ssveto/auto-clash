@@ -139,6 +139,7 @@ try {
     const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
     return JSON.stringify({
       status: document.querySelector('.hud-status')?.textContent,
+      banner: document.querySelector('.hud-countdown')?.textContent,
       stats: document.querySelector('.hud-stats')?.textContent,
       canvas: c ? [c.width, c.height] : null,
       renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : String(gl && gl.getParameter(gl.RENDERER)),

@@ -8,10 +8,12 @@ import { GamepadSource } from "./input/gamepad_source";
 import { InputRouter } from "./input/input_router";
 import { KeyboardSource } from "./input/keyboard_source";
 import { PhoneInputSource } from "./input/phone_input_source";
+import { createPlayerInput } from "./input/player_input";
 import { NetClient } from "./net/net_client";
 import type { InputMessage, PlayerJoined, PlayerLeft } from "./net/protocol";
 import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
+import { Race } from "./race/race";
 import { ChaseCamera } from "./render/chase_camera";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { VehicleView } from "./render/vehicle_view";
@@ -29,6 +31,7 @@ async function main(): Promise<void> {
 
   let spawnPoints: SpawnPoint[] = SPAWN_POINTS.map((position) => ({ position, yawDeg: 0 }));
   let trackName = "";
+  let race: Race | null = null;
   if (config.trackId !== "") {
     addEnvironment(scene);
     const track = await loadTrack(config.trackId);
@@ -36,6 +39,13 @@ async function main(): Promise<void> {
     track.addColliders(world);
     spawnPoints = track.spawnPoints;
     trackName = track.name;
+    if (track.checkpoints.length >= 2) {
+      race = new Race({
+        checkpoints: track.checkpoints,
+        lapCount: track.lapCount,
+        playerCount: config.playerCount,
+      });
+    }
   } else {
     buildArena(scene, world);
   }
@@ -87,6 +97,7 @@ async function main(): Promise<void> {
   renderer.resize();
 
   const fixed = 1 / config.physicsHz;
+  const frozenInput = createPlayerInput();
   let last = performance.now();
   let accumulator = 0;
   let fps = 0;
@@ -103,11 +114,19 @@ async function main(): Promise<void> {
 
     let steps = 0;
     while (accumulator >= fixed && steps < 5) {
+      // Freeze the cars during the race countdown (physics still settles them on the grid).
+      const frozen = race !== null && race.phase === "countdown";
       router.update(fixed);
       for (let i = 0; i < vehicles.length; i += 1) {
-        vehicles[i].update(fixed, router.players[i]);
+        vehicles[i].update(fixed, frozen ? frozenInput : router.players[i]);
       }
       world.step();
+      if (race !== null) {
+        race.update(
+          fixed,
+          vehicles.map((vehicle) => ({ position: vehicle.position() }))
+        );
+      }
       accumulator -= fixed;
       steps += 1;
     }
@@ -127,14 +146,30 @@ async function main(): Promise<void> {
       cameras.map((chase) => chase.camera)
     );
     const stats = renderer.stats();
-    hud.update(vehicles, {
-      fps,
-      frameMs: dt * 1000,
-      drawCalls: stats.drawCalls,
-      triangles: stats.triangles,
-      colliders: world.colliders.len(),
-      viewMs: stats.viewMs,
-    });
+    hud.update(
+      vehicles,
+      {
+        fps,
+        frameMs: dt * 1000,
+        drawCalls: stats.drawCalls,
+        triangles: stats.triangles,
+        colliders: world.colliders.len(),
+        viewMs: stats.viewMs,
+      },
+      race === null
+        ? undefined
+        : {
+            phase: race.phase,
+            countdown: race.countdownRemaining,
+            raceTime: race.raceTime,
+            progress: race.progress().map((progress) => ({
+              position: progress.position,
+              lap: progress.lap,
+              laps: progress.laps,
+              finished: progress.finished,
+            })),
+          }
+    );
 
     requestAnimationFrame(frame);
   }

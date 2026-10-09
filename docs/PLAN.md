@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (14) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (22) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (1) |
@@ -71,6 +71,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   the `banja_luka` track **renders** (road, buildings, ground, sky, car); **4-player city holds
   60 fps** at `scale=1.0`; network mode creates a room, and a controller page **joined and drove
   host P1** via GAS. Method + numbers: `docs/BENCH.md` §7, `host/scripts/browser_bench.mjs`.
+- **Race rules core** (`host/src/race/race.ts`, pure + Node-tested): checkpoint gates (correct
+  direction/width, next-gate ordering), lap counting, live standings, countdown → racing →
+  finished, finish order. Wired into the host: cars freeze on the grid during the countdown,
+  HUD shows `pos x/y lap x/y` and a big `3/2/1/GO` banner (verified live in the browser).
 
 **Still unverified:**
 
@@ -92,7 +96,9 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 7. Detail pass: road markings, building textures/landmark curation.
 
 **Phase E — gameplay**
-8. Race rules from `track.json`: checkpoints, lap counting, positions, countdown, results.
+8. Race rules from `track.json`: ~~checkpoints, lap counting, positions, countdown~~
+   **core done (`host/src/race/race.ts`, D052)**; remaining: results screen, and host→phone
+   `status` / `finished` / `vibrate` events (protocol already supports `event`).
 9. Optional: police AI, pickups, effects, phone vibrate events (protocol already supports
    `event`).
 
