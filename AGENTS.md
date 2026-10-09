@@ -54,7 +54,7 @@ Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" be
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
   still apply).
-- `docs/DECISIONS.md` — decision log (D001–D078).
+- `docs/DECISIONS.md` — decision log (D001–D079).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,

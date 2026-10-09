@@ -16,7 +16,7 @@ import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
 import { Race } from "./race/race";
 import { ChaseCamera } from "./render/chase_camera";
-import { addEnvironment } from "./render/environment";
+import { addEnvironment, disableWindowGlow } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { playerState, RacingHud, type HudTrackPath } from "./ui/hud";
@@ -48,6 +48,7 @@ async function startGame(config: HostConfig): Promise<void> {
   if (config.trackId !== "") {
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
+    disableWindowGlow(track.scene);
     track.addColliders(world);
     spawnPoints = track.spawnPoints;
     trackName = track.name;

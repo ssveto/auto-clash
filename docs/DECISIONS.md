@@ -582,6 +582,17 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `timeOfDay` (menu test updated). Purely DOM/CSS (the menu is torn down before the game renders,
   so it costs nothing in-frame). Verified by headless screenshot.
 
+## 2026-10-09 — remove the building window glow
+
+- **D079** Disabled the converter's baked building **window emissive** (D064) in the host
+  (`disableWindowGlow`, called after the track loads). The warm facade texture read as sunlight
+  glinting off the windows, which the user asked to remove. Because the window map is
+  **emissive-only** (the material has vertex-colour `baseColorFactor`, no base-colour texture),
+  zeroing the emissive turns the facades into **plain tag-driven colours** — the window pattern is
+  gone entirely, not just its glow. Car head/tail lights (no `emissiveMap`) are untouched, and no
+  content rebuild is needed (the GLB still carries the now-unused texture). Verified by headless
+  day + dusk screenshots; 51 host tests still green.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
