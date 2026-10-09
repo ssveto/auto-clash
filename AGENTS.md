@@ -26,9 +26,11 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   is `route_geojson` (typed points; snap + Dijkstra); `route_ways`/`auto_loop` are fallbacks.
   Collision output includes `col_road_01`, `col_off_ground` and `col_wall_buildings` (building
   barriers). Buildings are styled (`building_walls`/`building_roofs`: flat tag-driven vertex
-  colours + a procedurally generated embedded emissive window texture, `textures:false` opts out).
-  Tests: `python -m unittest discover -s tests`. Output goes to `host/content/<id>/`
-  (git-ignored) and loads with `?track=<id>`.
+  colours + a procedurally generated embedded emissive window texture, `textures:false` opts out)
+  with **roofs** (gable/hip/mansard/pyramid via `roof_bands`); footprints can come from an
+  **Overture Maps** bbox GeoJSON (`buildings_geojson`) instead of OSM. `fetch --roads-only` keeps
+  Overpass light when buildings come from Overture. Tests: `python -m unittest discover -s tests`.
+  Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 **Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is verified in a browser
@@ -48,7 +50,7 @@ Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" be
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
   still apply).
-- `docs/DECISIONS.md` — decision log (D001–D064).
+- `docs/DECISIONS.md` — decision log (D001–D065).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,

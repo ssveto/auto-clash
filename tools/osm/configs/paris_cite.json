@@ -1,0 +1,23 @@
+{
+  "name": "Cité & Latin Quarter",
+  "bbox": [48.8480, 2.3380, 48.8640, 2.3570],
+  "origin_latlon": [48.85731, 2.34309],
+  "route_geojson": "paris_cite.geojson",
+  "buildings_geojson": "../data/paris_cite_buildings.geojson",
+  "road_width_m": 9.0,
+  "building_radius_m": 35.0,
+  "max_buildings": 1500,
+  "default_levels": 6,
+  "lap_count": 4,
+  "smooth_iterations": 1,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.18,
+  "default_roof_shape": "mansard",
+  "roof_bands": [
+    { "max_floors": 3, "shape": "gable" },
+    { "max_floors": 8, "shape": "mansard" },
+    { "max_floors": 999, "shape": "flat" }
+  ]
+}

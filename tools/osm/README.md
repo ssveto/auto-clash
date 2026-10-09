@@ -9,6 +9,16 @@ Offline converter from OpenStreetMap data to the track content described in
 # 1. Download an extract (Overpass API). bbox = min_lat,min_lon,max_lat,max_lon
 python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 
+# 1b. Paris: roads only from OSM (buildings come from Overture, so skip Overpass buildings)
+python -m osmconv fetch --bbox 48.8480,2.3380,48.8640,2.3570 --roads-only --out data/paris_center_roads.json
+#     Buildings from Overture Maps (external fetch; the converter stays stdlib-only). The CLI
+#     lives in an isolated venv so nothing is added to the repo:
+python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps
+/tmp/ov/bin/overturemaps download --bbox=2.3380,48.8480,2.3570,48.8640 -f geojson \
+    --type=building -o data/paris_cite_buildings.geojson
+#     (bbox order differs: Overpass is min_lat,min_lon,max_lat,max_lon; Overture is W,S,E,N.)
+#     tools/osm/data/ is git-ignored; set `buildings_geojson` in the config to use the export.
+
 # 2. See what's in it
 python -m osmconv inspect --osm city.json
 
@@ -27,7 +37,8 @@ Output (consumed by the host's `content/track_loader.ts`):
 - `track.glb` — `road`, `ground`, `streets` (background network), `markings`
   (edge lines + dashed centre + start band), `curbs`, `sidewalks`, and buildings as
   `building_walls` + `building_roofs` (flat vertex colours + an embedded emissive window texture;
-  a single `buildings` mesh is emitted instead when `textures` is off)
+  roofs may be gable/hip/mansard/pyramid; a single `buildings` mesh is emitted instead when
+  `textures` is off)
 - `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`
 - `track.json` — `spawnPoints`, `checkpoints`, `aiPath`, `lapCount`
 

@@ -45,6 +45,14 @@ class TrackConfig:
     textures: bool = True
     facade_tile_m: float = 3.0
     texture_size: int = 64
+    # Building source: an Overture bbox GeoJSON path; unset = OSM buildings from the extract.
+    buildings_geojson: str | None = None
+    # Roofs: shapes, and the default policy for buildings that carry no `roof_shape`.
+    roofs: bool = True
+    roof_height_frac: float = 0.25
+    default_roof_shape: str = "flat"
+    # Ordered (max_levels, shape) bands; the first band whose max_levels >= a building's levels wins.
+    roof_bands: list[tuple[float, str]] = field(default_factory=list)
     # Fallback gate spacing (metres) when the route spec has no typed checkpoints.
     checkpoint_spacing_m: float = 150.0
 
@@ -88,6 +96,17 @@ class TrackConfig:
             textures=bool(raw.get("textures", True)),
             facade_tile_m=float(raw.get("facade_tile_m", 3.0)),
             texture_size=int(raw.get("texture_size", 64)),
+            buildings_geojson=(str(raw["buildings_geojson"]) if raw.get("buildings_geojson") else None),
+            roofs=bool(raw.get("roofs", True)),
+            roof_height_frac=float(raw.get("roof_height_frac", 0.25)),
+            default_roof_shape=str(raw.get("default_roof_shape", "flat")),
+            roof_bands=sorted(
+                (
+                    (float(band.get("max_floors", 0.0)), str(band.get("shape", "flat")))
+                    for band in raw.get("roof_bands", [])
+                ),
+                key=lambda item: item[0],
+            ),
             checkpoint_spacing_m=float(raw.get("checkpoint_spacing_m", 150.0)),
             smooth_iterations=int(raw.get("smooth_iterations", 2)),
             centerline_spacing_m=float(raw.get("centerline_spacing_m", 4.0)),

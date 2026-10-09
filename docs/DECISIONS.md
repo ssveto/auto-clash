@@ -355,6 +355,30 @@ Running log of decisions and open issues. Update this at the end of every sessio
   converter tests, 35 host tests (`host/test/materials.test.ts` guards the served GLB), and the
   headless bench — **60 fps** 4-player (Intel HD 530), 92 draws / 71k tris.
 
+## 2026-10-09 — Phase D: Overture buildings + roofs + Paris circuit
+
+- **D065** Buildings can now come from an **Overture Maps bbox export** instead of OSM:
+  `config.buildings_geojson` points at a locally-downloaded GeoJSON (the `tools/osm` converter
+  stays stdlib-only; the CLI fetch is an external step — see README). `osmconv/overture.py`
+  normalises Overture `building` polygons (`num_floors`, `height`, `roof_shape`/`roof_height`/
+  `roof_direction`, `facade_color`/`roof_color`, `class`/`subtype`) into a neutral `Building`
+  record shared with OSM (`geometry.osm_buildings`). Height is mostly `num_floors * 3` (Overture
+  `height` is sparse; in Paris ~58% have floors, ~1.7% have a roof shape). **Roofs** are now real
+  geometry (`building_roofs`): gable/hip/mansard/pyramid/skillion via a scale-the-footprint-toward-
+  its-centroid roof top, with a **configurable default policy** (`default_roof_shape` +
+  `roof_bands` by floor count) because the data rarely tags roofs — Paris uses
+  `3→gable, 8→mansard, else flat`. Collision stays the flat-topped `col_wall_buildings` solid.
+  `osmconv fetch --roads-only` avoids Overpass timeouts by fetching highways alone when buildings
+  come from Overture. New content: **`paris_cite`** ("Cité & Latin Quarter"; 3.3 km, **28 sharp
+  corners**, 39 gates, 1338 buildings) — a deliberately **technical** loop through the dense
+  central-Paris streets (Louvre/Saint-Germain/Latin Quarter), found by walking the road graph
+  (two disjoint random shortest paths form a simple cycle) and rotated so the start/finish is on
+  the longest straight. The earlier wide-boulevard "Champs-Élysées" loop was removed: it was
+  effectively a drag strip (no corners). Verified: 24 converter tests + 35 host tests
+  (`TRACK_ID=paris_cite`), and the headless bench — **60 fps** 4-player, 92 draws / 156k tris
+  (Intel HD 530). Details: this is the "existing maps, baked offline" path; CC0 landmark assets
+  are the planned next step.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

@@ -14,6 +14,8 @@ game/export/web/
 game/content/nfs/
 # OSM-converted track content is generated locally (see tools/osm).
 host/content/
+# Raw OSM / Overture extracts and bbox exports are fetched locally, never committed.
+tools/osm/data/
 
 # Python
 __pycache__/

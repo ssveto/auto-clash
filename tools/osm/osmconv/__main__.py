@@ -16,14 +16,21 @@ from .route import drivable_ways
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 
-def fetch(bbox: tuple[float, float, float, float], out: str) -> None:
+def fetch(bbox: tuple[float, float, float, float], out: str, roads_only: bool = False) -> None:
     min_lat, min_lon, max_lat, max_lon = bbox
-    query = (
-        "[out:json][timeout:120];"
-        f'(way["highway"]({min_lat},{min_lon},{max_lat},{max_lon});'
-        f'way["building"]({min_lat},{min_lon},{max_lat},{max_lon}););'
-        "out body;>;out skel qt;"
-    )
+    if roads_only:
+        query = (
+            "[out:json][timeout:120];"
+            f'way["highway"]({min_lat},{min_lon},{max_lat},{max_lon});'
+            "out body;>;out skel qt;"
+        )
+    else:
+        query = (
+            "[out:json][timeout:120];"
+            f'(way["highway"]({min_lat},{min_lon},{max_lat},{max_lon});'
+            f'way["building"]({min_lat},{min_lon},{max_lat},{max_lon}););'
+            "out body;>;out skel qt;"
+        )
     body = urllib.parse.urlencode({"data": query}).encode("utf-8")
     request = urllib.request.Request(
         OVERPASS_URL, data=body, headers={"User-Agent": "osmconv/0.1 (personal project)"}
@@ -44,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
     fetch_cmd = sub.add_parser("fetch", help="Download an OSM extract from Overpass")
     fetch_cmd.add_argument("--bbox", required=True, help="min_lat,min_lon,max_lat,max_lon")
     fetch_cmd.add_argument("--out", required=True, help="output .json path")
+    fetch_cmd.add_argument(
+        "--roads-only",
+        action="store_true",
+        help="fetch only highways (use with an Overture buildings_geojson)",
+    )
 
     build_cmd = sub.add_parser("build", help="Build track.glb + track_collision.glb + track.json")
     build_cmd.add_argument("--osm", required=True, help="OSM extract (.json or .osm)")
@@ -71,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         bbox = tuple(float(value) for value in args.bbox.split(","))
         if len(bbox) != 4:
             raise SystemExit("--bbox must be min_lat,min_lon,max_lat,max_lon")
-        fetch(bbox, args.out)
+        fetch(bbox, args.out, args.roads_only)
     elif args.command == "build":
         config = TrackConfig.from_json(args.config)
         stats = build_track(args.osm, config, args.out)

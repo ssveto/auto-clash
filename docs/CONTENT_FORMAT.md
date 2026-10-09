@@ -79,8 +79,11 @@ OSM buildings are split into `building_walls` and `building_roofs`. Walls carry 
 colour as `COLOR_0` vertex colours plus `TEXCOORD_0` into a small embedded **emissive** window
 texture; roofs carry only vertex colours. The look is stylized (flat colours + glowing windows)
 and the texture is procedurally generated, never copyrighted. Set `textures:false` in the
-converter config to fall back to a single flat-coloured `buildings` mesh. This is only a
-convention — any valid glTF 2.0 materials/textures are accepted.
+converter config to fall back to a single flat-coloured `buildings` mesh. Roofs may be sloped
+(gable/hip/mansard/pyramid) but **collision is always the flat-topped `col_wall_buildings`
+solid**, so the racing surface and barrier stay simple. Building footprints come from OSM or an
+**Overture Maps bbox export** (`buildings_geojson` in the config). This is only a convention —
+any valid glTF 2.0 materials/textures are accepted.
 
 ### `track_collision.glb`
 Collision-only geometry, simplified. Node names control behaviour:

@@ -42,6 +42,13 @@ def dedupe(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return result
 
 
+def open_polygon(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Drop a repeated closing vertex so footprints are stored without closure (implicit edges)."""
+    if len(points) >= 2 and _dist(points[0], points[-1]) < 0.01:
+        return points[:-1]
+    return points
+
+
 def polyline_length(points: list[tuple[float, float]]) -> float:
     return sum(_dist(a, b) for a, b in zip(points, points[1:]))
 
@@ -388,56 +395,154 @@ def streets_mesh(
     return merge_meshes("streets", pieces, color)
 
 
+@dataclass
+class Building:
+    """A building footprint in local metres (x, z) with optional height/roof/colour hints.
+
+    `osm_buildings` and `overture.load_buildings` normalise OSM ways and Overture features into
+    this one shape so the geometry code has a single input type."""
+
+    outline: list[tuple[float, float]]
+    levels: float | None = None
+    height_m: float | None = None
+    roof_shape: str | None = None
+    roof_height_m: float | None = None
+    roof_direction_deg: float | None = None
+    wall_color: tuple[float, float, float] | None = None
+    roof_color: tuple[float, float, float] | None = None
+    occupancy: str | None = None
+
+
+def osm_buildings(data: OsmData, projection: Projection) -> list[Building]:
+    """Convert OSM building ways into `Building` records (projected to local metres)."""
+    buildings: list[Building] = []
+    for way in data.ways.values():
+        if way.building is None or len(way.nodes) < 3:
+            continue
+        outline = dedupe(
+            [projection.to_xy(*data.nodes[node]) for node in way.nodes if node in data.nodes]
+        )
+        outline = open_polygon(outline)
+        if len(outline) < 3:
+            continue
+        buildings.append(
+            Building(
+                outline=outline,
+                levels=_float_or_none(way.tags.get("building:levels")),
+                height_m=_parse_length(way.tags.get("height")),
+                roof_shape=way.tags.get("roof:shape"),
+                roof_height_m=_parse_length(way.tags.get("roof:height")),
+                roof_direction_deg=_float_or_none(way.tags.get("roof:direction")),
+                wall_color=_osm_wall_color(way.tags),
+                roof_color=_hex_color(way.tags.get("roof:colour")),
+                occupancy=way.tags.get("building"),
+            )
+        )
+    return buildings
+
+
+def _select_buildings(
+    buildings: list[Building], route: list[tuple[float, float]], radius_m: float, max_count: int
+) -> list[Building]:
+    """Keep buildings whose centroid is within `radius_m` of the route, capped at `max_count`."""
+    selected: list[Building] = []
+    for building in buildings:
+        outline = building.outline
+        centroid = (
+            sum(p[0] for p in outline) / len(outline),
+            sum(p[1] for p in outline) / len(outline),
+        )
+        if _min_distance(centroid, route) > radius_m:
+            continue
+        selected.append(building)
+        if len(selected) >= max_count:
+            break
+    return selected
+
+
 def buildings_mesh(
-    data: OsmData,
-    projection: Projection,
+    buildings: list[Building],
     route: list[tuple[float, float]],
     radius_m: float,
     max_count: int,
     default_levels: int,
 ) -> Mesh:
+    """Flat-topped closed solids used for collision (roofs are cosmetic and omitted here)."""
     positions: list[float] = []
     normals: list[float] = []
     indices: list[int] = []
-    kept = 0
-
-    for way in data.ways.values():
-        if way.building is None or len(way.nodes) < 3:
-            continue
-        footprint = [
-            projection.to_xy(*data.nodes[node]) for node in way.nodes if node in data.nodes
-        ]
-        footprint = dedupe(footprint)
-        if len(footprint) < 3:
-            continue
-        centroid = (
-            sum(p[0] for p in footprint) / len(footprint),
-            sum(p[1] for p in footprint) / len(footprint),
+    for building in _select_buildings(buildings, route, radius_m, max_count):
+        _extrude_footprint(
+            building.outline,
+            _building_height(building, default_levels),
+            positions,
+            normals,
+            indices,
         )
-        if _min_distance(centroid, route) > radius_m:
-            continue
-        if kept >= max_count:
-            break
-        kept += 1
-
-        height = _building_height(way.tags, default_levels)
-        _extrude_footprint(footprint, height, positions, normals, indices)
-
-    return Mesh(name="buildings", positions=positions, indices=indices, normals=normals, color=(0.62, 0.6, 0.56, 1.0))
+    return Mesh(
+        name="buildings",
+        positions=positions,
+        indices=indices,
+        normals=normals,
+        color=(0.62, 0.6, 0.56, 1.0),
+    )
 
 
-def _building_height(tags: dict[str, str], default_levels: int) -> float:
-    if "height" in tags:
-        try:
-            return max(3.0, float(str(tags["height"]).rstrip("m ")))
-        except ValueError:
-            pass
-    if "building:levels" in tags:
-        try:
-            return max(3.0, float(tags["building:levels"]) * 3.0)
-        except ValueError:
-            pass
+def _building_height(building: Building, default_levels: int) -> float:
+    if building.height_m is not None:
+        return max(3.0, building.height_m)
+    if building.levels is not None:
+        return max(1.0, building.levels) * 3.0
     return default_levels * 3.0
+
+
+def _parse_length(value: str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        return max(0.0, float(str(value).rstrip("m ")))
+    except ValueError:
+        return None
+
+
+def _float_or_none(value: str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _hex_color(value: str | None) -> tuple[float, float, float] | None:
+    if not value or not value.startswith("#"):
+        return None
+    digits = value[1:]
+    if len(digits) == 3:
+        digits = "".join(ch * 2 for ch in digits)
+    if len(digits) != 6:
+        return None
+    try:
+        return (
+            int(digits[0:2], 16) / 255.0,
+            int(digits[2:4], 16) / 255.0,
+            int(digits[4:6], 16) / 255.0,
+        )
+    except ValueError:
+        return None
+
+
+def _osm_wall_color(tags: dict[str, str]) -> tuple[float, float, float] | None:
+    material = tags.get("building:material", "").lower()
+    if material in ("glass", "mirror"):
+        return (0.52, 0.62, 0.74)
+    if material in ("brick",):
+        return (0.72, 0.52, 0.44)
+    if material in ("concrete", "cement"):
+        return (0.70, 0.70, 0.68)
+    if material in ("wood",):
+        return (0.60, 0.50, 0.38)
+    return _hex_color(tags.get("building:colour"))
 
 
 # Stylized building palette: OSM `building=*` value -> flat wall colour. Unlisted values fall back
@@ -467,20 +572,25 @@ BUILDING_COLORS: dict[str, tuple[float, float, float]] = {
     "garage": (0.60, 0.60, 0.62),
     "garages": (0.60, 0.60, 0.62),
     "parking": (0.60, 0.60, 0.62),
+    # Overture occupancy classes/subtypes not already covered above.
+    "religious": (0.70, 0.64, 0.56),
+    "transportation": (0.60, 0.60, 0.62),
+    "service": (0.64, 0.62, 0.58),
+    "outbuilding": (0.70, 0.66, 0.58),
+    "warehouse": (0.64, 0.62, 0.58),
+    "government": (0.74, 0.72, 0.64),
+    "education": (0.76, 0.72, 0.60),
 }
 
 
+def _palette_color(kind: str | None) -> tuple[float, float, float]:
+    if kind:
+        return BUILDING_COLORS.get(kind.lower(), DEFAULT_BUILDING_COLOR)
+    return DEFAULT_BUILDING_COLOR
+
+
 def _building_color(tags: dict[str, str]) -> tuple[float, float, float]:
-    material = tags.get("building:material", "").lower()
-    if material in ("glass", "mirror"):
-        return (0.52, 0.62, 0.74)
-    if material in ("brick",):
-        return (0.72, 0.52, 0.44)
-    if material in ("concrete", "cement"):
-        return (0.70, 0.70, 0.68)
-    if material in ("wood",):
-        return (0.60, 0.50, 0.38)
-    return BUILDING_COLORS.get(tags.get("building", "").lower(), DEFAULT_BUILDING_COLOR)
+    return _osm_wall_color(tags) or _palette_color(tags.get("building"))
 
 
 def _roof_color(wall: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -508,48 +618,107 @@ class _Builder:
         self.indices.extend((a, b, c, a, c, d))
 
 
+@dataclass
+class RoofPolicy:
+    """How to roof buildings that carry no explicit `roof_shape`.
+
+    `bands` is a list of `(max_levels, shape)` tried in order (ascending), e.g.
+    `[(4, "gable"), (8, "mansard"), (999, "flat")]` for a Paris look."""
+
+    default_shape: str = "flat"
+    height_frac: float = 0.25
+    bands: list[tuple[float, str]] = field(default_factory=list)
+
+
+# Per-shape roof-top scale (major axis, minor axis) about the footprint centroid. Reducing the
+# cross-section of the top polygon produces the sloped faces; "gable" keeps the long axis and
+# collapses the short one into a ridge.
+SHAPE_SCALES: dict[str, tuple[float, float]] = {
+    "flat": (1.0, 1.0),
+    "hip": (0.75, 0.75),
+    "mansard": (0.62, 0.62),
+    "gable": (0.98, 0.10),
+    "pyramid": (0.05, 0.05),
+    "skillion": (0.55, 0.9),
+}
+
+_ROOF_ALIASES: dict[str, str] = {
+    "flat": "flat",
+    "gabled": "gable",
+    "gable": "gable",
+    "saltbox": "gable",
+    "hipped": "hip",
+    "hip": "hip",
+    "half-hipped": "hip",
+    "gambrel": "hip",
+    "mansard": "mansard",
+    "pyramidal": "pyramid",
+    "pyramid": "pyramid",
+    "onion": "pyramid",
+    "dome": "pyramid",
+    "round": "pyramid",
+    "skillion": "skillion",
+}
+
+
+def _normalize_roof_shape(shape: str | None) -> str | None:
+    if not shape:
+        return None
+    return _ROOF_ALIASES.get(shape.strip().lower())
+
+
+def _roof_shape_for(building: Building, levels: float, policy: RoofPolicy) -> str:
+    tagged = _normalize_roof_shape(building.roof_shape)
+    if tagged is not None:
+        return tagged
+    for max_levels, band_shape in policy.bands:
+        if levels <= max_levels:
+            return _normalize_roof_shape(band_shape) or policy.default_shape
+    return _normalize_roof_shape(policy.default_shape) or "flat"
+
+
 def buildings_visual(
-    data: OsmData,
-    projection: Projection,
+    buildings: list[Building],
     route: list[tuple[float, float]],
     radius_m: float,
     max_count: int,
     default_levels: int,
     facade_tile_m: float = 3.0,
+    roof_policy: RoofPolicy | None = None,
 ) -> tuple[Mesh, Mesh]:
-    """Extruded buildings as coloured wall/roof meshes (vertex colours + shared emissive facade).
+    """Buildings as coloured wall/roof meshes (vertex colours + shared emissive facade).
 
-    Collision is still the closed solid from `buildings_mesh`; this pair is purely the look, so
-    the car can be blocked by geometry that is textured differently from the barrier."""
+    Collision is the closed solid from `buildings_mesh`; this pair is purely the look, so the car
+    can be blocked by a flat-topped barrier while the roof above is styled."""
+    policy = roof_policy or RoofPolicy()
     walls = _Builder()
     roofs = _Builder()
     # One texture tile covers FACADE_CELLS windows (see textures.facade_png).
     span = max(0.5, facade_tile_m * FACADE_CELLS)
-    kept = 0
 
-    for way in data.ways.values():
-        if way.building is None or len(way.nodes) < 3:
-            continue
-        footprint = [
-            projection.to_xy(*data.nodes[node]) for node in way.nodes if node in data.nodes
-        ]
-        footprint = dedupe(footprint)
-        if len(footprint) < 3:
-            continue
-        centroid = (
-            sum(p[0] for p in footprint) / len(footprint),
-            sum(p[1] for p in footprint) / len(footprint),
+    for building in _select_buildings(buildings, route, radius_m, max_count):
+        height = _building_height(building, default_levels)
+        wall_color = building.wall_color or _palette_color(building.occupancy)
+        roof_color = building.roof_color or _roof_color(wall_color)
+        _extrude_walls(building.outline, height, span, wall_color, walls)
+
+        levels = building.levels if building.levels is not None else height / 3.0
+        shape = _roof_shape_for(building, levels, policy)
+        roof_height = (
+            building.roof_height_m
+            if building.roof_height_m is not None
+            else policy.height_frac * height
         )
-        if _min_distance(centroid, route) > radius_m:
-            continue
-        if kept >= max_count:
-            break
-        kept += 1
-
-        height = _building_height(way.tags, default_levels)
-        wall_color = _building_color(way.tags)
-        _extrude_visual(
-            footprint, height, span, wall_color, _roof_color(wall_color), walls, roofs
+        if policy.height_frac <= 0 and shape != "flat":
+            shape = "flat"
+        _add_roof(
+            building.outline,
+            height,
+            roof_height,
+            shape,
+            building.roof_direction_deg,
+            roof_color,
+            roofs,
         )
 
     wall_mesh = Mesh(
@@ -573,14 +742,12 @@ def buildings_visual(
     return wall_mesh, roof_mesh
 
 
-def _extrude_visual(
+def _extrude_walls(
     footprint: list[tuple[float, float]],
     height: float,
     span: float,
     wall_color: tuple[float, float, float],
-    roof_color: tuple[float, float, float],
     walls: _Builder,
-    roofs: _Builder,
 ) -> None:
     n = len(footprint)
     # Cumulative perimeter distance so the facade texture wraps continuously around the walls.
@@ -606,15 +773,109 @@ def _extrude_visual(
         bottom_j = walls.vertex(xj, 0.0, zj, nx, 0.0, nz, u1, 0.0, wall_color)
         walls.quad(bottom_i, top_i, top_j, bottom_j)
 
-    bottom = [
-        roofs.vertex(x, 0.0, z, 0.0, -1.0, 0.0, 0.0, 0.0, roof_color) for (x, z) in footprint
-    ]
-    top = [
-        roofs.vertex(x, height, z, 0.0, 1.0, 0.0, 0.0, 0.0, roof_color) for (x, z) in footprint
-    ]
-    for (i, j, k) in _triangulate(footprint):
-        roofs.indices.extend((bottom[k], bottom[j], bottom[i]))
-        roofs.indices.extend((top[i], top[j], top[k]))
+
+def _add_roof(
+    footprint: list[tuple[float, float]],
+    wall_top: float,
+    roof_height: float,
+    shape: str,
+    direction_deg: float | None,
+    color: tuple[float, float, float],
+    roofs: _Builder,
+) -> None:
+    if shape == "flat" or roof_height <= 0.01:
+        _cap(footprint, wall_top, color, roofs)
+        return
+
+    major, minor = SHAPE_SCALES.get(shape, SHAPE_SCALES["hip"])
+    top = _roof_top(footprint, major, minor, direction_deg)
+    top_y = wall_top + roof_height
+
+    n = len(footprint)
+    for i in range(n):
+        j = (i + 1) % n
+        p0 = (footprint[i][0], wall_top, footprint[i][1])
+        p1 = (footprint[j][0], wall_top, footprint[j][1])
+        p2 = (top[j][0], top_y, top[j][1])
+        p3 = (top[i][0], top_y, top[i][1])
+        nx, ny, nz = _up_normal(p0, p1, p2)
+        a = roofs.vertex(p0[0], p0[1], p0[2], nx, ny, nz, 0.0, 0.0, color)
+        b = roofs.vertex(p1[0], p1[1], p1[2], nx, ny, nz, 0.0, 0.0, color)
+        c = roofs.vertex(p2[0], p2[1], p2[2], nx, ny, nz, 0.0, 0.0, color)
+        d = roofs.vertex(p3[0], p3[1], p3[2], nx, ny, nz, 0.0, 0.0, color)
+        roofs.quad(a, b, c, d)
+
+    _cap(top, top_y, color, roofs)
+
+
+def _cap(
+    polygon: list[tuple[float, float]],
+    y: float,
+    color: tuple[float, float, float],
+    roofs: _Builder,
+) -> None:
+    ring = [roofs.vertex(x, y, z, 0.0, 1.0, 0.0, 0.0, 0.0, color) for (x, z) in polygon]
+    for (i, j, k) in _triangulate(polygon):
+        roofs.indices.extend((ring[i], ring[j], ring[k]))
+
+
+def _roof_top(
+    footprint: list[tuple[float, float]],
+    major: float,
+    minor: float,
+    direction_deg: float | None,
+) -> list[tuple[float, float]]:
+    """Scale the footprint toward its centroid along ridge/perpendicular axes to form the roof top."""
+    n = len(footprint)
+    cx = sum(p[0] for p in footprint) / n
+    cz = sum(p[1] for p in footprint) / n
+
+    if direction_deg is not None:
+        theta = math.radians(direction_deg)
+        ux, uz = math.sin(theta), -math.cos(theta)  # bearing clockwise from north (north = -Z)
+    else:
+        ux, uz = _longest_edge_direction(footprint)
+    vx, vz = -uz, ux
+
+    top: list[tuple[float, float]] = []
+    for x, z in footprint:
+        rx, rz = x - cx, z - cz
+        along = (rx * ux + rz * uz) * major
+        across = (rx * vx + rz * vz) * minor
+        top.append((cx + along * ux + across * vx, cz + along * uz + across * vz))
+    return top
+
+
+def _longest_edge_direction(footprint: list[tuple[float, float]]) -> tuple[float, float]:
+    n = len(footprint)
+    best = (1.0, 0.0)
+    best_length = 0.0
+    for i in range(n):
+        j = (i + 1) % n
+        ex = footprint[j][0] - footprint[i][0]
+        ez = footprint[j][1] - footprint[i][1]
+        length = math.hypot(ex, ez)
+        if length > best_length:
+            best_length = length
+            best = (ex / length, ez / length)
+    return best
+
+
+def _up_normal(
+    p0: tuple[float, float, float],
+    p1: tuple[float, float, float],
+    p2: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    ex, ey, ez = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+    fx, fy, fz = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+    nx = ey * fz - ez * fy
+    ny = ez * fx - ex * fz
+    nz = ex * fy - ey * fx
+    length = math.hypot(nx, ny, nz) or 1.0
+    nx, ny, nz = nx / length, ny / length, nz / length
+    if ny < 0:
+        nx, ny, nz = -nx, -ny, -nz
+    return nx, ny, nz
 
 
 def _extrude_footprint(

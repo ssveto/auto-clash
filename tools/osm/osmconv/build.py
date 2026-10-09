@@ -8,6 +8,7 @@ from .config import TrackConfig
 from .geojson import RoutePoint, load_route_points
 from .geometry import (
     Projection,
+    RoofPolicy,
     buildings_mesh,
     buildings_visual,
     curbs_mesh,
@@ -15,6 +16,7 @@ from .geometry import (
     ground_mesh,
     markings_mesh,
     nearest_on_polyline,
+    osm_buildings,
     polyline_length,
     prepare_centerline,
     resample,
@@ -24,6 +26,7 @@ from .geometry import (
 )
 from .gltf import Mesh, Texture, write_glb
 from .osm import OsmData, load_osm
+from .overture import load_buildings
 from .route import DRIVABLE, auto_loop, chain_ways, resolve_route
 from .textures import facade_png
 
@@ -58,9 +61,9 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
     half_width = config.road_width_m / 2
     road = road_mesh(centerline, half_width, ROAD_Y)
     ground = ground_mesh(centerline)
+    building_list = _load_buildings(data, projection, config)
     buildings = buildings_mesh(
-        data,
-        projection,
+        building_list,
         centerline,
         config.building_radius_m,
         config.max_buildings,
@@ -71,13 +74,13 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
     textures: list[Texture] = []
     if config.textures:
         walls, roofs = buildings_visual(
-            data,
-            projection,
+            building_list,
             centerline,
             config.building_radius_m,
             config.max_buildings,
             config.default_levels,
             config.facade_tile_m,
+            _roof_policy(config),
         )
         if walls.indices:
             visual.extend([walls, roofs])
@@ -224,6 +227,29 @@ def _projection(data: OsmData, config: TrackConfig) -> Projection:
         lons = [lon for _, lon in data.nodes.values()]
         return Projection(sum(lats) / len(lats), sum(lons) / len(lons))
     return Projection(0.0, 0.0)
+
+
+def _load_buildings(data: OsmData, projection: Projection, config: TrackConfig):
+    """Overture bbox GeoJSON when configured, else the OSM buildings in the extract."""
+    if config.buildings_geojson:
+        path = config.buildings_geojson
+        if not os.path.isabs(path) and config.base_dir:
+            candidate = os.path.join(config.base_dir, path)
+            if os.path.exists(candidate):
+                path = candidate
+        return load_buildings(path, projection)
+    return osm_buildings(data, projection)
+
+
+def _roof_policy(config: TrackConfig) -> RoofPolicy:
+    if not config.roofs:
+        # Still emit a top cap (flat) but no sloped roof geometry.
+        return RoofPolicy(default_shape="flat", height_frac=0.0, bands=[])
+    return RoofPolicy(
+        default_shape=config.default_roof_shape,
+        height_frac=config.roof_height_frac,
+        bands=list(config.roof_bands),
+    )
 
 
 def _metadata(

@@ -90,16 +90,22 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
   manifest degrades to the arena. `?start=1` skips the menu (bench).
-- **Current content: one track** — the `race_track` ("Race Track Circuit") circuit from a traced
-  GeoJSON LineString (`tools/osm/configs/race_track.geojson`). The converter learned **LineString
-  route specs** (`is_closed_loop`) and snaps to the **largest connected** drivable component
-  (isolated road fragments no longer swallow a waypoint). 2.5 km loop, 14 gates, 313 buildings;
-  browser-verified 4-player 60 fps. All earlier generated tracks were removed.
-- **Stylized building materials** (`tools/osm`): buildings are now flat tag-driven colours
+- **Current content: two tracks** — `race_track` ("Race Track Circuit", 2.5 km, traced GeoJSON,
+  313 buildings) and **`paris_cite`** ("Cité & Latin Quarter", 3.3 km, **28 sharp corners**, 1338
+  buildings). The converter learned **LineString route specs** (`is_closed_loop`) and snaps to the
+  **largest connected** drivable component (isolated road fragments no longer swallow a waypoint).
+- **Stylized building materials** (`tools/osm`): buildings are flat tag-driven colours
   (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
   window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps
   buildings at **2 draws** (vertex colours, not per-material). Host only sets texture anisotropy.
   Verified 60 fps 4-player on the reference iGPU; details D064.
+- **Overture buildings + real roofs** (`tools/osm`): footprints can come from an **Overture Maps
+  bbox GeoJSON** (`buildings_geojson`), normalised into a `Building` model shared with OSM.
+  `building_roofs` are now actual gable/hip/**mansard**/pyramid geometry, driven by a configurable
+  default policy (`default_roof_shape` + `roof_bands`) because roof tags are sparse in the data.
+  Collision stays flat-topped. `fetch --roads-only` avoids Overpass timeouts. `paris_cite` is a
+  deliberately twisty central-Paris loop verified at **60 fps** 4-player, 92 draws / 156k tris;
+  details D065.
 
 **Still unverified:**
 
@@ -124,7 +130,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
    `host/content/<id>/` layout was already in place.
 7. Detail pass: ~~road smoothing, markings, curbs, surrounding streets~~ **done (D058)**;
    ~~building textures~~ **done: flat colour buckets + emissive window facade (D064)**;
-   per-landmark curation remains.
+   ~~real roofs + Overture building source~~ **done (D065)**; CC0 landmark assets remain.
 
 **Phase E — gameplay**
 8. Race rules from `track.json`: ~~checkpoints, lap counting, positions, countdown~~
@@ -147,6 +153,15 @@ cd host && npm install && npm run typecheck && npm test && npm run build
 cd tools/osm && python -m unittest discover -s tests
 python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 python -m osmconv build --osm city.json --config configs/race_track.json --out ../../host/content/race_track
+python -m osmconv manifest --dir ../../host/content
+
+# Paris: roads from OSM (highways only), buildings from Overture (external fetch, not a repo dep)
+python -m osmconv fetch --bbox 48.8480,2.3380,48.8640,2.3570 --roads-only --out data/paris_center_roads.json
+python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps        # one-off, isolated
+/tmp/ov/bin/overturemaps download --bbox=2.3380,48.8480,2.3570,48.8640 -f geojson \
+    --type=building -o data/paris_cite_buildings.geojson
+python -m osmconv build --osm data/paris_center_roads.json \
+    --config configs/paris_cite.json --out ../../host/content/paris_cite
 python -m osmconv manifest --dir ../../host/content
 
 # relay (serves /  /game/  /godot/  /ws)

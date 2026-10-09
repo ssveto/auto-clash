@@ -154,6 +154,11 @@ colour-bucket buildings + an embedded emissive window texture (313 buildings, 2 
 holds **60 fps** 4-player — frame 16.6–16.7 ms, **92 draws**, **71k tris**, 7 colliders,
 0.2–0.5 ms/view. Still vsync-bound with headroom.
 
+**`paris_cite` (Overture buildings + roofs, D065):** the dense 3.3 km central-Paris loop (28
+sharp corners, 1338 roofed buildings) holds **60 fps** 4-player — frame 16.6–16.7 ms,
+**92 draws**, **156k tris**, 7 colliders. Roofs and the denser Overture source roughly double the
+triangle count versus `race_track` and still sit on the vsync boundary.
+
 Network path (same machine, headless): host created a room, a second browser page loaded the
 controller, joined as `p1/slot 0`, and holding **GAS** drove host **P1 to 74 km/h** — the full
 phone → relay → host loop works in a browser.

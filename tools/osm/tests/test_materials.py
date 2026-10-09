@@ -1,4 +1,5 @@
-"""Unit tests for the procedural material pieces: PNG encoder, facade texture, building palette."""
+"""Unit tests for the procedural material pieces: PNG encoder, facade texture, building palette,
+and roof geometry."""
 from __future__ import annotations
 
 import struct
@@ -6,14 +7,16 @@ import unittest
 
 from osmconv.geometry import (
     DEFAULT_BUILDING_COLOR,
+    Projection,
+    RoofPolicy,
     _building_color,
     _roof_color,
     buildings_visual,
+    osm_buildings,
 )
-from osmconv.png import PNG_MAGIC, encode_png
-from osmconv.textures import FACADE_CELLS, facade_png
-from osmconv.geometry import Projection
 from osmconv.osm import OsmData, Way
+from osmconv.png import PNG_MAGIC, encode_png
+from osmconv.textures import facade_png
 
 
 class TestPng(unittest.TestCase):
@@ -48,6 +51,9 @@ class TestPalette(unittest.TestCase):
         glass = _building_color({"building": "yes", "building:material": "glass"})
         self.assertNotEqual(glass, DEFAULT_BUILDING_COLOR)
 
+    def test_colour_tag_override(self) -> None:
+        self.assertEqual(_building_color({"building": "yes", "building:colour": "#ff0000"}), (1.0, 0.0, 0.0))
+
     def test_roof_is_darker_than_wall(self) -> None:
         wall = (0.6, 0.6, 0.6)
         roof = _roof_color(wall)
@@ -56,39 +62,68 @@ class TestPalette(unittest.TestCase):
         self.assertLess(roof[2], wall[2])
 
 
-class TestBuildingsVisual(unittest.TestCase):
-    def _data(self) -> OsmData:
-        # A 4-node square footprint (lat/lon), ~ metres apart.
-        data = OsmData()
-        nodes = {
+def _square(levels: str = "4") -> tuple[OsmData, Projection]:
+    data = OsmData()
+    data.nodes.update(
+        {
             1: (44.7700, 17.1900),
             2: (44.7700, 17.1902),
             3: (44.7702, 17.1902),
             4: (44.7702, 17.1900),
         }
-        data.nodes.update(nodes)
-        data.ways[10] = Way(
-            id=10,
-            nodes=[1, 2, 3, 4, 1],
-            tags={"building": "commercial", "building:levels": "5"},
-        )
-        return data
+    )
+    data.ways[10] = Way(
+        id=10, nodes=[1, 2, 3, 4, 1], tags={"building": "commercial", "building:levels": levels}
+    )
+    return data, Projection(44.77, 17.19)
 
+
+class TestBuildingsVisual(unittest.TestCase):
     def test_walls_carry_uvs_colours_and_emissive(self) -> None:
-        data = self._data()
-        route = [(0.0, 0.0)]
+        data, projection = _square()
         walls, roofs = buildings_visual(
-            data, Projection(44.77, 17.19), route, radius_m=1000.0, max_count=10, default_levels=3
+            osm_buildings(data, projection), [(0.0, 0.0)], 1000.0, 10, 3
         )
         wall_vertices = len(walls.positions) // 3
         self.assertGreater(wall_vertices, 0)
         self.assertEqual(len(walls.uvs), wall_vertices * 2)
         self.assertEqual(len(walls.colors), wall_vertices * 4)
         self.assertEqual(walls.emissive_texture, "facade")
-        # Roofs are non-emissive and have no UVs.
         self.assertIsNone(roofs.emissive_texture)
         self.assertEqual(roofs.uvs, [])
         self.assertGreater(len(roofs.positions), 0)
+
+    def test_roof_policy_adds_sloped_geometry(self) -> None:
+        data, projection = _square()
+        buildings = osm_buildings(data, projection)
+        _, flat = buildings_visual(
+            buildings, [(0.0, 0.0)], 1000.0, 10, 3, roof_policy=RoofPolicy(default_shape="flat")
+        )
+        _, mansard = buildings_visual(
+            buildings,
+            [(0.0, 0.0)],
+            1000.0,
+            10,
+            3,
+            roof_policy=RoofPolicy(default_shape="mansard", height_frac=0.4),
+        )
+        # A sloped roof has a band of faces plus a cap, so more triangles than a flat cap.
+        self.assertGreater(len(mansard.indices), len(flat.indices))
+
+    def test_tagged_roof_shape_wins_over_policy(self) -> None:
+        data, projection = _square()
+        data.ways[10].tags["roof:shape"] = "gabled"
+        buildings = osm_buildings(data, projection)
+        _, roofs = buildings_visual(
+            buildings,
+            [(0.0, 0.0)],
+            1000.0,
+            10,
+            3,
+            roof_policy=RoofPolicy(default_shape="flat"),
+        )
+        flat_equivalent = 2 * 3  # a quad cap'd square triangulates to 2 tris -> 6 indices
+        self.assertGreater(len(roofs.indices), flat_equivalent)
 
 
 if __name__ == "__main__":
