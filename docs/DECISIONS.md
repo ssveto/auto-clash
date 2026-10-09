@@ -102,10 +102,35 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D029** Godot's `JavaScriptBridge` singleton is present but non-functional on native, so
   all JS access is guarded by `OS.has_feature("web")`; eval results are null-checked.
 
+## 2026-10-09 — Phase 3 pivot: host moves to three.js + Rapier
+
+- **D030** The browser host is migrated from the Godot web export to a **three.js + Rapier**
+  app in `host/`. Rationale: the Phase 3B bench showed the frame is **CPU/geometry-bound**,
+  and Godot web is single-threaded WebGL2 with per-viewport submission. A JS engine gives
+  direct control over draw calls/LOD, easy Web Workers for physics/culling, no WASM payload,
+  and WebGPU as a later progressive enhancement. Goal remains 4-player, one camera per player.
+  The Godot project is **archived** (reference for the vehicle model + bench) and served at
+  `/godot/`, not deleted.
+- **D031** `host/` ports the seams, not the engine: `PlayerInput` + `InputRouter` +
+  keyboard/gamepad/phone sources, the relay `NetClient` (host role), and the HUD. The wire
+  protocol, relay, controller and `CONTENT_FORMAT.md` are unchanged.
+- **D032** Rendering is one `WebGLRenderer` with N scissored viewports (`render/renderer.ts`),
+  one `ChaseCamera` per player. Viewport count and per-view `renderScale` live in
+  `src/config.ts`; **no real-time shadows** (baked/ambient + directional) since the world is
+  submitted once per viewport.
+- **D033** Physics uses Rapier's `DynamicRayCastVehicleController` (suspension, engine, brake,
+  steering, tire friction). Tuning mirrors the Godot `VehicleTuning`. Verified headless in
+  Node (`host/test/vehicle.test.ts`): the car settles on its wheels and accelerates.
+- **D034** The relay mount router now serves `/game/` → three.js host (`HOST_ROOT`, default
+  `host/`), `/godot/` → Godot fallback (`GAME_ROOT`), `/` → controller, `/ws` → sockets.
+- **D035** `tools/osm/` remains the planned engine-neutral OSM → `CONTENT_FORMAT` converter;
+  the host will consume it via `content/track_loader.ts` (Phase B).
+
 ## Open issues (current)
 
-- 4-player Compatibility performance on WebGL2 is **unmeasured**; run the `docs/BENCH.md`
-  matrix on the reference machine.
-- Browser runtime check of the exported build is still pending (host browser + one phone on
-  the LAN).
-- NFS asset pipeline is deferred.
+- Host **WebGL rendering and split-screen layout are unverified in a browser** — there is no
+  headless GPU here. Typecheck, the Rapier physics tests and static serving pass; a browser
+  run of `https://<lan-ip>:8443/game/` is the next checkpoint.
+- Rapier vehicle **handling needs a tuning pass** (arcade feel, drift, anti-flip) in-browser.
+- OSM converter (`tools/osm/`) not started; placeholder arena is procedural for now.
+- Multiple tracks + track select are future work.

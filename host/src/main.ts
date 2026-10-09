@@ -1,0 +1,148 @@
+import RAPIER from "@dimforge/rapier3d-compat";
+import * as THREE from "three";
+
+import { defaultConfig, resolveNetworkUrl } from "./config";
+import { buildArena, SPAWN_POINTS } from "./content/arena";
+import { GamepadSource } from "./input/gamepad_source";
+import { InputRouter } from "./input/input_router";
+import { KeyboardSource } from "./input/keyboard_source";
+import { PhoneInputSource } from "./input/phone_input_source";
+import { NetClient } from "./net/net_client";
+import type { InputMessage, PlayerJoined, PlayerLeft } from "./net/protocol";
+import { Vehicle } from "./physics/vehicle";
+import { defaultTuning } from "./physics/vehicle_tuning";
+import { ChaseCamera } from "./render/chase_camera";
+import { gridRects, ViewportRenderer } from "./render/renderer";
+import { VehicleView } from "./render/vehicle_view";
+import { Hud } from "./ui/hud";
+
+async function main(): Promise<void> {
+  await RAPIER.init();
+
+  const config = defaultConfig();
+  const canvas = document.getElementById("game") as HTMLCanvasElement;
+  const renderer = new ViewportRenderer(canvas, config);
+  const scene = new THREE.Scene();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / config.physicsHz;
+  buildArena(scene, world);
+
+  const router = new InputRouter();
+  const networkUrl = resolveNetworkUrl(config);
+  const networkMode = networkUrl !== "";
+
+  const phoneBySlot: PhoneInputSource[] = [];
+  const phoneByPlayer = new Map<string, PhoneInputSource>();
+  const vehicles: Vehicle[] = [];
+  const views: VehicleView[] = [];
+  const cameras: ChaseCamera[] = [];
+
+  for (let i = 0; i < config.playerCount; i += 1) {
+    let source;
+    if (networkMode) {
+      const phone = new PhoneInputSource();
+      phoneBySlot.push(phone);
+      source = phone;
+    } else if (i === 0) {
+      source = new KeyboardSource("wasd");
+    } else if (i === 1) {
+      source = new KeyboardSource("arrows");
+    } else {
+      source = new GamepadSource(i - 2);
+    }
+    router.addPlayer(source);
+
+    const spawn = SPAWN_POINTS[i % SPAWN_POINTS.length];
+    const vehicle = new Vehicle(world, defaultTuning(), spawn);
+    const view = new VehicleView(vehicle, defaultTuning());
+    scene.add(view.group);
+    vehicles.push(vehicle);
+    views.push(view);
+    cameras.push(new ChaseCamera());
+  }
+
+  const hud = new Hud(document.body);
+  if (networkMode) {
+    startNetwork(networkUrl, hud, phoneBySlot, phoneByPlayer);
+  } else {
+    hud.setStatus("[WASD] P1   [ARROWS] P2   gamepads P3/P4");
+  }
+
+  window.addEventListener("resize", () => renderer.resize());
+  renderer.resize();
+
+  const fixed = 1 / config.physicsHz;
+  let last = performance.now();
+  let accumulator = 0;
+  const size = new THREE.Vector2();
+
+  function frame(now: number): void {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    accumulator += dt;
+
+    let steps = 0;
+    while (accumulator >= fixed && steps < 5) {
+      router.update(fixed);
+      for (let i = 0; i < vehicles.length; i += 1) {
+        vehicles[i].update(fixed, router.players[i]);
+      }
+      world.step();
+      accumulator -= fixed;
+      steps += 1;
+    }
+
+    for (const view of views) {
+      view.sync();
+    }
+
+    renderer.renderer.getSize(size);
+    const rects = gridRects(cameras.length, size.x, size.y, config.renderScale);
+    for (let i = 0; i < cameras.length; i += 1) {
+      cameras[i].camera.aspect = rects[i].width / rects[i].height;
+      cameras[i].update(vehicles[i], dt);
+    }
+    renderer.renderViews(
+      scene,
+      cameras.map((chase) => chase.camera)
+    );
+    hud.update(vehicles);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+function startNetwork(
+  url: string,
+  hud: Hud,
+  phoneBySlot: PhoneInputSource[],
+  phoneByPlayer: Map<string, PhoneInputSource>
+): void {
+  hud.setStatus("connecting to relay…");
+  const net = new NetClient();
+  net.events.on("state", (state) => hud.setStatus(`relay: ${String(state)}`));
+  net.events.on("room_created", (code) => {
+    hud.setStatus(`ROOM ${String(code)}   —   phones: ?room=${String(code)}`);
+  });
+  net.events.on("player_joined", (message) => {
+    const joined = message as PlayerJoined;
+    const source = phoneBySlot[joined.slot];
+    if (source !== undefined) {
+      phoneByPlayer.set(joined.playerId, source);
+    }
+  });
+  net.events.on("player_left", (message) => {
+    phoneByPlayer.get((message as PlayerLeft).playerId)?.reset();
+  });
+  net.events.on("input", (message) => {
+    const input = message as InputMessage;
+    phoneByPlayer.get(input.playerId)?.setFromMessage(input as unknown as Record<string, unknown>);
+  });
+  net.events.on("error", (message) => {
+    hud.setStatus(`relay error: ${String((message as { code: string }).code)}`);
+  });
+  net.hostRoom(url);
+}
+
+void main();

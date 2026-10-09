@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import RAPIER from "@dimforge/rapier3d-compat";
+
+import { createPlayerInput } from "../src/input/player_input";
+import { Vehicle } from "../src/physics/vehicle";
+import { defaultTuning } from "../src/physics/vehicle_tuning";
+
+await RAPIER.init();
+
+function makeWorld(): RAPIER.World {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / 60;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(200, 0.5, 200).setTranslation(0, -0.5, 0),
+    ground
+  );
+  return world;
+}
+
+test("vehicle settles on the ground on its wheels", () => {
+  const world = makeWorld();
+  const vehicle = new Vehicle(world, defaultTuning(), { x: 0, y: 1, z: 0 });
+  const input = createPlayerInput();
+  for (let i = 0; i < 180; i += 1) {
+    vehicle.update(1 / 60, input);
+    world.step();
+  }
+  const position = vehicle.position();
+  assert.ok(position.y > 0 && position.y < 3, `unexpected y=${position.y}`);
+  assert.ok(vehicle.groundedWheels() >= 1, `grounded=${vehicle.groundedWheels()}`);
+});
+
+test("vehicle accelerates under throttle", () => {
+  const world = makeWorld();
+  const vehicle = new Vehicle(world, defaultTuning(), { x: 0, y: 1, z: 0 });
+  const input = createPlayerInput();
+  for (let i = 0; i < 60; i += 1) {
+    vehicle.update(1 / 60, input);
+    world.step();
+  }
+  input.throttle = 1;
+  for (let i = 0; i < 240; i += 1) {
+    vehicle.update(1 / 60, input);
+    world.step();
+  }
+  assert.ok(vehicle.speedKmh() > 5, `speed=${vehicle.speedKmh().toFixed(1)} km/h`);
+});

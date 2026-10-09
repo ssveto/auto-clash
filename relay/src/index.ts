@@ -12,13 +12,16 @@ import { createStaticRouter } from "./static.js";
 const PORT = Number(process.env.PORT ?? 8443);
 const CONTROLLER_ROOT =
   process.env.CONTROLLER_ROOT ?? resolve(import.meta.dirname, "..", "..", "controller");
+const HOST_ROOT = process.env.HOST_ROOT ?? resolve(import.meta.dirname, "..", "..", "host");
 const GAME_ROOT =
   process.env.GAME_ROOT ?? resolve(import.meta.dirname, "..", "..", "game", "export", "web");
 
 const manager = new RoomManager();
-// One origin serves the controller page (/), the Godot web build (/game/) and /ws.
+// One origin serves the controller (/), the three.js host build (/game/), the archived Godot
+// web export (/godot/) and /ws.
 const serveStatic = createStaticRouter([
-  { prefix: "/game", root: GAME_ROOT },
+  { prefix: "/godot", root: GAME_ROOT },
+  { prefix: "/game", root: HOST_ROOT },
   { prefix: "/", root: CONTROLLER_ROOT },
 ]);
 
@@ -40,7 +43,7 @@ server.listen(PORT, () => {
   const scheme = certPath && keyPath ? "https" : "http";
   console.log(
     `relay listening on ${scheme}://localhost:${PORT}  (wss: /ws, controller: ${CONTROLLER_ROOT}, ` +
-      `game: ${GAME_ROOT}, protocol v${PROTOCOL_VERSION})`
+      `host: ${HOST_ROOT}, godot: ${GAME_ROOT}, protocol v${PROTOCOL_VERSION})`
   );
 });
 

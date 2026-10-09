@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>City Racer — Host</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0e13;
+        font-family: system-ui, sans-serif;
+      }
+      #game {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      .hud-status,
+      .hud-stats {
+        position: fixed;
+        left: 10px;
+        color: #fff;
+        text-shadow: 0 1px 3px #000;
+        pointer-events: none;
+        white-space: pre;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud-status {
+        top: 8px;
+        font-size: 18px;
+        font-weight: 700;
+        color: #ffd766;
+      }
+      .hud-stats {
+        top: 40px;
+        font-size: 15px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <script type="module" src="./dist/main.js"></script>
+  </body>
+</html>

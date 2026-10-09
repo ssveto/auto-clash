@@ -1,54 +1,41 @@
-# NFS Godot — Phone-Controlled Split-Screen Racer
+# City Racer — phone-controlled split-screen racer
 
-Local multiplayer arcade racer: a Godot 4 host (split-screen), a Node.js/TypeScript
-WebSocket relay, and a phone web controller. An optional offline Python tool converts
-Need for Speed III assets to glTF.
+Local multiplayer arcade racer. A **browser host** (three.js + Rapier) renders 4-player
+split-screen; phones act as tilt/button controllers; a small Node WebSocket relay connects
+them. An offline Python tool (planned) turns OpenStreetMap data into city routes.
 
-> **Status: Phase 3A** — Phases 0–2 done. The target is now **browser-first**: the host runs
-> the Godot web export in a browser and phones join as controllers. See
-> [`docs/nfs-godot-plan.txt`](docs/nfs-godot-plan.txt) and [`docs/DEPLOY.md`](docs/DEPLOY.md).
+> **Status: Phase 3 pivot** — the browser host is migrating from the Godot web export to a
+> three.js + Rapier app in `host/`. Godot is archived as a reference/fallback. See
+> [`docs/DEPLOY.md`](docs/DEPLOY.md) and [`docs/nfs-godot-plan.txt`](docs/nfs-godot-plan.txt).
 
 ## Layout
 
 | Path | Component | Stack |
 |---|---|---|
-| `docs/` | Contracts and plan | Markdown |
-| `relay/` | WebSocket relay | Node 20+, TypeScript, `ws` |
-| `controller/` | Phone web controller | Static page, TypeScript, esbuild |
-| `game/` | Godot host | Godot 4.3+, typed GDScript |
-| `tools/nfs/` | Offline NFS asset converter (deferred) | Python 3.11+ |
-| `tools/osm/` | Offline OSM → content converter (planned) | Python 3.11+ |
+| `docs/` | Contracts, plan, deploy/HTTPS/bench docs | Markdown |
+| `host/` | Browser host (primary) | TypeScript, three.js, Rapier, esbuild |
+| `relay/` | WebSocket relay + static server | Node 20+, TypeScript, `ws` |
+| `controller/` | Phone web controller | TypeScript, esbuild |
+| `game/` | Godot host (archived reference) | Godot 4.7+, typed GDScript |
+| `tools/osm/` | OSM → content converter (planned) | Python 3.11+ |
+| `tools/nfs/` | NFS asset converter (deferred) | Python 3.11+ |
 
 ## Prerequisites
 
 - Node.js 20+ and npm
-- Godot 4.3+ (native editor; not installed by this repo)
-- Python 3.11+ (only for the optional NFS asset converter)
+- Python 3.11+ (only for the converters)
+- Godot 4.7+ (only for the archived fallback build)
 
 ## Commands
 
-Relay (also serves the controller page and the `/ws` endpoint):
+Host (primary):
 
 ```sh
-cd relay
+cd host
 npm install
-npm test           # builds, then runs the RoomManager unit tests
-npm start          # http://localhost:8443, override with PORT
-```
-
-HTTPS/wss (required for phone motion sensors) — see [`docs/HTTPS.md`](docs/HTTPS.md):
-
-```sh
-TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start
-```
-
-Browser host (primary target) — build the Godot web export and serve it at `/game/` from the
-same relay. Full details in [`docs/DEPLOY.md`](docs/DEPLOY.md):
-
-```sh
-cd game && godot --headless --export-release "Web" export/web/index.html
-cd ../relay && TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start
-# host browser: https://<lan-ip>:8443/game/   phone: https://<lan-ip>:8443/?room=CODE
+npm run typecheck
+npm test           # Rapier vehicle physics, headless in Node
+npm run build      # bundles to host/dist/main.js
 ```
 
 Controller:
@@ -56,36 +43,42 @@ Controller:
 ```sh
 cd controller
 npm install
-npm run build      # bundles to controller/dist/main.js
+npm run build
 npm run typecheck
 ```
 
-With the relay running, open `https://<computer-lan-ip>:8443/?room=CODE` on the phone.
-
-Godot host:
+Relay (also serves the controller page, the host build and `/ws`):
 
 ```sh
-# Open game/project.godot in the Godot 4.7+ editor, then press F5 to run.
-# Headless smoke check (no window), after any new class_name script:
-godot --headless --path game --import
-godot --headless --path game --quit-after 240
+cd relay
+npm install
+npm test           # RoomManager unit tests
+npm start          # http://localhost:8443, override with PORT
 ```
 
-### Phase 1 controls (two local keyboard layouts)
+### Run the whole stack
+
+```sh
+cd host && npm install && npm run build
+cd ../controller && npm install && npm run build
+cd ../relay && npm install && npm run build
+TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain `npm start`
+```
+
+- Host browser: `https://<lan-ip>:8443/game/`
+- Phone: `https://<lan-ip>:8443/?room=CODE`
+- Godot fallback: `https://<lan-ip>:8443/godot/` (build per [`docs/DEPLOY.md`](docs/DEPLOY.md))
+
+HTTPS/wss is required for phone motion sensors — see [`docs/HTTPS.md`](docs/HTTPS.md).
+
+### Local controls (no phones)
 
 | Player | Steer | Throttle | Brake / reverse | Handbrake | Nitro |
 |---|---|---|---|---|---|
 | P1 (`WASD`) | A / D | W | S | Space | Left Shift |
 | P2 (`Arrows`) | Left / Right | Up | Down | `.` | `/` |
 
-Players 3 and 4 fall back to gamepads 0 and 1 (left stick, triggers, A/B/X/Y).
-
-Optional NFS converter:
-
-```sh
-cd tools/nfs
-python -m nfsconv --help
-```
+Players 3 and 4 fall back to gamepads 0 and 1.
 
 ## Contracts
 

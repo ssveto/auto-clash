@@ -1,0 +1,76 @@
+/** All handling numbers in one place. Mirrors the Godot VehicleTuning resource. */
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface VehicleTuning {
+  mass: number;
+  bodySize: Vec3;
+  wheelRadius: number;
+  wheelWidth: number;
+  wheelFL: Vec3;
+  wheelFR: Vec3;
+  wheelRL: Vec3;
+  wheelRR: Vec3;
+  allWheelDrive: boolean;
+
+  suspensionRest: number;
+  suspensionStiffness: number;
+  suspensionCompression: number;
+  suspensionRelaxation: number;
+  suspensionTravel: number;
+  maxSuspensionForce: number;
+  frictionSlip: number;
+  sideFrictionStiffness: number;
+
+  engineForce: number;
+  reverseForce: number;
+  brakeForce: number;
+  handbrakeForce: number;
+  nitroMultiplier: number;
+  maxSpeed: number;
+  reverseThreshold: number;
+
+  maxSteerDeg: number;
+  steerResponse: number;
+  steerSpeedLimit: number;
+  minSteerFactor: number;
+}
+
+export function defaultTuning(): VehicleTuning {
+  return {
+    mass: 1200,
+    bodySize: { x: 1.9, y: 0.55, z: 4.5 },
+    wheelRadius: 0.34,
+    wheelWidth: 0.25,
+    wheelFL: { x: -0.85, y: -0.1, z: -1.35 },
+    wheelFR: { x: 0.85, y: -0.1, z: -1.35 },
+    wheelRL: { x: -0.85, y: -0.1, z: 1.35 },
+    wheelRR: { x: 0.85, y: -0.1, z: 1.35 },
+    allWheelDrive: false,
+
+    suspensionRest: 0.45,
+    suspensionStiffness: 35,
+    suspensionCompression: 0.5,
+    suspensionRelaxation: 0.9,
+    suspensionTravel: 0.3,
+    maxSuspensionForce: 60000,
+    frictionSlip: 2.6,
+    sideFrictionStiffness: 1.0,
+
+    engineForce: 2600,
+    reverseForce: 1400,
+    brakeForce: 90,
+    handbrakeForce: 60,
+    nitroMultiplier: 1.6,
+    maxSpeed: 55,
+    reverseThreshold: 0.5,
+
+    maxSteerDeg: 32,
+    steerResponse: 8,
+    steerSpeedLimit: 45,
+    minSteerFactor: 0.35,
+  };
+}

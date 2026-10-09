@@ -2,19 +2,20 @@
 
 ## Current state (important)
 
-Phases 0–2 are done. The target is now **browser-first** (Phase 3A done): the host runs the
-Godot web export in a browser and phones join as controllers. Phase 3B (the web perf
-measurement rig) is implemented and awaiting a browser run. OSM city content (Phase 3C–E) is
-planned; the NFS pipeline is deferred.
+Phases 0–2 are done. **Phase 3 pivot: the browser host is being migrated from the Godot web
+export to a three.js + Rapier app in `host/`** (Phase A skeleton landed: renderer, vehicle,
+input/net/HUD ports, arena). Godot is archived as a reference/fallback and still served at
+`/godot/`. OSM city content (Phase 3C–E) is next; the NFS pipeline is deferred.
 
-- `game/` — Godot 4.7.2: raycast vehicle, split-screen, placeholder arena, and a `NetClient`
-  that can host a relay room. Network mode = set `network_url` on the Main node; empty =
-  local keyboard mode. On web, `network_url` is auto-derived from the page URL, so a served
-  web build hosts a room with no configuration.
-- `game/export/web/` — Godot web export output (git-ignored; see `docs/DEPLOY.md`).
+- `host/` — **primary host** (NEW): three.js renderer (N scissored viewports, one chase camera
+  per player) + Rapier raycast vehicle; ports of the input/router/net/HUD from Godot. Bundled
+  with esbuild; physics has Node tests (`npm test`). `src/config.ts` holds player count,
+  render scale and the network URL (auto-derived from the page origin on web).
+- `game/` — Godot 4.7.2 project, **archived** reference (vehicle model, bench rig). Served at
+  `/godot/`; no longer the primary target.
 - `relay/` — Node + TS: `RoomManager` (rooms, slots, reconnect), validation, rate limiting,
-  unit tests, and an HTTP/HTTPS server that serves the controller page, the Godot web build,
-  and `/ws`.
+  tests, and an HTTP/HTTPS static server serving controller (`/`), host (`/game/`), Godot
+  fallback (`/godot/`) and `/ws`.
 - `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
 - `tools/nfs/` — CLI subcommand stubs (deferred).
 - `tools/osm/` — planned OSM → `CONTENT_FORMAT.md` converter (Phase 3C+).
@@ -37,11 +38,26 @@ change the doc first, then the code. Never silently deviate. Breaking protocol c
 
 ## Layout (actual)
 
-`/docs` · `/relay` (Node + TS + `ws`, implemented) · `/controller` (TS + esbuild, implemented) ·
-`/game` (Godot 4.7, implemented; primary target is the web export) · `/tools/nfs` (Python, deferred) ·
+`/docs` · `/host` (three.js + Rapier, primary) · `/relay` (Node + TS + `ws`) ·
+`/controller` (TS + esbuild) · `/game` (Godot 4.7, archived) · `/tools/nfs` (Python, deferred) ·
 `/tools/osm` (Python, planned).
 
-## Verifying Godot changes
+## Verifying host changes
+
+`host/` is TS; `npm run typecheck` catches most issues. Physics is testable in Node without a
+browser:
+
+```sh
+cd host
+npm run typecheck
+npm test          # Rapier vehicle: settles on wheels, accelerates under throttle
+npm run build     # esbuild bundle -> host/dist/main.js
+```
+
+WebGL rendering and split-screen layout need a real browser: serve via the relay and open
+`/game/`. There is no headless GPU here, so rendering bugs only show up in the browser.
+
+## Verifying Godot changes (archived)
 
 Godot is at `/usr/bin/godot`. New `class_name` scripts are not visible to headless runs
 until the project rescans, so always import first:
@@ -52,47 +68,48 @@ godot --headless --path game --quit-after 240   # run main scene ~4s, surfaces e
 ```
 
 Headless has no rendering but runs the full physics simulation, so script/runtime errors and
-physics blow-ups are caught. Interactive testing (camera, input, split-screen layout) still
-needs the editor (`game/project.godot`, F5). `game/.godot/` is generated and git-ignored.
+physics blow-ups are caught. `game/.godot/` is generated and git-ignored.
 
 ## Running the full stack (browser-first)
 
-One HTTPS origin serves everything: the host browser loads the Godot web export, phones load
-the controller page, and both use the same `wss://` endpoint. Phones (and the host browser)
-need TLS — see `docs/HTTPS.md` and `docs/DEPLOY.md`.
+One HTTPS origin serves everything: the host browser loads the three.js build, phones load the
+controller page, and both use the same `wss://` endpoint. Phones (and the host browser) need
+TLS — see `docs/HTTPS.md` and `docs/DEPLOY.md`.
 
 ```sh
-cd controller && npm install && npm run build
+cd host && npm install && npm run build
+cd ../controller && npm install && npm run build
 cd ../relay && npm install && npm run build
-cd ../game && godot --headless --export-release "Web" export/web/index.html   # needs web export templates
 cd ../relay && TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start  # or plain `npm start`
 ```
 
 Then open `https://<lan-ip>:8443/game/` in the host browser (it derives the `wss://` URL and
-hosts a room automatically) and `https://<lan-ip>:8443/?room=CODE` on each phone. Relay logic
-is tested with `cd relay && npm test`. Native editor mode still works: set `network_url` on the
-Main node to `wss://<lan-ip>:8443/ws`, or leave it empty for local keyboard play.
+hosts a room automatically) and `https://<lan-ip>:8443/?room=CODE` on each phone. The Godot
+fallback build is at `/godot/` (build it per `docs/DEPLOY.md`). Tests: `cd host && npm test`,
+`cd relay && npm test`.
 
 ## Hard constraints (each fix cost a session in the plan — don't regress)
 
 - **Plain WebSocket (`ws`), NOT Socket.IO.** Godot's `WebSocketPeer` cannot speak Socket.IO.
 - **Phone sensors need a secure context.** Controller served over HTTPS and connects via
   `wss://`. iOS requires `DeviceOrientationEvent.requestPermission()` from a user gesture.
-- **Godot web export must use the Compatibility renderer.** Forward+ does not run on web.
-  **Browser is the primary target; native desktop is the dev/fallback target.** Develop and
-  profile against Compatibility so the web build is representative.
-- **Do NOT use `VehicleBody3D`.** Build the car on a `RigidBody3D` with custom raycast
-  suspension so handling is tunable and deterministic.
+- **The primary host is three.js + Rapier** (`host/`). Use Rapier's
+  `DynamicRayCastVehicleController` for the car; one chase camera per player via scissored
+  viewports on a single renderer. **No real-time shadows in split-screen** (baked/ambient +
+  directional): the world is submitted once per viewport, so merged geometry/LOD and low draw
+  calls matter more than triangle count.
+- **Godot is archived.** The Godot web export still must use the **Compatibility** renderer
+  (Forward+ does not run on web); it is kept as a reference/fallback at `/godot/`.
 - **Separation of concerns (do not break):**
-  - Game never knows the input source — vehicles read a `PlayerInput` resource; keyboard,
-    gamepad, and phone all fill it identically.
-  - Game never knows the content source — cars/tracks load via a manifest pointing at
-    glTF + JSON; placeholder and converted NFS content share one format.
+  - The host never knows the input source — vehicles read a `PlayerInput`; keyboard, gamepad
+    and phone all fill it identically.
+  - The host never knows the content source — cars/tracks load via `CONTENT_FORMAT.md`
+    (glTF + JSON); placeholder and converted OSM content share one format.
   - Relay holds **no game logic and no persistence**; it only routes rooms and messages.
-  - Converter is a standalone CLI with **no Godot dependency**.
-- **Use typed GDScript**, small single-responsibility scripts. Manifest entries that are
-  invalid/missing are skipped with a warning, never a crash. Loader validation rules are in
-  `CONTENT_FORMAT.md` §5.
+  - Converters are standalone CLIs with **no engine dependency**.
+- **Typed TS** in `host/`, `controller/` and `relay/`; typed GDScript only in archived `game/`.
+  Content that is invalid/missing is skipped with a warning, never a crash (`CONTENT_FORMAT.md`
+  §5).
 - **Car forward direction is `-Z`** (glTF Y-up); converters own all axis/scale conversion,
   the game does none.
 
