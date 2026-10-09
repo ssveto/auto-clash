@@ -25,7 +25,9 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   `track.json`), `manifest` (→ `content/manifest.json` for the host menu). Preferred route spec
   is `route_geojson` (typed points; snap + Dijkstra); `route_ways`/`auto_loop` are fallbacks.
   Collision output includes `col_road_01`, `col_off_ground` and `col_wall_buildings` (building
-  barriers). Tests: `python -m unittest discover -s tests`. Output goes to `host/content/<id>/`
+  barriers). Buildings are styled (`building_walls`/`building_roofs`: flat tag-driven vertex
+  colours + a procedurally generated embedded emissive window texture, `textures:false` opts out).
+  Tests: `python -m unittest discover -s tests`. Output goes to `host/content/<id>/`
   (git-ignored) and loads with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
@@ -46,7 +48,7 @@ Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" be
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
   still apply).
-- `docs/DECISIONS.md` — decision log (D001–D062).
+- `docs/DECISIONS.md` — decision log (D001–D064).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
@@ -67,7 +69,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + HUD + race rules + menu (32 tests)
+npm test          # vehicle + track + handling + HUD + race rules + menu + materials (35 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```

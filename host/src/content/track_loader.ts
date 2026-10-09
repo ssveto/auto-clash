@@ -125,3 +125,26 @@ export async function loadTrack(id: string, basePath: string = id): Promise<Load
 
   return buildTrack(meta, visual.scene, extractCollisionMeshes(collision.scene));
 }
+
+/**
+ * Sharpen textures on steeply angled facades (e.g. the track's emissive window map). The GPU
+ * caps the value, so passing its maximum is safe. Call after the renderer exists.
+ */
+export function applyTextureQuality(root: THREE.Object3D, maxAnisotropy: number): void {
+  const apply = (texture: THREE.Texture | null): void => {
+    if (texture !== null) {
+      texture.anisotropy = maxAnisotropy;
+    }
+  };
+  root.traverse((object) => {
+    const material = (object as THREE.Mesh).material;
+    if (material === undefined) {
+      return;
+    }
+    for (const entry of Array.isArray(material) ? material : [material]) {
+      const standard = entry as THREE.MeshStandardMaterial;
+      apply(standard.map);
+      apply(standard.emissiveMap);
+    }
+  });
+}

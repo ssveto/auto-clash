@@ -338,13 +338,31 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `race_track`; browser-verified 4-player 60 fps. The old `configs/*` (`example.json`,
   `banja_luka_route.geojson`) were removed.
 
+## 2026-10-09 — Phase D: stylized building materials (flat + emissive windows)
+
+- **D064** Buildings are no longer untextured grey extrusions. The converter emits two visual
+  meshes: **`building_walls`** (per-building colour baked as `COLOR_0` vertex colours +
+  `TEXCOORD_0` into a small **embedded emissive window texture**) and **`building_roofs`**
+  (vertex colours only). Colour buckets come from OSM `building=*` / `building:material` tags
+  (`geometry.BUILDING_COLORS`). The texture is **procedurally generated** with stdlib only
+  (`zlib`/`struct`/`binascii` → PNG: `osmconv/png.py` + `osmconv/textures.py`), tiled one window
+  per `facade_tile_m` (3 m), so no copyrighted assets are shipped. `gltf.py` gained optional
+  `TEXCOORD_0`/`COLOR_0` and embedded `images`/`samplers`/`textures`. The build stays at **2 draws**
+  for buildings (walls + roofs) by using vertex colours rather than one material per bucket.
+  Collision is unchanged (`col_wall_buildings`). Host work is minimal: it only sets texture
+  **anisotropy** once the renderer exists (`applyTextureQuality`). Config: `textures` (default on),
+  `facade_tile_m`, `texture_size`; `textures:false` restores the old flat mesh. Verified: 17
+  converter tests, 35 host tests (`host/test/materials.test.ts` guards the served GLB), and the
+  headless bench — **60 fps** 4-player (Intel HD 530), 92 draws / 71k tris.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
   Chromium is now covered, D051).
 - Rapier vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044).
 - `auto_loop` is heuristic; prefer a `route_geojson` route spec for a deliberate circuit.
-- Buildings are untextured extruded footprints; landmark/detail curation is future work.
+- Buildings are flat-coloured with an emissive window facade (D064); per-landmark curation and
+  richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
 - Track select is in (`/game/` menu, D062); **more curated tracks** (and a car select) are future work.

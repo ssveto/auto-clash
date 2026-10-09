@@ -1,8 +1,8 @@
 """Minimal glTF 2.0 binary (.glb) writer. Standard library only.
 
-Only what CONTENT_FORMAT needs: triangle meshes with POSITION + NORMAL attributes, an
-optional flat base colour per mesh, and node names (used for collision prefixes like
-`col_road_01`)."""
+What CONTENT_FORMAT needs: triangle meshes with POSITION + NORMAL, optional per-vertex
+TEXCOORD_0 / COLOR_0, an optional flat base colour per mesh, an optional embedded emissive
+texture, and node names (used for collision prefixes like `col_road_01`)."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,19 @@ ELEMENT_ARRAY_BUFFER = 34963
 FLOAT = 5126
 UNSIGNED_INT = 5125
 
+# glTF sampler enums.
+LINEAR = 9729
+LINEAR_MIPMAP_LINEAR = 9987
+REPEAT = 10497
+
+
+@dataclass
+class Texture:
+    """An embedded texture. `name` is referenced by `Mesh.emissive_texture`."""
+
+    name: str
+    png: bytes
+
 
 @dataclass
 class Mesh:
@@ -22,6 +35,9 @@ class Mesh:
     indices: list[int]  # triangles
     normals: list[float] = field(default_factory=list)  # xyz, length 3*n
     color: tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)
+    uvs: list[float] = field(default_factory=list)  # uv, length 2*n
+    colors: list[float] = field(default_factory=list)  # rgba, length 4*n
+    emissive_texture: str | None = None  # name in the `textures` list passed to write_glb
 
 
 def _pad(data: bytearray, alignment: int = 4, fill: int = 0) -> None:
@@ -29,22 +45,34 @@ def _pad(data: bytearray, alignment: int = 4, fill: int = 0) -> None:
         data.append(fill)
 
 
-def write_glb(path: str, meshes: list[Mesh]) -> None:
+def write_glb(path: str, meshes: list[Mesh], textures: list[Texture] | None = None) -> None:
+    textures = textures or []
     buffer = bytearray()
     buffer_views: list[dict] = []
     accessors: list[dict] = []
     materials: list[dict] = []
     gltf_meshes: list[dict] = []
     nodes: list[dict] = []
+    images: list[dict] = []
+    texture_defs: list[dict] = []
+    texture_index: dict[str, int] = {}
 
-    def add_view(raw: bytes, target: int) -> int:
+    def add_view(raw: bytes, target: int | None) -> int:
         _pad(buffer)
         offset = len(buffer)
         buffer.extend(raw)
-        buffer_views.append(
-            {"buffer": 0, "byteOffset": offset, "byteLength": len(raw), "target": target}
-        )
+        view: dict = {"buffer": 0, "byteOffset": offset, "byteLength": len(raw)}
+        if target is not None:
+            view["target"] = target
+        buffer_views.append(view)
         return len(buffer_views) - 1
+
+    # Embedded textures first (image bufferViews carry no `target`).
+    for texture in textures:
+        image_view = add_view(texture.png, None)
+        images.append({"bufferView": image_view, "mimeType": "image/png"})
+        texture_defs.append({"sampler": 0, "source": len(images) - 1})
+        texture_index[texture.name] = len(texture_defs) - 1
 
     for mesh in meshes:
         if not mesh.positions or not mesh.indices:
@@ -83,22 +111,39 @@ def write_glb(path: str, meshes: list[Mesh]) -> None:
         nrm_acc = len(accessors) - 2
         idx_acc = len(accessors) - 1
 
-        materials.append(
-            {
-                "pbrMetallicRoughness": {
-                    "baseColorFactor": list(mesh.color),
-                    "metallicFactor": 0.0,
-                    "roughnessFactor": 0.95,
-                },
-                "doubleSided": True,
-            }
-        )
+        attributes: dict[str, int] = {"POSITION": pos_acc, "NORMAL": nrm_acc}
+        if len(mesh.uvs) == count * 2:
+            uv_view = add_view(struct.pack(f"<{len(mesh.uvs)}f", *mesh.uvs), ARRAY_BUFFER)
+            accessors.append(
+                {"bufferView": uv_view, "componentType": FLOAT, "count": count, "type": "VEC2"}
+            )
+            attributes["TEXCOORD_0"] = len(accessors) - 1
+        if len(mesh.colors) == count * 4:
+            color_view = add_view(struct.pack(f"<{len(mesh.colors)}f", *mesh.colors), ARRAY_BUFFER)
+            accessors.append(
+                {"bufferView": color_view, "componentType": FLOAT, "count": count, "type": "VEC4"}
+            )
+            attributes["COLOR_0"] = len(accessors) - 1
+
+        material: dict = {
+            "pbrMetallicRoughness": {
+                "baseColorFactor": list(mesh.color),
+                "metallicFactor": 0.0,
+                "roughnessFactor": 0.9,
+            },
+            "doubleSided": True,
+        }
+        if mesh.emissive_texture in texture_index:
+            material["emissiveFactor"] = [1.0, 0.82, 0.55]
+            material["emissiveTexture"] = {"index": texture_index[mesh.emissive_texture]}
+        materials.append(material)
+
         gltf_meshes.append(
             {
                 "name": mesh.name,
                 "primitives": [
                     {
-                        "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc},
+                        "attributes": attributes,
                         "indices": idx_acc,
                         "material": len(materials) - 1,
                     }
@@ -107,7 +152,7 @@ def write_glb(path: str, meshes: list[Mesh]) -> None:
         )
         nodes.append({"name": mesh.name, "mesh": len(gltf_meshes) - 1})
 
-    gltf = {
+    gltf: dict = {
         "asset": {"version": "2.0", "generator": "osmconv"},
         "scene": 0,
         "scenes": [{"nodes": list(range(len(nodes)))}],
@@ -118,6 +163,17 @@ def write_glb(path: str, meshes: list[Mesh]) -> None:
         "bufferViews": buffer_views,
         "buffers": [{"byteLength": len(buffer)}],
     }
+    if texture_defs:
+        gltf["samplers"] = [
+            {
+                "magFilter": LINEAR,
+                "minFilter": LINEAR_MIPMAP_LINEAR,
+                "wrapS": REPEAT,
+                "wrapT": REPEAT,
+            }
+        ]
+        gltf["images"] = images
+        gltf["textures"] = texture_defs
 
     json_bytes = bytearray(json.dumps(gltf, separators=(",", ":")).encode("utf-8"))
     _pad(json_bytes, 4, fill=0x20)

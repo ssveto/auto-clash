@@ -41,6 +41,10 @@ class TrackConfig:
     max_buildings: int = 1200
     default_levels: int = 3
     lap_count: int = 3
+    # Building appearance: flat vertex-colour buckets + a shared procedural emissive facade.
+    textures: bool = True
+    facade_tile_m: float = 3.0
+    texture_size: int = 64
     # Fallback gate spacing (metres) when the route spec has no typed checkpoints.
     checkpoint_spacing_m: float = 150.0
 
@@ -81,6 +85,9 @@ class TrackConfig:
             max_buildings=int(raw.get("max_buildings", 1200)),
             default_levels=int(raw.get("default_levels", 3)),
             lap_count=int(raw.get("lap_count", 3)),
+            textures=bool(raw.get("textures", True)),
+            facade_tile_m=float(raw.get("facade_tile_m", 3.0)),
+            texture_size=int(raw.get("texture_size", 64)),
             checkpoint_spacing_m=float(raw.get("checkpoint_spacing_m", 150.0)),
             smooth_iterations=int(raw.get("smooth_iterations", 2)),
             centerline_spacing_m=float(raw.get("centerline_spacing_m", 4.0)),

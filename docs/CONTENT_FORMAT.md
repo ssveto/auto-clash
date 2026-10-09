@@ -75,6 +75,13 @@ The game scans `manifest.json` files at startup. Missing or invalid entries are 
 Visual geometry. Any node names. Materials and textures embedded. Large tracks may be split into several meshes
 (max about 65k vertices each is recommended).
 
+OSM buildings are split into `building_walls` and `building_roofs`. Walls carry the per-building
+colour as `COLOR_0` vertex colours plus `TEXCOORD_0` into a small embedded **emissive** window
+texture; roofs carry only vertex colours. The look is stylized (flat colours + glowing windows)
+and the texture is procedurally generated, never copyrighted. Set `textures:false` in the
+converter config to fall back to a single flat-coloured `buildings` mesh. This is only a
+convention — any valid glTF 2.0 materials/textures are accepted.
+
 ### `track_collision.glb`
 Collision-only geometry, simplified. Node names control behaviour:
 

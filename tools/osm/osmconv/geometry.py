@@ -5,10 +5,11 @@ car's forward direction and glTF convention in CONTENT_FORMAT.md)."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .gltf import Mesh
 from .osm import OsmData
+from .textures import FACADE_CELLS
 
 METRES_PER_DEG_LAT = 111_320.0
 
@@ -437,6 +438,183 @@ def _building_height(tags: dict[str, str], default_levels: int) -> float:
         except ValueError:
             pass
     return default_levels * 3.0
+
+
+# Stylized building palette: OSM `building=*` value -> flat wall colour. Unlisted values fall back
+# to DEFAULT_BUILDING_COLOR. Kept low-saturation so the shared emissive windows read on top.
+DEFAULT_BUILDING_COLOR: tuple[float, float, float] = (0.72, 0.70, 0.66)
+
+BUILDING_COLORS: dict[str, tuple[float, float, float]] = {
+    "yes": (0.72, 0.70, 0.66),
+    "residential": (0.78, 0.72, 0.62),
+    "apartments": (0.74, 0.68, 0.60),
+    "house": (0.79, 0.74, 0.65),
+    "detached": (0.79, 0.74, 0.65),
+    "commercial": (0.60, 0.68, 0.78),
+    "retail": (0.80, 0.66, 0.58),
+    "office": (0.56, 0.64, 0.76),
+    "industrial": (0.66, 0.60, 0.55),
+    "warehouse": (0.64, 0.62, 0.58),
+    "hotel": (0.68, 0.62, 0.72),
+    "hospital": (0.86, 0.86, 0.84),
+    "school": (0.76, 0.72, 0.60),
+    "university": (0.76, 0.72, 0.60),
+    "church": (0.70, 0.64, 0.56),
+    "cathedral": (0.70, 0.64, 0.56),
+    "chapel": (0.70, 0.64, 0.56),
+    "civic": (0.74, 0.72, 0.62),
+    "public": (0.74, 0.72, 0.62),
+    "garage": (0.60, 0.60, 0.62),
+    "garages": (0.60, 0.60, 0.62),
+    "parking": (0.60, 0.60, 0.62),
+}
+
+
+def _building_color(tags: dict[str, str]) -> tuple[float, float, float]:
+    material = tags.get("building:material", "").lower()
+    if material in ("glass", "mirror"):
+        return (0.52, 0.62, 0.74)
+    if material in ("brick",):
+        return (0.72, 0.52, 0.44)
+    if material in ("concrete", "cement"):
+        return (0.70, 0.70, 0.68)
+    if material in ("wood",):
+        return (0.60, 0.50, 0.38)
+    return BUILDING_COLORS.get(tags.get("building", "").lower(), DEFAULT_BUILDING_COLOR)
+
+
+def _roof_color(wall: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (wall[0] * 0.55, wall[1] * 0.55, wall[2] * 0.6)
+
+
+@dataclass
+class _Builder:
+    """Accumulates a mesh with per-vertex UVs and colours."""
+
+    positions: list[float] = field(default_factory=list)
+    normals: list[float] = field(default_factory=list)
+    uvs: list[float] = field(default_factory=list)
+    colors: list[float] = field(default_factory=list)
+    indices: list[int] = field(default_factory=list)
+
+    def vertex(self, x, y, z, nx, ny, nz, u, v, color) -> int:
+        self.positions.extend((x, y, z))
+        self.normals.extend((nx, ny, nz))
+        self.uvs.extend((u, v))
+        self.colors.extend((color[0], color[1], color[2], 1.0))
+        return len(self.positions) // 3 - 1
+
+    def quad(self, a: int, b: int, c: int, d: int) -> None:
+        self.indices.extend((a, b, c, a, c, d))
+
+
+def buildings_visual(
+    data: OsmData,
+    projection: Projection,
+    route: list[tuple[float, float]],
+    radius_m: float,
+    max_count: int,
+    default_levels: int,
+    facade_tile_m: float = 3.0,
+) -> tuple[Mesh, Mesh]:
+    """Extruded buildings as coloured wall/roof meshes (vertex colours + shared emissive facade).
+
+    Collision is still the closed solid from `buildings_mesh`; this pair is purely the look, so
+    the car can be blocked by geometry that is textured differently from the barrier."""
+    walls = _Builder()
+    roofs = _Builder()
+    # One texture tile covers FACADE_CELLS windows (see textures.facade_png).
+    span = max(0.5, facade_tile_m * FACADE_CELLS)
+    kept = 0
+
+    for way in data.ways.values():
+        if way.building is None or len(way.nodes) < 3:
+            continue
+        footprint = [
+            projection.to_xy(*data.nodes[node]) for node in way.nodes if node in data.nodes
+        ]
+        footprint = dedupe(footprint)
+        if len(footprint) < 3:
+            continue
+        centroid = (
+            sum(p[0] for p in footprint) / len(footprint),
+            sum(p[1] for p in footprint) / len(footprint),
+        )
+        if _min_distance(centroid, route) > radius_m:
+            continue
+        if kept >= max_count:
+            break
+        kept += 1
+
+        height = _building_height(way.tags, default_levels)
+        wall_color = _building_color(way.tags)
+        _extrude_visual(
+            footprint, height, span, wall_color, _roof_color(wall_color), walls, roofs
+        )
+
+    wall_mesh = Mesh(
+        name="building_walls",
+        positions=walls.positions,
+        indices=walls.indices,
+        normals=walls.normals,
+        color=(1.0, 1.0, 1.0, 1.0),
+        uvs=walls.uvs,
+        colors=walls.colors,
+        emissive_texture="facade",
+    )
+    roof_mesh = Mesh(
+        name="building_roofs",
+        positions=roofs.positions,
+        indices=roofs.indices,
+        normals=roofs.normals,
+        color=(1.0, 1.0, 1.0, 1.0),
+        colors=roofs.colors,
+    )
+    return wall_mesh, roof_mesh
+
+
+def _extrude_visual(
+    footprint: list[tuple[float, float]],
+    height: float,
+    span: float,
+    wall_color: tuple[float, float, float],
+    roof_color: tuple[float, float, float],
+    walls: _Builder,
+    roofs: _Builder,
+) -> None:
+    n = len(footprint)
+    # Cumulative perimeter distance so the facade texture wraps continuously around the walls.
+    cumulative = [0.0] * n
+    travelled = 0.0
+    for i in range(n):
+        j = (i + 1) % n
+        travelled += _dist(footprint[i], footprint[j])
+        cumulative[j] = travelled
+
+    v_top = height / span
+    for i in range(n):
+        x, z = footprint[i]
+        j = (i + 1) % n
+        ex, ez = footprint[j][0] - x, footprint[j][1] - z
+        length = math.hypot(ex, ez) or 1.0
+        nx, nz = ez / length, -ex / length
+        u0, u1 = cumulative[i] / span, cumulative[j] / span
+        xj, zj = footprint[j]
+        bottom_i = walls.vertex(x, 0.0, z, nx, 0.0, nz, u0, 0.0, wall_color)
+        top_i = walls.vertex(x, height, z, nx, 0.0, nz, u0, v_top, wall_color)
+        top_j = walls.vertex(xj, height, zj, nx, 0.0, nz, u1, v_top, wall_color)
+        bottom_j = walls.vertex(xj, 0.0, zj, nx, 0.0, nz, u1, 0.0, wall_color)
+        walls.quad(bottom_i, top_i, top_j, bottom_j)
+
+    bottom = [
+        roofs.vertex(x, 0.0, z, 0.0, -1.0, 0.0, 0.0, 0.0, roof_color) for (x, z) in footprint
+    ]
+    top = [
+        roofs.vertex(x, height, z, 0.0, 1.0, 0.0, 0.0, 0.0, roof_color) for (x, z) in footprint
+    ]
+    for (i, j, k) in _triangulate(footprint):
+        roofs.indices.extend((bottom[k], bottom[j], bottom[i]))
+        roofs.indices.extend((top[i], top[j], top[k]))
 
 
 def _extrude_footprint(

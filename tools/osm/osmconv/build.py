@@ -9,6 +9,7 @@ from .geojson import RoutePoint, load_route_points
 from .geometry import (
     Projection,
     buildings_mesh,
+    buildings_visual,
     curbs_mesh,
     dedupe,
     ground_mesh,
@@ -21,9 +22,10 @@ from .geometry import (
     streets_mesh,
     yaw_deg,
 )
-from .gltf import Mesh, write_glb
+from .gltf import Mesh, Texture, write_glb
 from .osm import OsmData, load_osm
 from .route import DRIVABLE, auto_loop, chain_ways, resolve_route
+from .textures import facade_png
 
 ROAD_Y = 0.05
 
@@ -65,7 +67,24 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         config.default_levels,
     )
 
-    visual: list[Mesh] = [road, buildings, ground]
+    visual: list[Mesh] = [road, ground]
+    textures: list[Texture] = []
+    if config.textures:
+        walls, roofs = buildings_visual(
+            data,
+            projection,
+            centerline,
+            config.building_radius_m,
+            config.max_buildings,
+            config.default_levels,
+            config.facade_tile_m,
+        )
+        if walls.indices:
+            visual.extend([walls, roofs])
+            textures.append(Texture("facade", facade_png(config.texture_size)))
+    if not textures:
+        # No textures: fall back to the single flat-coloured building mesh.
+        visual.append(buildings)
     if config.streets:
         visual.append(
             streets_mesh(
@@ -92,7 +111,7 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         visual.extend([curbs, sidewalks])
 
     os.makedirs(out_dir, exist_ok=True)
-    write_glb(os.path.join(out_dir, "track.glb"), visual)
+    write_glb(os.path.join(out_dir, "track.glb"), visual, textures)
 
     collision = [
         Mesh("col_road_01", road.positions, road.indices, road.normals, road.color),
@@ -121,6 +140,7 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         "gates": len(meta["checkpoints"]),
         "length_m": round(polyline_length(centerline), 1),
         "buildings": len(buildings.indices) // 36 if buildings.indices else 0,
+        "textures": len(textures),
         "vertices": sum(len(mesh.positions) // 3 for mesh in visual),
     }
 

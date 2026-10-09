@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { configFromLocation, resolveNetworkUrl, type HostConfig } from "./config";
 import { addEnvironment, buildArena, SPAWN_POINTS } from "./content/arena";
 import { loadManifest } from "./content/manifest";
-import { loadTrack, type SpawnPoint } from "./content/track_loader";
+import { loadTrack, applyTextureQuality, type SpawnPoint } from "./content/track_loader";
 import { GamepadSource } from "./input/gamepad_source";
 import { InputRouter } from "./input/input_router";
 import { KeyboardSource } from "./input/keyboard_source";
@@ -59,6 +59,7 @@ async function startGame(config: HostConfig): Promise<void> {
   }
 
   const renderer = new ViewportRenderer(canvas, config);
+  applyTextureQuality(scene, renderer.renderer.capabilities.getMaxAnisotropy());
   const router = new InputRouter();
   const networkUrl = resolveNetworkUrl(config);
   const networkMode = networkUrl !== "";

@@ -95,6 +95,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   route specs** (`is_closed_loop`) and snaps to the **largest connected** drivable component
   (isolated road fragments no longer swallow a waypoint). 2.5 km loop, 14 gates, 313 buildings;
   browser-verified 4-player 60 fps. All earlier generated tracks were removed.
+- **Stylized building materials** (`tools/osm`): buildings are now flat tag-driven colours
+  (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
+  window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps
+  buildings at **2 draws** (vertex colours, not per-material). Host only sets texture anisotropy.
+  Verified 60 fps 4-player on the reference iGPU; details D064.
 
 **Still unverified:**
 
@@ -118,7 +123,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
    local mode, render scale, loading/error state. `?start=1` skips it (bench).** The
    `host/content/<id>/` layout was already in place.
 7. Detail pass: ~~road smoothing, markings, curbs, surrounding streets~~ **done (D058)**;
-   building textures / landmark curation remain.
+   ~~building textures~~ **done: flat colour buckets + emissive window facade (D064)**;
+   per-landmark curation remains.
 
 **Phase E — gameplay**
 8. Race rules from `track.json`: ~~checkpoints, lap counting, positions, countdown~~

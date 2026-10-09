@@ -24,8 +24,10 @@ python -m osmconv manifest --dir ../../host/content
 
 Output (consumed by the host's `content/track_loader.ts`):
 
-- `track.glb` — `road`, `buildings`, `ground`, `streets` (background network), `markings`
-  (edge lines + dashed centre + start band), `curbs`, `sidewalks`
+- `track.glb` — `road`, `ground`, `streets` (background network), `markings`
+  (edge lines + dashed centre + start band), `curbs`, `sidewalks`, and buildings as
+  `building_walls` + `building_roofs` (flat vertex colours + an embedded emissive window texture;
+  a single `buildings` mesh is emitted instead when `textures` is off)
 - `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`
 - `track.json` — `spawnPoints`, `checkpoints`, `aiPath`, `lapCount`
 
@@ -36,7 +38,8 @@ tracks, so a freshly built map appears with no host code change. Directories wit
 
 The road is a **smoothed** centreline (Chaikin) shared by the visual road, markings, curbs and
 collision, so the car drives exactly what it sees. Markings/curbs/streets are merged into a few
-meshes (one draw call each) to keep the 4-viewport frame budget.
+meshes (one draw call each) to keep the 4-viewport frame budget; buildings add exactly two
+(walls + roofs) by baking their colour into vertex colours.
 
 ## Choosing the route
 
@@ -86,6 +89,9 @@ loop) or `auto_loop` (best-effort heuristic cycle).
 | `curbs` | raised curbs + sidewalks (default on) |
 | `curb_height_m` / `curb_width_m` / `sidewalk_width_m` | curb/footway dimensions |
 | `streets` / `streets_radius_m` | render the surrounding street network within this radius (visual only) |
+| `textures` | flat colour buckets + the embedded emissive window facade (default on); `false` = one flat `buildings` mesh |
+| `facade_tile_m` | metres per window cell in the facade texture (default 3) |
+| `texture_size` | facade texture edge in pixels (default 64) |
 
 ## Tests
 

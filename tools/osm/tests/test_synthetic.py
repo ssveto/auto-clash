@@ -9,6 +9,7 @@ import unittest
 
 from osmconv.build import build_track
 from osmconv.config import TrackConfig
+from osmconv.png import PNG_MAGIC
 
 
 def _glb_node_names(path: str) -> list[str]:
@@ -17,6 +18,15 @@ def _glb_node_names(path: str) -> list[str]:
     length, _ = struct.unpack("<II", data[12:20])
     gltf = json.loads(data[20 : 20 + length])
     return [node.get("name") for node in gltf.get("nodes", [])]
+
+
+def _glb_json_and_bin(path: str) -> tuple[dict, bytes]:
+    """Return the glTF JSON and the BIN chunk bytes (buffer offsets are relative to the latter)."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    length, _ = struct.unpack("<II", data[12:20])
+    gltf = json.loads(data[20 : 20 + length])
+    return gltf, data[20 + length + 8 :]
 
 
 def _synthetic() -> tuple[dict, list[int]]:
@@ -63,6 +73,28 @@ def _synthetic() -> tuple[dict, list[int]]:
             "tags": {"building": "yes", "building:levels": "4"},
         }
     )
+
+    # A second, differently tagged building to exercise the colour buckets.
+    commercial_nodes = []
+    for index, (lat, lon) in enumerate(
+        [
+            (lat0 + 0.0002, lon0 + 0.0006),
+            (lat0 + 0.0002, lon0 + 0.0008),
+            (lat0 + 0.0004, lon0 + 0.0008),
+            (lat0 + 0.0004, lon0 + 0.0006),
+        ]
+    ):
+        node_id = 500 + index
+        commercial_nodes.append(node_id)
+        elements.append({"type": "node", "id": node_id, "lat": lat, "lon": lon})
+    elements.append(
+        {
+            "type": "way",
+            "id": 600,
+            "nodes": commercial_nodes + [commercial_nodes[0]],
+            "tags": {"building": "commercial", "building:levels": "6"},
+        }
+    )
     return {"elements": elements}, way_ids
 
 
@@ -95,6 +127,63 @@ class TestSyntheticBuild(unittest.TestCase):
             self.assertGreaterEqual(len(meta["checkpoints"]), 2)
             self.assertTrue(meta["aiPath"]["closed"])
             self.assertGreater(stats["length_m"], 100)
+
+    def test_building_materials_are_baked_into_track_glb(self) -> None:
+        payload, way_ids = _synthetic()
+        with tempfile.TemporaryDirectory() as tmp:
+            osm_path = os.path.join(tmp, "city.json")
+            with open(osm_path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            out_dir = os.path.join(tmp, "out")
+            config = TrackConfig(name="Synthetic", route_ways=way_ids, road_width_m=8.0)
+            build_track(osm_path, config, out_dir)
+
+            gltf, binary = _glb_json_and_bin(os.path.join(out_dir, "track.glb"))
+            self.assertIn("images", gltf)
+            self.assertIn("textures", gltf)
+            self.assertIn("samplers", gltf)
+
+            # The embedded texture is a real PNG.
+            image_view = gltf["bufferViews"][gltf["images"][0]["bufferView"]]
+            start = image_view["byteOffset"]
+            end = start + image_view["byteLength"]
+            self.assertTrue(binary[start:end].startswith(PNG_MAGIC))
+
+            self.assertTrue(
+                any("emissiveTexture" in material for material in gltf["materials"]),
+                "no material references the emissive facade texture",
+            )
+
+            nodes = {node["name"]: node for node in gltf["nodes"]}
+            wall_prim = gltf["meshes"][nodes["building_walls"]["mesh"]]["primitives"][0]
+            self.assertIn("TEXCOORD_0", wall_prim["attributes"])
+            self.assertIn("COLOR_0", wall_prim["attributes"])
+            wall_count = gltf["accessors"][wall_prim["attributes"]["POSITION"]]["count"]
+            self.assertEqual(
+                gltf["accessors"][wall_prim["attributes"]["TEXCOORD_0"]]["count"], wall_count
+            )
+            self.assertEqual(
+                gltf["accessors"][wall_prim["attributes"]["COLOR_0"]]["count"], wall_count
+            )
+
+            # Roofs ship too, but without the emissive facade.
+            roof_prim = gltf["meshes"][nodes["building_roofs"]["mesh"]]["primitives"][0]
+            self.assertNotIn("emissiveTexture", gltf["materials"][roof_prim["material"]])
+
+    def test_textures_can_be_disabled(self) -> None:
+        payload, way_ids = _synthetic()
+        with tempfile.TemporaryDirectory() as tmp:
+            osm_path = os.path.join(tmp, "city.json")
+            with open(osm_path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            out_dir = os.path.join(tmp, "out")
+            config = TrackConfig(
+                name="Synthetic", route_ways=way_ids, road_width_m=8.0, textures=False
+            )
+            stats = build_track(osm_path, config, out_dir)
+            gltf, _ = _glb_json_and_bin(os.path.join(out_dir, "track.glb"))
+            self.assertNotIn("images", gltf)
+            self.assertEqual(stats["textures"], 0)
 
 
 if __name__ == "__main__":

@@ -149,6 +149,11 @@ camera frusta submit ~19k. `colliders` is 6 (2 track trimeshes + 4 cars).
 (§5). The frame sits at the **16.7 ms vsync boundary** with ~0.2 ms/view CPU submission, so
 there is real headroom; these are vsync-capped numbers, not a GPU ceiling.
 
+**Current `race_track` (textured buildings, D064):** the traced 2.5 km circuit with flat
+colour-bucket buildings + an embedded emissive window texture (313 buildings, 2 building draws)
+holds **60 fps** 4-player — frame 16.6–16.7 ms, **92 draws**, **71k tris**, 7 colliders,
+0.2–0.5 ms/view. Still vsync-bound with headroom.
+
 Network path (same machine, headless): host created a room, a second browser page loaded the
 controller, joined as `p1/slot 0`, and holding **GAS** drove host **P1 to 74 km/h** — the full
 phone → relay → host loop works in a browser.
