@@ -319,7 +319,7 @@ test("the car cannot spin out (slip is hard-capped by the governor)", () => {
     const { world, vehicle } = makeVehicle();
     const input = createPlayerInput();
     input.throttle = 1;
-    for (let i = 0; i < 60 * 20 && vehicle.speedKmh() < 120; i += 1) {
+    for (let i = 0; i < 60 * 20 && vehicle.speedKmh() < 150; i += 1) {
       vehicle.update(DT, input);
       world.step();
     }

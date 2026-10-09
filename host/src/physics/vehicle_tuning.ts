@@ -107,7 +107,7 @@ export function defaultTuning(): VehicleTuning {
     peakSlipDeg: 9,
 
     engineForce: 9000,
-    enginePower: 160000,
+    enginePower: 300000,
     reverseForce: 4500,
     brakeForce: 24000,
     handbrakeForce: 6000,
@@ -123,10 +123,10 @@ export function defaultTuning(): VehicleTuning {
     rollingResistance: 260,
     engineBraking: 700,
     dragCoefficient: 2.7,
-    nitroMultiplier: 1.6,
+    nitroMultiplier: 1.5,
 
-    maxSpeed: 39,
-    nitroMaxSpeed: 46,
+    maxSpeed: 47,
+    nitroMaxSpeed: 54,
     reverseMaxSpeed: 9,
     reverseThreshold: 0.5,
 

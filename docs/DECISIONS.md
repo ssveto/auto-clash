@@ -298,7 +298,8 @@ Running log of decisions and open issues. Update this at the end of every sessio
   back proportionally when over the cap, so releasing nitro settles to 140. `steerSpeedLimit`
   retuned 45 → 35 to match the new range (radius@50 ≈ 8.5 m). Tests: envelope updated, plus a
   nitro-exceeds-then-bleeds-back test (`host/test/handling.test.ts`, 28 total). Measured headless:
-  0–100 4.63 s, top 140.4, nitro 165.6, back to 140.4.
+  0–100 4.63 s, top 140.4, nitro 165.6, back to 140.4. **Superseded by D072** (the car now tops out
+  at ~170/195 km/h at the user's request; the city is correspondingly harder to drive fast).
 - **D060** `host/scripts/browser_bench.mjs` drives the car with a synthetic DOM `KeyboardEvent`
   (`window.dispatchEvent`) instead of CDP `Input.dispatchKeyEvent`, which is focus-dependent and
   was not reaching the page; it also launches Chromium with the target URL directly.
@@ -476,13 +477,31 @@ Running log of decisions and open issues. Update this at the end of every sessio
   Tests: `tools/osm/tests/test_route.py` adds the raceway-loop cases (pit chord removed, figure-8,
   open start/finish closed) — **30 converter tests**, all green.
 
+## 2026-10-09 — Phase E: no-spin governor + deeper drift + faster car
+
+- **D072** Three handling changes (`host/src/physics/vehicle.ts` + `vehicle_tuning.ts`):
+  **(1) Spinning is now impossible.** A **slip governor** hard-caps how far the chassis can point from
+  its direction of travel (`maxSlipDeg` 58°): past the cap it rotates the body back toward travel and
+  clamps the yaw rate (`slipClampFactor`, `yawRateLimit`). Gated to **forward** travel so it never
+  fights reverse or parking (where slip is legitimately ~180°). This is a guarantee, not a tune:
+  `host/test/dynamics.test.ts` hammers brake/handbrake/throttle/slalom cornering at 150 km/h and
+  asserts forward slip stays under the cap. **(2) Deeper, holdable drifts.** With the guarantee in
+  place, `brakeDriftGripScale` 0.7 → 0.6, `driftMaxSlipDeg` 30 → 42, and base `yawDamping` 1400 →
+  900, so a brake-drift reaches ~60° and can be **held with counter-steer** before it hooks up as
+  speed bleeds off (test: sustained drift). **(3) Faster car, ~170/195 km/h.** `enginePower` 160 →
+  300 kW (top speed is drag-limited, `v³ = P/c`); `maxSpeed`/`nitroMaxSpeed` now 47/54 m/s. This
+  **supersedes D059** (140 km/h for the 9 m city streets) at the user's request — the city is now
+  harder to drive fast, traded for a fun top end on the wide circuits (D070). Envelope: 0–100 ≈ 4.2 s,
+  top **170**, nitro **195**, radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°, brake-drift ~60° that
+  recovers. **44 host tests**, all green.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
   Chromium is now covered, D051).
-- Vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044) but the
-  custom model (D066) needs driving. Per-surface grip (road vs off-road) is designed for but not yet
-  wired to the loaded colliders.
+- Vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044) and the
+  custom model now has a hard no-spin guarantee + brake-drift (D066/D072). Per-surface grip (road vs
+  off-road) is designed for but not yet wired to the loaded colliders.
 - `auto_loop` is heuristic; prefer a `route_geojson` route spec for a deliberate circuit.
 - Buildings are flat-coloured with an emissive window facade (D064); per-landmark curation and
   richer facades (roof shapes, window frames, signage) are future work.

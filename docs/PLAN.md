@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (42) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (44) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
@@ -69,12 +69,12 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   `race_track` GLBs parse, every spawn point has ground beneath it, the car settles on its
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
-- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.9 s,
-  top **137 km/h** (nitro **161 km/h**), radius@50 ≈ 14.6 m, brake 100→0 ≈ 26 m, roll ≈ 6°, and a
-  ~21° handbrake slide, plus a **brake-induced drift** (~48° at 100 km/h) that self-recovers to
-  ~15°. The custom raycast vehicle (D066) replaced Rapier's controller; a stable suspension, a
-  no-phantom-launch guarantee, the nitro boost, and the drifting/no-spin behaviour are
-  regression-locked (`host/test/dynamics.test.ts`).
+- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.2 s,
+  top **170 km/h** (nitro **195 km/h**), radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°. The custom
+  raycast vehicle (D066/D072) replaced Rapier's controller: a stable suspension, no phantom launch,
+  a **hard no-spin governor** (slip capped at 58°, proven by a stress test), and a **brake-drift**
+  that reaches ~60° and can be held with counter-steer — all regression-locked
+  (`host/test/dynamics.test.ts`).
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
 - **Browser-verified** (headless Chromium, hardware GL — the box has a target-class Intel HD 530):
