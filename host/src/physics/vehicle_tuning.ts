@@ -1,5 +1,6 @@
 /** All handling numbers in one place. Host-tuned (Phase C); the archived Godot project carried a
- *  parallel `VehicleTuning`, but the host is now the primary target and these have diverged. */
+ *  parallel `VehicleTuning`, but the host is now the primary target and these have diverged.
+ *  SI units: mass kg, distances m, forces N, spring N/m, damper N·s/m, power W, speed m/s. */
 export interface Vec3 {
   x: number;
   y: number;
@@ -16,27 +17,43 @@ export interface VehicleTuning {
   wheelRL: Vec3;
   wheelRR: Vec3;
   allWheelDrive: boolean;
+  /** Centre of mass below the body origin (m). A low COM is what keeps the car planted. */
+  centerOfMassOffset: number;
 
   suspensionRest: number;
   suspensionStiffness: number;
-  suspensionCompression: number;
-  suspensionRelaxation: number;
+  suspensionDamping: number;
   suspensionTravel: number;
   maxSuspensionForce: number;
-  frictionSlip: number;
-  sideFrictionStiffness: number;
 
+  /** Lateral friction coefficient per axle (1.0 ≈ a slick tyre's worth of grip). */
+  gripFront: number;
+  gripRear: number;
+  /** Slip angle (degrees) at which lateral grip peaks. */
+  peakSlipDeg: number;
+
+  /** Traction-limited engine force (N) at low speed. */
   engineForce: number;
+  /** Engine power (W); above the traction limit the force falls as power/v, which caps top speed. */
+  enginePower: number;
+  /** Force while reversing (N). */
   reverseForce: number;
+  /** Total service-brake force (N), distributed across the wheels. */
   brakeForce: number;
+  /** Rear-wheel handbrake force (N). */
   handbrakeForce: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
-  handbrakeFrictionScale: number;
-  /** Gentle braking applied to all wheels when coasting (no throttle, no brake). */
-  coastBrake: number;
+  handbrakeGripScale: number;
+  /** Constant rolling resistance (N), always opposing motion. */
+  rollingResistance: number;
+  /** Extra resistance (N) with no throttle/brake — engine braking. */
+  engineBraking: number;
+  /** Quadratic drag (N per (m/s)²); together with power it fixes top speed. */
+  dragCoefficient: number;
   nitroMultiplier: number;
+
   maxSpeed: number;
-  /** Top speed while nitro is held (m/s). */
+  /** Reference top speed with nitro held (m/s); the force scale actually sets it. */
   nitroMaxSpeed: number;
   /** Top speed while reversing (m/s). */
   reverseMaxSpeed: number;
@@ -60,26 +77,32 @@ export function defaultTuning(): VehicleTuning {
     wheelRL: { x: -0.85, y: -0.1, z: 1.35 },
     wheelRR: { x: 0.85, y: -0.1, z: 1.35 },
     allWheelDrive: false,
+    centerOfMassOffset: -0.25,
 
     suspensionRest: 0.45,
-    suspensionStiffness: 35,
-    suspensionCompression: 0.5,
-    suspensionRelaxation: 0.9,
-    suspensionTravel: 0.3,
+    suspensionStiffness: 30000,
+    suspensionDamping: 3400,
+    suspensionTravel: 0.32,
     maxSuspensionForce: 60000,
-    frictionSlip: 2.6,
-    sideFrictionStiffness: 1.0,
 
-    engineForce: 3600,
-    reverseForce: 2200,
-    brakeForce: 90,
-    handbrakeForce: 60,
-    handbrakeFrictionScale: 0.4,
-    coastBrake: 6,
+    gripFront: 1.35,
+    gripRear: 1.3,
+    peakSlipDeg: 9,
+
+    engineForce: 9000,
+    enginePower: 160000,
+    reverseForce: 4500,
+    brakeForce: 14000,
+    handbrakeForce: 6000,
+    handbrakeGripScale: 0.45,
+    rollingResistance: 260,
+    engineBraking: 700,
+    dragCoefficient: 2.7,
     nitroMultiplier: 1.6,
+
     maxSpeed: 39,
     nitroMaxSpeed: 46,
-    reverseMaxSpeed: 12,
+    reverseMaxSpeed: 9,
     reverseThreshold: 0.5,
 
     maxSteerDeg: 32,

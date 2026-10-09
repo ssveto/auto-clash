@@ -379,11 +379,34 @@ Running log of decisions and open issues. Update this at the end of every sessio
   (Intel HD 530). Details: this is the "existing maps, baked offline" path; CC0 landmark assets
   are the planned next step.
 
+## 2026-10-09 — Phase E: custom raycast vehicle (replaces Rapier's controller)
+
+- **D066** The car no longer uses Rapier's `DynamicRayCastVehicleController`. That class exposes only
+  suspension/engine/brake/steering and a scalar `frictionSlip` — no tyre model — so the car felt
+  floaty, bounced, and slid unpredictably. `Vehicle` (`host/src/physics/vehicle.ts`) now casts a
+  suspension ray per wheel (`world.castRayAndGetNormal`, sensors excluded) and applies spring+damper,
+  engine, brake, and tyre forces at the contact point; a pure `host/src/physics/tyre.ts` provides a
+  slip curve and a friction circle so longitudinal and lateral share one grip budget. A low centre of
+  mass (`setAdditionalMassProperties`) keeps it planted. Longitudinal demand still uses the *signed*
+  forward speed (D056); reverse is capped (`reverseMaxSpeed` 9 m/s ≈ 32 km/h); rolling resistance +
+  engine braking + quadratic drag make the car slow when the keys are released and cap top speed
+  naturally (the reported "continues going straight" bug). Tuning (`vehicle_tuning.ts`) is now SI with
+  per-axle grip. Two bugs found and fixed while building it: (a) Rapier user forces persist across
+  steps, so we `resetForces`/`resetTorques` and apply **impulses** (force × dt); (b) the suspension
+  damper could inject upward energy when a wheel was at full droop, launching the car at high speed —
+  force is now clamped to ≥ 0 and ground beyond the wheel's reach is treated as airborne. Envelope
+  after the change (Node, `host/test/handling.test.ts`): 0–100 ≈ **4.9 s**, top **137 km/h**, nitro
+  **161 km/h**, radius@50 ≈ **6.6 m**, brake 100→0 ≈ **35 m**, roll ≈ 5°, handbrake slide ≈ 21°. New
+  `host/test/dynamics.test.ts` locks in the stable suspension, the no-launch guarantee, and the nitro
+  boost: **38 host tests**, all green.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
   Chromium is now covered, D051).
-- Rapier vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044).
+- Vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044) but the
+  custom model (D066) needs driving. Per-surface grip (road vs off-road) is designed for but not yet
+  wired to the loaded colliders.
 - `auto_loop` is heuristic; prefer a `route_geojson` route spec for a deliberate circuit.
 - Buildings are flat-coloured with an emissive window facade (D064); per-landmark curation and
   richer facades (roof shapes, window frames, signage) are future work.

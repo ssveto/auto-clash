@@ -1,11 +1,16 @@
 /**
- * Arcade car on a Rapier rigid body with four raycast wheels, using Rapier's
- * DynamicRayCastVehicleController (suspension, engine, brake, steering, tire friction).
- * Forward is -Z. Reads only a PlayerInput.
+ * Arcade-sim car on a Rapier rigid body with a custom four-wheel raycast model.
+ *
+ * Rapier's built-in `DynamicRayCastVehicleController` exposes only suspension/engine/brake/steering
+ * and a scalar `frictionSlip` — no tyre model — which is why the car felt floaty, bounced, and slid
+ * unpredictably. This implementation casts a suspension ray per wheel and applies spring, damper,
+ * engine, brake, and slip-curve tyre forces at the contact point, combining longitudinal and lateral
+ * demand through a friction circle. Forward is -Z. Reads only a PlayerInput.
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 
 import type { PlayerInput } from "../input/player_input";
+import { clampLongitudinal, lateralForce } from "./tyre";
 import { type Vec3, type VehicleTuning } from "./vehicle_tuning";
 
 export interface WheelVisual {
@@ -15,17 +20,30 @@ export interface WheelVisual {
   inContact: boolean;
 }
 
+interface Wheel {
+  connection: Vec3;
+  front: boolean;
+  powered: boolean;
+  inContact: boolean;
+  suspensionLength: number;
+  steerAngle: number;
+  spin: number;
+}
+
+const UP = { x: 0, y: 1, z: 0 };
+const FORWARD = { x: 0, y: 0, z: -1 };
+
 export class Vehicle {
   readonly body: RAPIER.RigidBody;
 
-  private readonly controller: RAPIER.DynamicRayCastVehicleController;
+  private readonly world: RAPIER.World;
   private readonly tuning: VehicleTuning;
-  private readonly front: boolean[] = [];
-  private readonly powered: boolean[] = [];
-  private readonly connections: Vec3[] = [];
+  private readonly wheels: Wheel[] = [];
+  private readonly ray: RAPIER.Ray;
   private steer = 0;
 
   constructor(world: RAPIER.World, tuning: VehicleTuning, position: Vec3, yaw = 0) {
+    this.world = world;
     this.tuning = tuning;
     const half = tuning.bodySize;
     const description = RAPIER.RigidBodyDesc.dynamic()
@@ -35,13 +53,26 @@ export class Vehicle {
       .setCcdEnabled(true);
     this.body = world.createRigidBody(description);
 
+    // Mass comes entirely from setAdditionalMassProperties below, so the chassis collider is hollow.
     const collider = RAPIER.ColliderDesc.cuboid(half.x / 2, half.y / 2, half.z / 2)
-      .setMass(tuning.mass)
-      .setFriction(0.4);
+      .setDensity(0)
+      .setFriction(0.9)
+      .setRestitution(0);
     world.createCollider(collider, this.body);
 
-    this.controller = world.createVehicleController(this.body);
-    this.controller.setIndexForwardAxis = 2; // forward = Z
+    // Lowered centre of mass + explicit box inertia: a low COM is what stops the car feeling top
+    // heavy and rolling over, and it keeps the suspension load even.
+    const m = tuning.mass;
+    const ix = (m / 12) * (half.y * half.y + half.z * half.z);
+    const iy = (m / 12) * (half.x * half.x + half.z * half.z);
+    const iz = (m / 12) * (half.x * half.x + half.y * half.y);
+    this.body.setAdditionalMassProperties(
+      m,
+      { x: 0, y: tuning.centerOfMassOffset, z: 0 },
+      { x: ix, y: iy, z: iz },
+      { x: 0, y: 0, z: 0, w: 1 },
+      true
+    );
 
     const definitions: Array<{ pos: Vec3; front: boolean }> = [
       { pos: tuning.wheelFL, front: true },
@@ -49,99 +80,202 @@ export class Vehicle {
       { pos: tuning.wheelRL, front: false },
       { pos: tuning.wheelRR, front: false },
     ];
-    const down = { x: 0, y: -1, z: 0 };
-    const axle = { x: -1, y: 0, z: 0 };
-
     for (const definition of definitions) {
-      this.controller.addWheel(
-        definition.pos,
-        down,
-        axle,
-        tuning.suspensionRest,
-        tuning.wheelRadius
-      );
-      const index = this.controller.numWheels() - 1;
-      this.controller.setWheelSuspensionStiffness(index, tuning.suspensionStiffness);
-      this.controller.setWheelSuspensionCompression(index, tuning.suspensionCompression);
-      this.controller.setWheelSuspensionRelaxation(index, tuning.suspensionRelaxation);
-      this.controller.setWheelMaxSuspensionTravel(index, tuning.suspensionTravel);
-      this.controller.setWheelMaxSuspensionForce(index, tuning.maxSuspensionForce);
-      this.controller.setWheelFrictionSlip(index, tuning.frictionSlip);
-      this.controller.setWheelSideFrictionStiffness(index, tuning.sideFrictionStiffness);
-      this.front.push(definition.front);
-      this.powered.push(!definition.front || tuning.allWheelDrive);
-      this.connections.push(definition.pos);
+      this.wheels.push({
+        connection: definition.pos,
+        front: definition.front,
+        powered: !definition.front || tuning.allWheelDrive,
+        inContact: false,
+        suspensionLength: tuning.suspensionRest,
+        steerAngle: 0,
+        spin: 0,
+      });
     }
+
+    this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   }
 
   update(dt: number, input: PlayerInput): void {
-    const speed = this.speedMs();
-    const forward = this.forwardSpeed();
-    // Nitro raises the ceiling; when it lapses the car bleeds back to the normal cap.
-    const cap = input.nitro ? this.tuning.nitroMaxSpeed : this.tuning.maxSpeed;
-    const limit =
-      degToRad(this.tuning.maxSteerDeg) *
-      clamp(1 - speed / this.tuning.steerSpeedLimit, this.tuning.minSteerFactor, 1);
-    const desired = clamp(input.steer, -1, 1) * limit;
-    this.steer += (desired - this.steer) * clamp(this.tuning.steerResponse * dt, 0, 1);
+    const tuning = this.tuning;
+    const body = this.body;
+    // Rapier keeps user forces/torques across steps; we re-derive everything each step.
+    body.resetForces(false);
+    body.resetTorques(false);
 
-    for (let i = 0; i < this.front.length; i += 1) {
-      const isFront = this.front[i];
-      // Steering angle sign is inverted with our -Z forward (see engine comment above).
-      this.controller.setWheelSteering(i, isFront ? -this.steer : 0);
+    const rotation = body.rotation();
+    const position = body.translation();
+    const up = rotate(rotation, UP);
+    const forward = rotate(rotation, FORWARD);
+    const down = { x: -up.x, y: -up.y, z: -up.z };
 
-      // Handbrake drops the rear tires' grip so the back steps out — the arcade "drift".
-      const drifting = input.handbrake && !isFront;
-      const grip = drifting ? this.tuning.handbrakeFrictionScale : 1;
-      this.controller.setWheelFrictionSlip(i, this.tuning.frictionSlip * grip);
-      this.controller.setWheelSideFrictionStiffness(
-        i,
-        this.tuning.sideFrictionStiffness * grip
-      );
+    this.updateSteering(dt, input, this.speedMs());
 
-      let engine = 0;
-      let brake = 0;
-      // Rapier's vehicle controller treats the forward axis as +Z; our car's forward is -Z,
-      // so throttle drives negative engine force and reverse is positive. Decisions use the
-      // *signed* forward speed so reversing doesn't fight the brake (see forwardSpeed()).
-      if (input.throttle > 0) {
-        if (forward < cap) {
-          // Soft limiter: full power until the last ~20% of the range, then taper to the cap.
-          const taperWindow = cap * 0.2;
-          const taper =
-            forward <= cap - taperWindow
-              ? 1
-              : clamp((cap - forward) / taperWindow, 0, 1);
-          engine =
-            -this.tuning.engineForce *
-            input.throttle *
-            (input.nitro ? this.tuning.nitroMultiplier : 1) *
-            taper;
-        } else {
-          // Over the cap (e.g. just after nitro released): bleed back proportionally.
-          brake = this.tuning.brakeForce * clamp((forward - cap) / (cap * 0.15), 0, 1);
-        }
-      } else if (input.brake > 0) {
-        if (forward > this.tuning.reverseThreshold) {
-          brake = this.tuning.brakeForce * input.brake;
-        } else if (forward > -this.tuning.reverseMaxSpeed) {
-          engine = this.tuning.reverseForce * input.brake;
-        }
-      } else if (!input.handbrake) {
-        // Coasting: gentle rolling resistance so releasing the throttle slows the car.
-        brake = this.tuning.coastBrake;
+    // Longitudinal demand from the *signed* forward speed so reversing never fights the brake
+    // (D056). Brake while still moving the other way; once stopped, accept the new direction.
+    const signed = this.forwardSpeed();
+    let drive = 0; // newtons along the car's forward axis
+    let brake = 0; // newtons opposing motion
+    if (input.throttle > 0) {
+      if (signed < -tuning.reverseThreshold) {
+        brake = tuning.brakeForce * input.throttle;
+      } else {
+        const scale = input.nitro ? tuning.nitroMultiplier : 1;
+        const powerLimited = (tuning.enginePower * scale) / Math.max(Math.abs(signed), 5);
+        drive = Math.min(tuning.engineForce * scale, powerLimited) * input.throttle;
       }
-      if (!this.powered[i]) {
-        engine = 0;
+    } else if (input.brake > 0) {
+      if (signed > tuning.reverseThreshold) {
+        brake = tuning.brakeForce * input.brake;
+      } else if (signed > -tuning.reverseMaxSpeed) {
+        drive = -tuning.reverseForce * input.brake;
       }
-      if (input.handbrake && !isFront) {
-        brake = Math.max(brake, this.tuning.handbrakeForce);
-      }
-      this.controller.setWheelEngineForce(i, engine);
-      this.controller.setWheelBrake(i, brake);
     }
 
-    this.controller.updateVehicle(dt);
+    const handbrake = input.handbrake;
+    const wheelCount = this.wheels.length;
+    const poweredCount = this.wheels.reduce((n, wheel) => n + (wheel.powered ? 1 : 0), 0) || 1;
+    const rearCount = this.wheels.reduce((n, wheel) => n + (wheel.front ? 0 : 1), 0) || 1;
+    const peakSlip = degToRad(tuning.peakSlipDeg);
+    const maxToi =
+      tuning.suspensionRest + tuning.suspensionTravel + tuning.wheelRadius + 0.1;
+
+    for (const wheel of this.wheels) {
+      wheel.steerAngle = wheel.front ? -this.steer : 0;
+      const connectionWorld = add(position, rotate(rotation, wheel.connection));
+      this.ray.origin.x = connectionWorld.x;
+      this.ray.origin.y = connectionWorld.y;
+      this.ray.origin.z = connectionWorld.z;
+      this.ray.dir.x = down.x;
+      this.ray.dir.y = down.y;
+      this.ray.dir.z = down.z;
+
+      const hit = this.world.castRayAndGetNormal(
+        this.ray,
+        maxToi,
+        true,
+        RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+        undefined,
+        undefined,
+        body
+      );
+
+      if (hit === null) {
+        wheel.inContact = false;
+        wheel.suspensionLength = tuning.suspensionRest + tuning.suspensionTravel;
+        wheel.spin += (signed / tuning.wheelRadius) * dt;
+        continue;
+      }
+
+      const toi = hit.timeOfImpact;
+      const normal = hit.normal;
+      const contact = {
+        x: connectionWorld.x + down.x * toi,
+        y: connectionWorld.y + down.y * toi,
+        z: connectionWorld.z + down.z * toi,
+      };
+      const springLength = toi - tuning.wheelRadius;
+      if (springLength >= tuning.suspensionRest + tuning.suspensionTravel) {
+        // The ground is beyond the wheel's reach: the wheel is drooping, not touching.
+        wheel.inContact = false;
+        wheel.suspensionLength = tuning.suspensionRest + tuning.suspensionTravel;
+        wheel.spin += (signed / tuning.wheelRadius) * dt;
+        continue;
+      }
+      const clampedLength = clamp(
+        springLength,
+        0.05,
+        tuning.suspensionRest + tuning.suspensionTravel
+      );
+      wheel.inContact = true;
+      wheel.suspensionLength = clampedLength;
+
+      // Suspension spring + damper along the contact normal. The spring term goes negative while
+      // the wheel is extended (pulling down); clamping the *total* to >= 0 means the damper can't
+      // inject a phantom upward force when the wheel is at full droop (which would launch the car).
+      const pointVelocity = body.velocityAtPoint(connectionWorld);
+      const closing =
+        pointVelocity.x * down.x + pointVelocity.y * down.y + pointVelocity.z * down.z;
+      const load = clamp(
+        tuning.suspensionStiffness * (tuning.suspensionRest - clampedLength) +
+          tuning.suspensionDamping * closing,
+        0,
+        tuning.maxSuspensionForce
+      );
+      applyForce(body, scale(normal, load), contact, dt);
+
+      // Contact-plane frame. Front wheels are rotated (steered) about the surface normal.
+      let heading = normalize(projectOnPlane(forward, normal));
+      if (wheel.front) {
+        heading = rotateAboutAxis(heading, normal, -this.steer);
+      }
+      const right = normalize(cross(heading, normal));
+
+      const velocity = body.velocityAtPoint(contact);
+      const vLong = velocity.x * heading.x + velocity.y * heading.y + velocity.z * heading.z;
+      const vLat = velocity.x * right.x + velocity.y * right.y + velocity.z * right.z;
+      const slipAngle = Math.atan2(vLat, Math.abs(vLong) + 1);
+
+      let mu = wheel.front ? tuning.gripFront : tuning.gripRear;
+      if (handbrake && !wheel.front) {
+        mu *= tuning.handbrakeGripScale;
+      }
+
+      const lateral = lateralForce(mu, load, slipAngle, peakSlip);
+
+      let longitudinal = 0;
+      if (wheel.powered) {
+        longitudinal += drive / poweredCount;
+      }
+      const lock = clamp(vLong / 0.5, -1, 1); // smooth direction so brakes don't jitter at rest
+      longitudinal -= lock * (brake / wheelCount);
+      if (handbrake && !wheel.front) {
+        longitudinal -= lock * (tuning.handbrakeForce / rearCount);
+      }
+      longitudinal = clampLongitudinal(longitudinal, lateral, mu, load);
+
+      applyForce(
+        body,
+        {
+          x: heading.x * longitudinal + right.x * lateral,
+          y: heading.y * longitudinal + right.y * lateral,
+          z: heading.z * longitudinal + right.z * lateral,
+        },
+        contact,
+        dt
+      );
+
+      wheel.spin += (vLong / tuning.wheelRadius) * dt;
+    }
+
+    // Chassis drag + rolling resistance at the centre of mass (no torque). This is what makes the
+    // car actually slow down when you release the keys, and it caps top speed naturally.
+    const velocity = body.linvel();
+    const horizontal = Math.hypot(velocity.x, velocity.z);
+    if (horizontal > 0.05) {
+      let resistance = tuning.rollingResistance;
+      if (input.throttle === 0 && input.brake === 0 && !handbrake) {
+        resistance += tuning.engineBraking;
+      }
+      const magnitude = resistance + tuning.dragCoefficient * horizontal * horizontal;
+      body.applyImpulse(
+        {
+          x: -(velocity.x / horizontal) * magnitude * dt,
+          y: 0,
+          z: -(velocity.z / horizontal) * magnitude * dt,
+        },
+        false
+      );
+    }
+  }
+
+  private updateSteering(dt: number, input: PlayerInput, speed: number): void {
+    const tuning = this.tuning;
+    const limit =
+      degToRad(tuning.maxSteerDeg) *
+      clamp(1 - speed / tuning.steerSpeedLimit, tuning.minSteerFactor, 1);
+    const desired = clamp(input.steer, -1, 1) * limit;
+    // Frame-rate independent smoothing toward the target angle.
+    this.steer += (desired - this.steer) * (1 - Math.exp(-tuning.steerResponse * dt));
   }
 
   /** Signed speed along the car's forward axis (m/s); positive = moving forward. */
@@ -176,25 +310,104 @@ export class Vehicle {
   }
 
   wheelVisual(index: number): WheelVisual {
-    const connection = this.connections[index];
-    const suspension = this.controller.wheelSuspensionLength(index) ?? this.tuning.suspensionRest;
+    const wheel = this.wheels[index];
     return {
-      localPosition: { x: connection.x, y: connection.y - suspension, z: connection.z },
-      steering: this.controller.wheelSteering(index) ?? 0,
-      rotation: this.controller.wheelRotation(index) ?? 0,
-      inContact: this.controller.wheelIsInContact(index),
+      localPosition: {
+        x: wheel.connection.x,
+        y: wheel.connection.y - wheel.suspensionLength,
+        z: wheel.connection.z,
+      },
+      steering: wheel.steerAngle,
+      rotation: wheel.spin,
+      inContact: wheel.inContact,
     };
   }
 
   groundedWheels(): number {
     let count = 0;
-    for (let i = 0; i < this.front.length; i += 1) {
-      if (this.controller.wheelIsInContact(i)) {
+    for (const wheel of this.wheels) {
+      if (wheel.inContact) {
         count += 1;
       }
     }
     return count;
   }
+}
+
+/** Apply `force` at a world point for this step: an impulse of force*dt (step-scoped in Rapier). */
+function applyForce(
+  body: RAPIER.RigidBody,
+  force: Vec3,
+  point: Vec3,
+  dt: number
+): void {
+  body.applyImpulseAtPoint(
+    { x: force.x * dt, y: force.y * dt, z: force.z * dt },
+    point,
+    false
+  );
+}
+
+function rotate(q: { x: number; y: number; z: number; w: number }, v: Vec3): Vec3 {
+  const x2 = q.x + q.x;
+  const y2 = q.y + q.y;
+  const z2 = q.z + q.z;
+  const xx = q.x * x2;
+  const xy = q.x * y2;
+  const xz = q.x * z2;
+  const yy = q.y * y2;
+  const yz = q.y * z2;
+  const zz = q.z * z2;
+  const wx = q.w * x2;
+  const wy = q.w * y2;
+  const wz = q.w * z2;
+  return {
+    x: v.x * (1 - yy - zz) + v.y * (xy - wz) + v.z * (xz + wy),
+    y: v.y * (1 - xx - zz) + v.z * (yz - wx) + v.x * (xy + wz),
+    z: v.z * (1 - xx - yy) + v.x * (xz - wy) + v.y * (yz + wx),
+  };
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function add(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function scale(v: Vec3, s: number): Vec3 {
+  return { x: v.x * s, y: v.y * s, z: v.z * s };
+}
+
+function normalize(v: Vec3): Vec3 {
+  const length = Math.hypot(v.x, v.y, v.z);
+  return length > 1e-6 ? { x: v.x / length, y: v.y / length, z: v.z / length } : { x: 0, y: 1, z: 0 };
+}
+
+/** Component of `v` lying in the plane whose normal is `n`. */
+function projectOnPlane(v: Vec3, n: Vec3): Vec3 {
+  const d = v.x * n.x + v.y * n.y + v.z * n.z;
+  const projected = { x: v.x - n.x * d, y: v.y - n.y * d, z: v.z - n.z * d };
+  return Math.hypot(projected.x, projected.y, projected.z) > 1e-4 ? projected : v;
+}
+
+/** Rodrigues rotation of `v` about unit `axis` by `angle` radians. */
+function rotateAboutAxis(v: Vec3, axis: Vec3, angle: number): Vec3 {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const k = cross(axis, v);
+  const dot = axis.x * v.x + axis.y * v.y + axis.z * v.z;
+  const omc = 1 - cos;
+  return {
+    x: v.x * cos + k.x * sin + axis.x * dot * omc,
+    y: v.y * cos + k.y * sin + axis.y * dot * omc,
+    z: v.z * cos + k.z * sin + axis.z * dot * omc,
+  };
 }
 
 function degToRad(degrees: number): number {

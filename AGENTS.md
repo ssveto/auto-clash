@@ -8,7 +8,8 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
 `/godot/`. The OSM converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
 
 - `host/` — **primary host** (NEW): three.js renderer (N scissored viewports, one chase camera
-  per player) + Rapier raycast vehicle; ports of the input/router/net/HUD from Godot. Bundled
+  per player) + a custom raycast vehicle on a Rapier body (D066); ports of the input/router/net/HUD
+  from Godot. Bundled
   with esbuild; physics has Node tests (`npm test`). `src/config.ts` holds player count,
   render scale and the network URL (auto-derived from the page origin on web). `/game/` opens a
   **main menu** (`src/ui/menu.ts`): pick a track (from `content/manifest.json`), player count,
@@ -71,7 +72,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + HUD + race rules + menu + materials (35 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials (38 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -92,11 +93,15 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
 - The menu lists tracks from `content/manifest.json` (CONTENT_FORMAT.md §2). Regenerate it after
   building tracks: `cd tools/osm && python -m osmconv manifest --dir ../../host/content`.
   A missing/invalid manifest degrades to the arena only — never a crash.
-- Rapier's vehicle forward axis is **+Z** while our car forward is **−Z**, so engine force and
-  steering are negated in `src/physics/vehicle.ts` (regression-tested — don't flip it back).
+- The car is a **custom four-wheel raycast vehicle** (`src/physics/vehicle.ts` + `tyre.ts`), not
+  Rapier's `DynamicRayCastVehicleController` (which has no tyre model and felt floaty). Forward is
+  **−Z**; engine/steering sign lives in `vehicle.ts` and is regression-tested — don't flip it.
+- **Rapier user forces persist across steps** — the vehicle resets forces/torques each step and
+  applies impulses (force × dt). The suspension damper is clamped to push-only; ground beyond a
+  wheel's reach is airborne, else it can launch the car at speed.
 - Brake-vs-reverse must use **signed** forward speed (`forwardSpeed()`), not speed magnitude, or
-  reverse stalls the instant it starts rolling back. Coasting applies `coastBrake` (rolling
-  resistance) — without it the car never slows when you release the throttle (D056).
+  reverse stalls the instant it starts rolling back. Rolling resistance + engine braking + drag
+  slow the car when the throttle is released (D056/D066).
 - `@dimforge/rapier3d-compat` inlines its wasm → the bundle is ~5.5 MB.
 - `host/content/` is git-ignored; tracks come from `tools/osm`.
 
@@ -146,8 +151,8 @@ fallback build is at `/godot/` (build it per `docs/DEPLOY.md`). Tests: `cd host 
 - **Plain WebSocket (`ws`), NOT Socket.IO.** Godot's `WebSocketPeer` cannot speak Socket.IO.
 - **Phone sensors need a secure context.** Controller served over HTTPS and connects via
   `wss://`. iOS requires `DeviceOrientationEvent.requestPermission()` from a user gesture.
-- **The primary host is three.js + Rapier** (`host/`). Use Rapier's
-  `DynamicRayCastVehicleController` for the car; one chase camera per player via scissored
+- **The primary host is three.js + Rapier** (`host/`). The car is a **custom raycast vehicle** on a
+  Rapier dynamic body (`host/src/physics/vehicle.ts`); one chase camera per player via scissored
   viewports on a single renderer. **No real-time shadows in split-screen** (baked/ambient +
   directional): the world is submitted once per viewport, so merged geometry/LOD and low draw
   calls matter more than triangle count.

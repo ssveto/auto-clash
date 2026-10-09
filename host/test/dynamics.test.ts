@@ -1,0 +1,109 @@
+/**
+ * Dynamics regressions for the custom raycast vehicle. These lock in the fixes that replaced
+ * Rapier's built-in vehicle controller: a stable (non-bouncing) suspension, no phantom launch at
+ * high speed, and a nitro top-speed boost that stays grounded.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import RAPIER from "@dimforge/rapier3d-compat";
+
+import { createPlayerInput } from "../src/input/player_input";
+import { Vehicle } from "../src/physics/vehicle";
+import { defaultTuning } from "../src/physics/vehicle_tuning";
+
+await RAPIER.init();
+const DT = 1 / 60;
+const GROUND_HALF = 5000;
+
+function makeWorld(): RAPIER.World {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = DT;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(GROUND_HALF, 0.5, GROUND_HALF)
+      .setTranslation(0, -0.5, 0)
+      .setFriction(1.0),
+    ground
+  );
+  return world;
+}
+
+function makeVehicle(): { world: RAPIER.World; vehicle: Vehicle } {
+  const world = makeWorld();
+  const vehicle = new Vehicle(world, defaultTuning(), { x: 0, y: 1, z: 0 });
+  const input = createPlayerInput();
+  for (let i = 0; i < 180; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  return { world, vehicle };
+}
+
+test("suspension settles to a stable ride height (no bounce)", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let maxVy = 0;
+  for (let i = 0; i < 120; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    const y = vehicle.position().y;
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+    maxVy = Math.max(maxVy, Math.abs(vehicle.body.linvel().y));
+  }
+  console.log(
+    `[dynamics] rideY=${vehicle.position().y.toFixed(3)} bob=${(maxY - minY).toFixed(3)} ` +
+      `maxVy=${maxVy.toFixed(3)}`
+  );
+  assert.ok(maxY - minY < 0.03, `suspension bounces: ${(maxY - minY).toFixed(3)} m`);
+  assert.ok(maxVy < 0.1, `vertical jitter: ${maxVy.toFixed(3)} m/s`);
+  assert.equal(vehicle.groundedWheels(), 4, "not all wheels grounded at rest");
+});
+
+test("a long high-speed run stays grounded (no phantom suspension launch)", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  let minGrounded = 4;
+  let maxY = 0;
+  for (let i = 0; i < 60 * 14; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    if (i > 120) {
+      minGrounded = Math.min(minGrounded, vehicle.groundedWheels());
+      maxY = Math.max(maxY, vehicle.position().y);
+    }
+  }
+  console.log(
+    `[dynamics] top=${vehicle.speedKmh().toFixed(0)}km/h minGrounded=${minGrounded} ` +
+      `maxY=${maxY.toFixed(2)}`
+  );
+  assert.ok(minGrounded >= 1, `left the ground at speed (minGrounded=${minGrounded})`);
+  assert.ok(maxY < 1.5, `launched into the air (maxY=${maxY.toFixed(2)})`);
+});
+
+test("nitro raises top speed and stays stable", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  for (let i = 0; i < 60 * 12; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const normal = vehicle.speedKmh();
+  input.nitro = true;
+  for (let i = 0; i < 60 * 12; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const boosted = vehicle.speedKmh();
+  console.log(`[dynamics] normal=${normal.toFixed(0)} nitro=${boosted.toFixed(0)} km/h`);
+  assert.ok(
+    boosted > normal + 6,
+    `nitro did not raise top speed: ${normal.toFixed(0)} -> ${boosted.toFixed(0)}`
+  );
+  assert.ok(vehicle.groundedWheels() >= 1, "airborne under nitro");
+});

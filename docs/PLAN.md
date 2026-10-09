@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (32) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (38) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (7) |
@@ -53,8 +53,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 - Relay core: rooms, slots, reconnect, validation, rate limiting (19 tests).
 - Phone controller: tilt steering (orientation-aware, calibrate/deadzone/expo), touch pedals,
   reconnect with `resumeToken`.
-- Host: three.js renderer (N scissored viewports), Rapier `DynamicRayCastVehicleController`
-  (3 Node tests), input/router/net/HUD, procedural arena.
+- Host: three.js renderer (N scissored viewports), a **custom four-wheel raycast vehicle** on a
+  Rapier body (spring/damper suspension + slip-curve tyres, D066), input/router/net/HUD, arena.
 - OSM converter (stdlib) + host track loader. Verified on a real Banja Luka extract:
   auto-loop found a **2.5 km** loop with **926 buildings**; valid `col_road_01` /
   `col_off_ground` collision GLBs; served 200 through the relay.
@@ -69,9 +69,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   `race_track` GLBs parse, every spawn point has ground beneath it, the car settles on its
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
-- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.6 s,
-  top **140 km/h** (nitro **166 km/h**), radius@50 ≈ 8.5 m, brake 100→5 ≈ 31 m, roll ≈ 2°, and a
-  ~18° handbrake slide.
+- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.9 s,
+  top **137 km/h** (nitro **161 km/h**), radius@50 ≈ 6.6 m, brake 100→0 ≈ 35 m, roll ≈ 5°, and a
+  ~21° handbrake slide. The custom raycast vehicle (D066) replaced Rapier's controller; a stable
+  suspension, a no-phantom-launch guarantee, and the nitro boost are regression-locked
+  (`host/test/dynamics.test.ts`).
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
 - **Browser-verified** (headless Chromium, hardware GL — the box has a target-class Intel HD 530):
@@ -110,15 +112,16 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 **Still unverified:**
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS (desktop Chromium is now covered).
-- Rapier handling **subjective feel** (the envelope is measured; a human still needs to drive it).
+- Vehicle **subjective feel** (the envelope is measured and now locked by `dynamics.test.ts`, but a
+  human still needs to drive the custom model, D066).
 
 ## Roadmap
 
 **Phase C — verify + tune the city host** — **done**
 1. ~~Browser-verify the city track renders + spawn/no fall-through/snagging~~ **done (D041, D049)**.
 2. ~~Bench 4-player city FPS~~ **done: 60 fps on the reference iGPU (D049, BENCH.md §7)**.
-3. ~~Rapier handling tuning pass~~ **envelope tuned + verified (D044–D046)**; subjective feel
-   still wants a human pass.
+3. ~~Rapier handling tuning pass~~ **done: replaced Rapier's controller with a custom raycast
+   vehicle (D066); envelope locked (D044–D046)**. Subjective feel still wants a human pass.
 4. ~~Check `trimesh` collider build time~~ **done: ~7 ms, no worker (D041)**.
 
 **Phase D — more tracks + track select**
@@ -182,8 +185,11 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
   `?camDist`/`?camHeight`/`?camFov`/`?camSpeedFov`.
 - The menu's track list comes from `content/manifest.json` (`osmconv manifest --dir host/content`);
   missing/invalid entries are skipped, never a crash.
-- **Rapier's vehicle forward axis is +Z, our car forward is −Z**, so engine force and steering
-  angle are negated in `host/src/physics/vehicle.ts` (regression-tested).
+- **Car forward is −Z.** The custom vehicle applies forces directly (no Rapier controller), so the
+  engine/steering sign lives in `host/src/physics/vehicle.ts` and is regression-tested
+  (`throttle drives forward (-Z) and steer +1 turns right`) — don't flip it.
+- **Rapier user forces persist across steps**: the vehicle calls `resetForces`/`resetTorques` each
+  step and applies **impulses** (force × dt), not `addForce`.
 - `@dimforge/rapier3d-compat` inlines its wasm → the host bundle is ~5.5 MB (acceptable).
 - No pip/numpy in the dev environment: **`tools/osm` is stdlib-only by design.** A minimal
   hand-written GLB writer lives in `tools/osm/osmconv/gltf.py`.
