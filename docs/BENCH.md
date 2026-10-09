@@ -119,7 +119,7 @@ numbers, plus the **actual GL renderer string** so you can tell hardware from so
 cd host && npm run build
 # serve host at :8443 (relay; see docs/DEPLOY.md), then:
 npm run bench -- \
-  --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" \
+  --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" \
   --drive 5000 --out /tmp/city4.png
 ```
 
@@ -133,6 +133,9 @@ back to SwiftShader).
 
 Intel **Core i5-6500** (Skylake), **Intel HD Graphics 530**, 8 GB RAM, Mesa 26.2.4,
 **Chromium 153**, Arch Linux — i.e. the target hardware class.
+
+> The table below was captured on the earlier `banja_luka` build (since replaced by
+> `race_track`); it still characterises the rig and thresholds.
 
 | # | URL | FPS | frame ms | draws | tris | views (CPU ms) |
 |---|---|---|---|---|---|---|

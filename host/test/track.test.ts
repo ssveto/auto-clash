@@ -22,7 +22,7 @@ import { defaultTuning } from "../src/physics/vehicle_tuning";
 
 await RAPIER.init();
 
-const TRACK_ID = process.env.TRACK_ID ?? "banja_luka";
+const TRACK_ID = process.env.TRACK_ID ?? "race_track";
 const CONTENT = new URL(`../content/${TRACK_ID}/`, import.meta.url);
 const FIXED_DT = 1 / 60;
 
@@ -55,7 +55,7 @@ function spawnVehicle(world: RAPIER.World, index: number): Vehicle {
   return new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
 }
 
-test("banja_luka metadata and collision GLB parse", () => {
+test(`${TRACK_ID} metadata and collision GLB parse`, () => {
   assert.equal(meta.format, 1);
   assert.ok(track.name.length > 0, "track name");
   assert.ok(track.spawnPoints.length >= 4, `spawnPoints=${track.spawnPoints.length}`);

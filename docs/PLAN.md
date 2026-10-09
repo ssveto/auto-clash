@@ -42,7 +42,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 | `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (32) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
-| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (2) |
+| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (7) |
 | `game/` | Godot host, **archived** | Godot 4.7 GDScript | headless smoke |
 | `tools/nfs/` | NFS pipeline, **deferred** | Python | — |
 
@@ -66,7 +66,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   widths. Browser bench: **60 fps** 4-player, ~85 draws / ~158k tris (D058).
 - Keyboard driving and direction signs fixed (`?local=1`); FPS HUD added.
 - Real-track **physics** verified headlessly in Node (`host/test/track.test.ts`, no GPU):
-  `banja_luka` GLBs parse, every spawn point has ground beneath it, the car settles on its
+  `race_track` GLBs parse, every spawn point has ground beneath it, the car settles on its
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 - **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.6 s,
@@ -75,7 +75,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
 - **Browser-verified** (headless Chromium, hardware GL — the box has a target-class Intel HD 530):
-  the `banja_luka` track **renders** (road, buildings, ground, sky, car); **4-player city holds
+  the `race_track` circuit **renders** (road, buildings, ground, sky, car); **4-player city holds
   60 fps** at `scale=1.0`; network mode creates a room, and a controller page **joined and drove
   host P1** via GAS. Method + numbers: `docs/BENCH.md` §7, `host/scripts/browser_bench.mjs`.
 - **Race rules core** (`host/src/race/race.ts`, pure + Node-tested): checkpoint gates (correct
@@ -90,6 +90,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
   manifest degrades to the arena. `?start=1` skips the menu (bench).
+- **Current content: one track** — the `race_track` ("Race Track Circuit") circuit from a traced
+  GeoJSON LineString (`tools/osm/configs/race_track.geojson`). The converter learned **LineString
+  route specs** (`is_closed_loop`) and snaps to the **largest connected** drivable component
+  (isolated road fragments no longer swallow a waypoint). 2.5 km loop, 14 gates, 313 buildings;
+  browser-verified 4-player 60 fps. All earlier generated tracks were removed.
 
 **Still unverified:**
 
@@ -134,8 +139,9 @@ cd host && npm install && npm run typecheck && npm test && npm run build
 
 # converter (stdlib, no pip)
 cd tools/osm && python -m unittest discover -s tests
-python -m osmconv fetch --bbox 44.770,17.180,44.778,17.192 --out city.json
-python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka
+python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
+python -m osmconv build --osm city.json --config configs/race_track.json --out ../../host/content/race_track
+python -m osmconv manifest --dir ../../host/content
 
 # relay (serves /  /game/  /godot/  /ws)
 cd relay && npm install && npm test && npm run build
@@ -143,7 +149,7 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
 
 # browser
 #   host:   http://localhost:8443/game/            (main menu: pick a track + start)
-#   host:   http://localhost:8443/game/?track=banja_luka&local=1&start=1   (skip the menu)
+#   host:   http://localhost:8443/game/?track=race_track&local=1&start=1   (skip the menu)
 #   phone:  https://<lan-ip>:8443/?room=CODE   (needs TLS, see docs/HTTPS.md)
 ```
 

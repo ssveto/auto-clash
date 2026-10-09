@@ -8,16 +8,17 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **Architecture:** browser host `host/` (three.js + Rapier, 4 scissored viewports, one chase
   camera per player) ⇄ relay `relay/` (rooms + static server) ⇄ phone `controller/`.
   Offline: `tools/osm/` turns OSM into `CONTENT_FORMAT.md` track content in `host/content/`.
-- **Where things are:** Phase 0–2 complete; the host was migrated from Godot web to
-  three.js + Rapier; the OSM converter and host track loader are implemented. Godot is
-  archived (served at `/godot/`).
-- **Verified:** relay 19 tests, host 3 physics tests, osm 1 synthetic test; a real Banja Luka
-  extract produced a 2.5 km loop / 926 buildings and served over the relay.
-- **Next gate (needs a browser):** confirm `?track=banja_luka&local=1` renders and drives,
-  then measure 4-player FPS and tune Rapier handling. See `docs/PLAN.md` → Phase C.
+- **Where things are:** Phases 0–C done; the host was migrated from Godot web to
+  three.js + Rapier; the OSM converter, host track loader, race rules and `/game/` main menu are
+  implemented. Godot is archived (served at `/godot/`). Current content: one circuit, `race_track`.
+- **Verified:** relay 19 tests, host 32 tests, osm 7 tests; `race_track` renders 4-player at
+  60 fps on the reference iGPU.
+- **Next gate (needs a browser):** real-device phone pass over TLS; results screen + host→phone
+  race events. See `docs/PLAN.md`.
 - **Do not regress:** the Rapier forward-axis sign fix (engine/steering negated in
-  `host/src/physics/vehicle.ts`); the `?local=1` switch for keyboard mode; no real-time
-  shadows in split-screen.
+  `host/src/physics/vehicle.ts`); the `?local=1` switch for keyboard mode; `?start=1` skips the
+  menu (bench); route snapping uses the largest connected component; no real-time shadows in
+  split-screen.
 
 ## 2026-10-09 — Phase 0: repo, contracts, skeleton
 
@@ -250,7 +251,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
   as GeoJSON for <https://geojson.io>. `route_ways`/`auto_loop` remain fallbacks. Verified: a
   custom 5.3 km Banja Luka route (8 typed points) resolves and passes all 22 host tests via
   `TRACK_ID=banja_luka_route npm test`; synthetic test added (`tools/osm/tests/test_route.py`).
-- **D055** `host/test/track.test.ts` reads `TRACK_ID` (default `banja_luka`) so any generated
+- **D055** `host/test/track.test.ts` reads `TRACK_ID` (default `race_track`) so any generated
   track can be validated headlessly with `TRACK_ID=<id> npm test`.
 
 ## 2026-10-09 — Phase E: handling fixes + building collision
@@ -323,6 +324,19 @@ Running log of decisions and open issues. Update this at the end of every sessio
   (stdlib-only) that scans `content/*/track.json` and writes the file. A missing/invalid manifest
   degrades to the arena — never a crash. `trackPath` lets a manifest entry point under a
   subdirectory (`loadTrack(id, basePath)`).
+
+## 2026-10-09 — Phase D: single traced circuit
+
+- **D063** Replaced all generated tracks with **one** circuit, `race_track` ("Race Track
+  Circuit"), built from a user-traced GeoJSON `LineString` (`tools/osm/configs/race_track.geojson`,
+  bbox `44.7660,17.1860,44.7735,17.1940`). `osmconv` route specs now accept a **LineString**:
+  each vertex becomes a `via` waypoint (first = `spawn`), and `is_closed_loop: true` drops the
+  repeated closing vertex (`geojson.load_route_points`, tested). Route snapping now targets the
+  **largest connected** drivable component (`route.largest_component`, tested) — extracts contain
+  tiny disconnected fragments (a 9-node island near vertex 9 made the loop unresolvable otherwise).
+  Result: 2.5 km loop, 14 gates, 313 buildings; `host/test/track.test.ts` default `TRACK_ID` is now
+  `race_track`; browser-verified 4-player 60 fps. The old `configs/*` (`example.json`,
+  `banja_luka_route.geojson`) were removed.
 
 ## Open issues (current)
 

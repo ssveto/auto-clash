@@ -90,12 +90,13 @@ Players 3 and 4 fall back to gamepads 0 and 1.
 
 ```sh
 cd tools/osm
-python -m osmconv fetch --bbox 44.770,17.180,44.778,17.192 --out city.json
+python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 python -m osmconv inspect --osm city.json
-python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka
+python -m osmconv build --osm city.json --config configs/race_track.json --out ../../host/content/race_track
+python -m osmconv manifest --dir ../../host/content
 ```
 
-Then open `https://<lan-ip>:8443/game/?track=banja_luka` (add `&local=1` to drive with the
+Then open `https://<lan-ip>:8443/game/` and pick the track (add `&local=1` to drive with the
 keyboard). See [`tools/osm/README.md`](tools/osm/README.md).
 
 ## Contracts

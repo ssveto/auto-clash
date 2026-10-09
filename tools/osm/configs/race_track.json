@@ -1,0 +1,11 @@
+{
+  "name": "Race Track Circuit",
+  "bbox": [44.7660, 17.1860, 44.7735, 17.1940],
+  "route_geojson": "race_track.geojson",
+  "origin_latlon": [44.7699, 17.1901],
+  "road_width_m": 9.0,
+  "building_radius_m": 55.0,
+  "max_buildings": 900,
+  "default_levels": 3,
+  "lap_count": 3
+}

@@ -8,6 +8,7 @@ import unittest
 
 from osmconv.build import build_track, preview_track
 from osmconv.config import TrackConfig
+from osmconv.route import largest_component
 
 
 def _grid() -> tuple[dict, float, float, float]:
@@ -69,6 +70,27 @@ def _route_geojson(lat0: float, lon0: float, step: float) -> dict:
     return {"type": "FeatureCollection", "features": features}
 
 
+def _trace_geojson(lat0: float, lon0: float, step: float) -> dict:
+    # A closed LineString around the grid perimeter (first vertex repeated at the end).
+    coordinates = [
+        [lon0, lat0],
+        [lon0 + 2 * step, lat0],
+        [lon0 + 2 * step, lat0 + step],
+        [lon0, lat0 + step],
+        [lon0, lat0],
+    ]
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "Loop", "is_closed_loop": True},
+                "geometry": {"type": "LineString", "coordinates": coordinates},
+            }
+        ],
+    }
+
+
 class TestGeoJsonRoute(unittest.TestCase):
     def test_resolve_build_and_preview(self) -> None:
         payload, lat0, lon0, step = _grid()
@@ -100,6 +122,43 @@ class TestGeoJsonRoute(unittest.TestCase):
             preview_stats = preview_track(osm_path, config, preview_path)
             self.assertTrue(os.path.exists(preview_path))
             self.assertEqual(preview_stats["gates"], 4)
+
+    def test_linestring_trace_resolves_to_a_loop(self) -> None:
+        payload, lat0, lon0, step = _grid()
+        trace = _trace_geojson(lat0, lon0, step)
+        with tempfile.TemporaryDirectory() as tmp:
+            osm_path = os.path.join(tmp, "city.json")
+            route_path = os.path.join(tmp, "trace.geojson")
+            with open(osm_path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            with open(route_path, "w", encoding="utf-8") as handle:
+                json.dump(trace, handle)
+
+            config = TrackConfig(
+                name="Loop",
+                bbox=(lat0 - 0.001, lon0 - 0.001, lat0 + step + 0.001, lon0 + 2 * step + 0.001),
+                route_geojson=route_path,
+                road_width_m=8.0,
+            )
+            out_dir = os.path.join(tmp, "out")
+            build_track(osm_path, config, out_dir)
+
+            with open(os.path.join(out_dir, "track.json"), encoding="utf-8") as handle:
+                meta = json.load(handle)
+            # The repeated closing vertex is dropped; the perimeter gives 4 gate corners.
+            self.assertEqual(len(meta["checkpoints"]), 4)
+            self.assertEqual(len(meta["spawnPoints"]), 4)
+            self.assertTrue(meta["aiPath"]["closed"])
+
+    def test_largest_component_ignores_isolated_fragments(self) -> None:
+        adjacency = {
+            1: [(2, 1.0)],
+            2: [(1, 1.0), (3, 1.0)],
+            3: [(2, 1.0)],
+            90: [(91, 1.0)],
+            91: [(90, 1.0)],
+        }
+        self.assertEqual(largest_component(adjacency), {1, 2, 3})
 
 
 if __name__ == "__main__":

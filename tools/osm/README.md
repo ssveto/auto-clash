@@ -7,16 +7,16 @@ Offline converter from OpenStreetMap data to the track content described in
 
 ```sh
 # 1. Download an extract (Overpass API). bbox = min_lat,min_lon,max_lat,max_lon
-python -m osmconv fetch --bbox 44.772,17.183,44.793,17.208 --out city.json
+python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 
 # 2. See what's in it
 python -m osmconv inspect --osm city.json
 
 # 3. Preview the resolved route (GeoJSON you can open in geojson.io)
-python -m osmconv preview --osm city.json --config configs/example.json --out preview.geojson
+python -m osmconv preview --osm city.json --config configs/race_track.json --out preview.geojson
 
 # 4. Build content
-python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka_route
+python -m osmconv build --osm city.json --config configs/race_track.json --out ../../host/content/race_track
 
 # 5. Refresh the host menu's track list (CONTENT_FORMAT.md §2 manifest)
 python -m osmconv manifest --dir ../../host/content
@@ -40,16 +40,21 @@ meshes (one draw call each) to keep the 4-viewport frame budget.
 
 ## Choosing the route
 
-The preferred way is a **route GeoJSON** (`route_geojson` in the config): a `FeatureCollection`
-of `Point`s. Coordinates are `[lon, lat]` (GeoJSON order — the converter swaps internally).
-`properties.type` may be `spawn`, `checkpoint`, `finish_line` or `via`; `properties.index`
-sets traversal order. See `configs/banja_luka_route.geojson`.
+The preferred way is a **route GeoJSON** (`route_geojson` in the config). Two forms are accepted:
 
-The converter snaps each point to the nearest drivable street and connects them with shortest
-paths (Dijkstra), closing the loop:
+**Typed `Point`s** — a `FeatureCollection` of `Point`s. Coordinates are `[lon, lat]` (GeoJSON
+order — the converter swaps internally). `properties.type` may be `spawn`, `checkpoint`,
+`finish_line` or `via`; `properties.index` sets traversal order. Each point becomes a gate.
 
-- Put a point at **each turn / street change** you care about — the router picks *a* legal path
-  between points, not necessarily the streets you pictured.
+**A traced `LineString`** — a single path drawn in geojson.io. Each vertex becomes a `via`
+waypoint (the first is the `spawn`); set `properties.is_closed_loop: true` to drop the repeated
+closing vertex. Handy when you trace the circuit by hand — see `configs/race_track.geojson`.
+
+The converter snaps each waypoint to the largest connected drivable street network and connects
+them with shortest paths (Dijkstra), closing the loop:
+
+- Waypoints only need to lie **near** the intended streets; the router picks *a* legal path between
+  them, so put a point at **each turn / street change** you care about.
 - The **`spawn`** point is the start/finish line; the other points become ordered gates
   (`track.json` checkpoints). On a closed circuit the start/finish must be one line, so a
   `finish_line` at a different spot is treated as the last gate, not a separate finish.
@@ -60,12 +65,12 @@ loop) or `auto_loop` (best-effort heuristic cycle).
 
 ## Config
 
-`configs/example.json` fields:
+`configs/race_track.json` fields:
 
 | Field | Meaning |
 |---|---|
 | `bbox` | fetch bounds; also the default projection origin |
-| `route_geojson` | route spec (points). **Preferred** |
+| `route_geojson` | route spec (typed points or a traced LineString). **Preferred** |
 | `route_ways` | explicit OSM way ids; overrides `route_geojson` |
 | `origin_latlon` | local (0,0) origin; defaults to the bbox centre |
 | `road_width_m` | road ribbon width |

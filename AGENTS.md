@@ -69,7 +69,7 @@ cd host
 npm run typecheck
 npm test          # vehicle + track + handling + HUD + race rules + menu (32 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
-npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4&start=1" --drive 5000
+npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
 
 **Rendering *is* testable headlessly here.** The box has an Intel HD 530 (target-class iGPU) and

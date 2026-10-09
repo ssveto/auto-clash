@@ -108,6 +108,33 @@ def shortest_path(
     return path
 
 
+def largest_component(adjacency: dict[int, list[tuple[int, float]]]) -> set[int]:
+    """The biggest connected group of drivable nodes.
+
+    Extracts often contain tiny disconnected fragments (isolated service aisles, partial ways
+    clipped by the bbox). A circuit lives on the main street network, so route points snap to the
+    largest component — otherwise a nearby fragment can swallow a waypoint and make the loop
+    unresolvable."""
+    seen: set[int] = set()
+    best: set[int] = set()
+    for start in adjacency:
+        if start in seen:
+            continue
+        stack = [start]
+        seen.add(start)
+        component = {start}
+        while stack:
+            node = stack.pop()
+            for neighbour, _ in adjacency.get(node, []):
+                if neighbour not in seen:
+                    seen.add(neighbour)
+                    component.add(neighbour)
+                    stack.append(neighbour)
+        if len(component) > len(best):
+            best = component
+    return best
+
+
 def resolve_route(
     data: OsmData,
     projection: Projection,
@@ -121,7 +148,7 @@ def resolve_route(
         raise SystemExit("a route needs at least 2 points")
 
     adjacency = build_graph(data, projection)
-    routable = set(adjacency)
+    routable = largest_component(adjacency)
 
     snapped: list[int] = []
     for index, (lat, lon) in enumerate(via_latlon):
