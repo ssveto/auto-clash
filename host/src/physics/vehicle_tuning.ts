@@ -42,8 +42,11 @@ export interface VehicleTuning {
   brakeForce: number;
   /** Rear-wheel handbrake force (N). */
   handbrakeForce: number;
-  /** Fraction of each wheel's grip held back for steering while the brake is applied (0..1). */
-  brakeSteerReserve: number;
+  /** Fraction of each wheel's grip held back for steering while input is applied (0..1). Applies to
+   *  both drive and brake: too much longitudinal demand while cornering is what spins the car. */
+  steerFrictionReserve: number;
+  /** Yaw-rate damping (N·m·s/rad) — an arcade stability net that catches slides. */
+  yawDamping: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
   handbrakeGripScale: number;
   /** Constant rolling resistance (N), always opposing motion. */
@@ -79,7 +82,7 @@ export function defaultTuning(): VehicleTuning {
     wheelRL: { x: -0.85, y: -0.1, z: 1.35 },
     wheelRR: { x: 0.85, y: -0.1, z: 1.35 },
     allWheelDrive: false,
-    centerOfMassOffset: -0.25,
+    centerOfMassOffset: -0.33,
 
     suspensionRest: 0.45,
     suspensionStiffness: 30000,
@@ -87,8 +90,8 @@ export function defaultTuning(): VehicleTuning {
     suspensionTravel: 0.32,
     maxSuspensionForce: 60000,
 
-    gripFront: 1.35,
-    gripRear: 1.3,
+    gripFront: 1.55,
+    gripRear: 1.55,
     peakSlipDeg: 9,
 
     engineForce: 9000,
@@ -96,7 +99,8 @@ export function defaultTuning(): VehicleTuning {
     reverseForce: 4500,
     brakeForce: 24000,
     handbrakeForce: 6000,
-    brakeSteerReserve: 0.35,
+    steerFrictionReserve: 0.5,
+    yawDamping: 1400,
     handbrakeGripScale: 0.45,
     rollingResistance: 260,
     engineBraking: 700,
@@ -110,7 +114,7 @@ export function defaultTuning(): VehicleTuning {
 
     maxSteerDeg: 32,
     steerResponse: 8,
-    steerSpeedLimit: 35,
-    minSteerFactor: 0.35,
+    steerSpeedLimit: 40,
+    minSteerFactor: 0.3,
   };
 }

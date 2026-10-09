@@ -223,18 +223,20 @@ export class Vehicle {
 
       const lateral = lateralForce(mu, load, slipAngle, peakSlip);
 
+      const grip = mu * load;
       let longitudinal = 0;
       if (wheel.powered) {
         longitudinal += drive / poweredCount;
       }
       const lock = clamp(vLong / 0.5, -1, 1); // smooth direction so brakes don't jitter at rest
-      // Reserve some friction for steering while the brake is on (trail-braking). Without this the
-      // front tyres saturate longitudinally and the car plows straight on instead of turning.
-      const brakeCap = mu * load * (1 - tuning.brakeSteerReserve * steerAmount);
-      longitudinal -= clamp(lock * (brake / wheelCount), -brakeCap, brakeCap);
+      longitudinal -= lock * (brake / wheelCount);
       if (handbrake && !wheel.front) {
         longitudinal -= lock * (tuning.handbrakeForce / rearCount);
       }
+      // Reserve friction for steering while the driver is cornering (applies to drive *and* brake):
+      // exhausting the tyre longitudinally is what spins the car. Trail-braking / traction control.
+      const longCap = grip * (1 - tuning.steerFrictionReserve * steerAmount);
+      longitudinal = clamp(longitudinal, -longCap, longCap);
       longitudinal = clampLongitudinal(longitudinal, lateral, mu, load);
 
       applyForce(
@@ -249,6 +251,14 @@ export class Vehicle {
       );
 
       wheel.spin += (vLong / tuning.wheelRadius) * dt;
+    }
+
+    // Arcade stability net: damp yaw rate so a slide settles instead of spinning out. Weaker while
+    // the handbrake is pulled so a deliberate drift is still possible.
+    const yawRate = body.angvel().y;
+    if (yawRate !== 0) {
+      const damping = handbrake ? tuning.yawDamping * 0.15 : tuning.yawDamping;
+      body.applyTorqueImpulse({ x: 0, y: -yawRate * damping * dt, z: 0 }, false);
     }
 
     // Chassis drag + rolling resistance at the centre of mass (no torque). This is what makes the

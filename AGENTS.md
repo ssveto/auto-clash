@@ -73,7 +73,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials (40 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials (41 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -97,8 +97,9 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
 - The car is a **custom four-wheel raycast vehicle** (`src/physics/vehicle.ts` + `tyre.ts`), not
   Rapier's `DynamicRayCastVehicleController` (which has no tyre model and felt floaty). Forward is
   **−Z**; engine/steering sign lives in `vehicle.ts` and is regression-tested — don't flip it.
-  Brakes are sized above the grip limit (stop ≈ 28 m from 100) but hold back `brakeSteerReserve` of
-  each wheel's friction so the car still **steers while braking** — don't remove the reserve.
+  Brakes are sized above the grip limit (stop ≈ 26 m from 100) and `steerFrictionReserve` holds back
+  part of each wheel's grip while steering (drive *and* brake) so the car still turns instead of
+  plowing/spinning, with `yawDamping` as the stability net — don't remove these assists.
 - **Rapier user forces persist across steps** — the vehicle resets forces/torques each step and
   applies impulses (force × dt). The suspension damper is clamped to push-only; ground beyond a
   wheel's reach is airborne, else it can launch the car at speed.

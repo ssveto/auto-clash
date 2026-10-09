@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (40) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (41) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (7) |
@@ -70,7 +70,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 - **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.9 s,
-  top **137 km/h** (nitro **161 km/h**), radius@50 ≈ 6.6 m, brake 100→0 ≈ 28 m, roll ≈ 5°, and a
+  top **137 km/h** (nitro **161 km/h**), radius@50 ≈ 14.6 m, brake 100→0 ≈ 26 m, roll ≈ 6°, and a
   ~21° handbrake slide. The custom raycast vehicle (D066) replaced Rapier's controller; a stable
   suspension, a no-phantom-launch guarantee, and the nitro boost are regression-locked
   (`host/test/dynamics.test.ts`).

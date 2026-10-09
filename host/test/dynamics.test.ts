@@ -150,3 +150,47 @@ test("the car still steers while braking (friction is reserved for steering)", (
   console.log(`[dynamics] brake+steer max yaw rate = ${maxOmega.toFixed(2)} rad/s`);
   assert.ok(maxOmega > 0.5, `plowed straight under braking (yaw ${maxOmega.toFixed(2)})`);
 });
+
+/** Angle between travel direction and the car's nose (0 = gripping, large = sliding). */
+function slipAngleDeg(vehicle: Vehicle): number {
+  const velocity = vehicle.body.linvel();
+  const speed = Math.hypot(velocity.x, velocity.z);
+  if (speed < 0.5) return 0;
+  const r = vehicle.rotation();
+  const forward = { x: -2 * (r.w * r.y + r.x * r.z), z: -1 + 2 * (r.x * r.x + r.y * r.y) };
+  const length = Math.hypot(forward.x, forward.z);
+  const dot = (forward.x * velocity.x + forward.z * velocity.z) / (length * speed);
+  return (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
+}
+
+test("hard cornering does not spin out (brake+turn, throttle+turn, lift+turn)", () => {
+  const scenarios = [
+    { label: "brake+turn", throttle: 0, brake: 1 },
+    { label: "throttle+turn", throttle: 1, brake: 0 },
+    { label: "lift+turn", throttle: 0, brake: 0 },
+  ];
+  for (const scenario of scenarios) {
+    const { world, vehicle } = makeVehicle();
+    const input = createPlayerInput();
+    input.throttle = 1;
+    while (vehicle.speedKmh() < 100) {
+      vehicle.update(DT, input);
+      world.step();
+    }
+    input.throttle = scenario.throttle;
+    input.brake = scenario.brake;
+    input.steer = 1;
+    let maxSlip = 0;
+    for (let i = 0; i < 60 * 3; i += 1) {
+      vehicle.update(DT, input);
+      world.step();
+      // Ignore the tail below ~20 km/h, where the car has stopped and the slip angle is meaningless.
+      if (vehicle.speedKmh() > 20) {
+        maxSlip = Math.max(maxSlip, slipAngleDeg(vehicle));
+      }
+    }
+    console.log(`[dynamics] ${scenario.label} maxSlip=${maxSlip.toFixed(0)}deg`);
+    assert.ok(maxSlip < 35, `${scenario.label} spun out: slip ${maxSlip.toFixed(0)}deg`);
+    assert.ok(vehicle.groundedWheels() >= 1, `${scenario.label} left the ground`);
+  }
+});
