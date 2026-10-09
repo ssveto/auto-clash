@@ -107,3 +107,46 @@ test("nitro raises top speed and stays stable", () => {
   );
   assert.ok(vehicle.groundedWheels() >= 1, "airborne under nitro");
 });
+
+test("service brakes stop the car quickly", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 100) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.throttle = 0;
+  input.brake = 1;
+  const start = vehicle.position();
+  for (let i = 0; i < 60 * 10 && vehicle.speedKmh() > 2; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const end = vehicle.position();
+  const distance = Math.hypot(end.x - start.x, end.z - start.z);
+  console.log(`[dynamics] brake 100->0 = ${distance.toFixed(1)} m`);
+  assert.ok(distance < 35, `braking too weak: ${distance.toFixed(1)} m`);
+  assert.ok(distance > 15, `braking unrealistically strong: ${distance.toFixed(1)} m`);
+});
+
+test("the car still steers while braking (friction is reserved for steering)", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 80) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.throttle = 0;
+  input.brake = 1;
+  input.steer = 1;
+  let maxOmega = 0;
+  for (let i = 0; i < 60 * 2; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    maxOmega = Math.max(maxOmega, Math.abs(vehicle.body.angvel().y));
+  }
+  console.log(`[dynamics] brake+steer max yaw rate = ${maxOmega.toFixed(2)} rad/s`);
+  assert.ok(maxOmega > 0.5, `plowed straight under braking (yaw ${maxOmega.toFixed(2)})`);
+});

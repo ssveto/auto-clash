@@ -38,10 +38,12 @@ export interface VehicleTuning {
   enginePower: number;
   /** Force while reversing (N). */
   reverseForce: number;
-  /** Total service-brake force (N), distributed across the wheels. */
+  /** Total service-brake force (N); set above the grip limit so braking always saturates friction. */
   brakeForce: number;
   /** Rear-wheel handbrake force (N). */
   handbrakeForce: number;
+  /** Fraction of each wheel's grip held back for steering while the brake is applied (0..1). */
+  brakeSteerReserve: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
   handbrakeGripScale: number;
   /** Constant rolling resistance (N), always opposing motion. */
@@ -92,8 +94,9 @@ export function defaultTuning(): VehicleTuning {
     engineForce: 9000,
     enginePower: 160000,
     reverseForce: 4500,
-    brakeForce: 14000,
+    brakeForce: 24000,
     handbrakeForce: 6000,
+    brakeSteerReserve: 0.35,
     handbrakeGripScale: 0.45,
     rollingResistance: 260,
     engineBraking: 700,

@@ -396,9 +396,12 @@ Running log of decisions and open issues. Update this at the end of every sessio
   damper could inject upward energy when a wheel was at full droop, launching the car at high speed —
   force is now clamped to ≥ 0 and ground beyond the wheel's reach is treated as airborne. Envelope
   after the change (Node, `host/test/handling.test.ts`): 0–100 ≈ **4.9 s**, top **137 km/h**, nitro
-  **161 km/h**, radius@50 ≈ **6.6 m**, brake 100→0 ≈ **35 m**, roll ≈ 5°, handbrake slide ≈ 21°. New
-  `host/test/dynamics.test.ts` locks in the stable suspension, the no-launch guarantee, and the nitro
-  boost: **38 host tests**, all green.
+  **161 km/h**, radius@50 ≈ **6.6 m**, brake 100→0 ≈ **28 m** (≈1.4 g), roll ≈ 5°, handbrake slide
+  ≈ 21°. Brakes are sized to **saturate the tyres** (and hold back a `brakeSteerReserve` of each
+  wheel's grip) so the car stops hard *and* still steers while braking (trail-braking); without that
+  reserve the front tyres saturated longitudinally and the car plowed straight on. New
+  `host/test/dynamics.test.ts` locks in the stable suspension, the no-launch guarantee, the nitro
+  boost, a strong stop, and steering-under-braking: **40 host tests**, all green.
 
 ## 2026-10-09 — tools/osm: genroute helper
 

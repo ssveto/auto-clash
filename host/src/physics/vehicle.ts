@@ -132,6 +132,7 @@ export class Vehicle {
     }
 
     const handbrake = input.handbrake;
+    const steerAmount = Math.abs(clamp(input.steer, -1, 1));
     const wheelCount = this.wheels.length;
     const poweredCount = this.wheels.reduce((n, wheel) => n + (wheel.powered ? 1 : 0), 0) || 1;
     const rearCount = this.wheels.reduce((n, wheel) => n + (wheel.front ? 0 : 1), 0) || 1;
@@ -227,7 +228,10 @@ export class Vehicle {
         longitudinal += drive / poweredCount;
       }
       const lock = clamp(vLong / 0.5, -1, 1); // smooth direction so brakes don't jitter at rest
-      longitudinal -= lock * (brake / wheelCount);
+      // Reserve some friction for steering while the brake is on (trail-braking). Without this the
+      // front tyres saturate longitudinally and the car plows straight on instead of turning.
+      const brakeCap = mu * load * (1 - tuning.brakeSteerReserve * steerAmount);
+      longitudinal -= clamp(lock * (brake / wheelCount), -brakeCap, brakeCap);
       if (handbrake && !wheel.front) {
         longitudinal -= lock * (tuning.handbrakeForce / rearCount);
       }
