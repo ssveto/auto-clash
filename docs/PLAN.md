@@ -91,9 +91,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   and **fake contact shadows** (no real-time shadows — hard constraint). Uncapped 4-player frame
   cost is unchanged (`race_track` ~545 fps / 2.0 ms, `macau` ~390 / 2.6) with draws 92 → 132.
   `?quality=low` keeps sky/fog but drops the env map. Verified by headless split-screen screenshot.
-- **Dusk preset** (D075): `?time=dusk` — indigo sky, warm horizon, low sun, `exposure 1.25`, and
-  boosted building **window emissive** so windows glow after sunset. Same cost (`monaco` dusk
-  ~460 fps / 2.3 ms).
+- **Dusk preset** (D075): `?time=dusk` — indigo sky, warm horizon, low sun, `exposure 1.25`.
+  Same cost (`monaco` dusk ~460 fps / 2.3 ms).
+- **Bloom post FX** (D076, `quality=high`): an MSAA HDR target + `MultiViewPass` + `UnrealBloomPass`
+  + `OutputPass`. Uncapped 4-player `monaco` dusk ~250 fps / ~3.5 ms; the **capped** frame still
+  holds **60 fps** on the densest circuit (`macau`, 163k tris). `medium`/`low` skip the composer.
 - **Race rules core** (`host/src/race/race.ts`, pure + Node-tested): checkpoint gates (correct
   direction/width, next-gate ordering), lap counting, live standings, countdown → racing →
   finished, finish order. Wired into the host: cars freeze on the grid during the countdown,
@@ -167,7 +169,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 10. ~~Measurement rig: uncapped headroom probe + `quality` preset~~ **done (D073)**.
 11. 3D pass: ~~tone mapping, gradient sky + fog, fake contact shadows, low-poly car, PMREM env~~
     **done (D074)**; ~~dusk preset~~ **done (D075)**.
-12. Post FX gated by `quality`: half-res bloom + colour grade.
+12. Post FX gated by `quality`: ~~half-res bloom + colour grade~~ **bloom done (D076,
+    `quality=high`)**; a colour-grade pass remains.
 13. UI overhaul: per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results, menu.
 
 **Phase G — polish**

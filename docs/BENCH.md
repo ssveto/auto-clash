@@ -211,5 +211,9 @@ come from the car detail (7 meshes/car vs 5) and the shadow decal. The env map i
 `?quality=low` (sky/fog stay).
 
 **Dusk preset (D075):** `?time=dusk` swaps in the indigo/warm-horizon palette, a low sun and
-`exposure 1.25`, and boosts the baked building window emissive so windows glow. Same cost:
-`monaco` dusk **~460 fps / 2.3 ms**, 132 draws, 90k tris.
+`exposure 1.25`. Same cost: `monaco` dusk **~460 fps / 2.3 ms**, 132 draws, 90k tris.
+
+**Bloom post FX (D076, `quality=high`):** an MSAA HDR target + `UnrealBloomPass` + `OutputPass`.
+Uncapped 4-player `monaco` dusk **~250 fps / ~3.5 ms** (bloom ≈ 1.5–2.5 ms, draws 132 → 146);
+the **capped** frame still holds **60 fps** on `macau` (163k tris) and on dusk. `quality=medium`
+and `quality=low` skip the composer entirely.

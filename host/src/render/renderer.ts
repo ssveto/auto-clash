@@ -1,6 +1,10 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
 import type { HostConfig } from "../config";
+import { MultiViewPass } from "./post";
 
 export interface ViewRect {
   x: number;
@@ -24,6 +28,8 @@ export interface RenderStats {
 export class ViewportRenderer {
   readonly renderer: THREE.WebGLRenderer;
   private readonly viewMs: number[] = [];
+  private composer: EffectComposer | null = null;
+  private multiView: MultiViewPass | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -44,18 +50,44 @@ export class ViewportRenderer {
     // With N viewports we call render() N times per frame; three would reset the counters each
     // time. Disable auto-reset and clear once per frame so stats cover all views combined.
     this.renderer.info.autoReset = false;
+    if (config.quality === "high") {
+      this.enableBloom();
+    }
+  }
+
+  /** `high` preset: render the split-screen into an MSAA HDR target, bloom the bright pixels
+   *  (emissive lights, dusk windows, the sun) and tone-map on output. */
+  private enableBloom(): void {
+    const composer = new EffectComposer(this.renderer);
+    composer.renderTarget1.samples = 4;
+    composer.renderTarget2.samples = 4;
+    this.multiView = new MultiViewPass();
+    composer.addPass(this.multiView);
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.45, 0.85));
+    composer.addPass(new OutputPass());
+    this.composer = composer;
   }
 
   resize(): void {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
+    this.composer?.setSize(width, height);
   }
 
   renderViews(scene: THREE.Scene, cameras: THREE.Camera[]): void {
     const size = this.renderer.getSize(new THREE.Vector2());
     const rects = gridRects(cameras.length, size.x, size.y, this.config.renderScale);
     this.renderer.info.reset();
+    if (this.composer !== null && this.multiView !== null) {
+      this.multiView.setViews(scene, cameras, rects);
+      this.composer.render();
+      this.viewMs.length = cameras.length;
+      for (let i = 0; i < cameras.length; i += 1) {
+        this.viewMs[i] = this.multiView.viewMs[i] ?? 0;
+      }
+      return;
+    }
     this.viewMs.length = cameras.length;
     for (let i = 0; i < cameras.length; i += 1) {
       const rect = rects[i];

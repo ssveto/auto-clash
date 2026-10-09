@@ -532,12 +532,28 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D075** Added a **time-of-day** preset. `HostConfig.timeOfDay` (`"day" | "dusk"`, parsed from
   `?time=`, default `day`) selects a palette in `host/src/render/environment.ts`: dusk uses an
   indigo zenith with a **warm orange horizon**, a **low sun** (long light, lower intensity),
-  `exposure 1.25` and muted mauve fog. `applyWindowEmissive` scales the converter's baked building
-  **window `emissiveMap`** (`emissiveIntensity` 1 → 2.4) so lit windows read after sunset; the
-  car head/tail lights already glow. No new geometry or draw calls; uncapped 4-player cost is
-  unchanged (`monaco` dusk **~460 fps / 2.3 ms**, 132 draws, 90k tris). Config parsing unit-tested
+  `exposure 1.25` and muted mauve fog. A first cut also boosted the baked building window emissive
+  at dusk, but that was **removed at the user's request** — the windows keep their converter-baked
+  emissive (D064) unchanged. No new geometry or draw calls; uncapped 4-player cost is unchanged
+  (`monaco` dusk **~460 fps / 2.3 ms**, 132 draws, 90k tris). Config parsing unit-tested
   (**51 host tests**); verified by headless dusk screenshot. A menu control for `?time=` is part of
   the Phase F UI pass.
+
+## 2026-10-09 — Phase F: post-processing (bloom)
+
+- **D076** Added a **bloom** post chain, gated to `quality=high` (medium/low stay on the direct
+  forward path). `host/src/render/post.ts` adds `MultiViewPass` — the split-screen equivalent of
+  `RenderPass`: it renders the scene into the composer's read buffer with the same N scissored
+  viewports, then `UnrealBloomPass` (strength 0.6, radius 0.45, threshold 0.85) blooms the bright
+  pixels and `OutputPass` applies ACES tone mapping + sRGB on output. The composer target is
+  **HalfFloat + 4× MSAA** (the canvas `antialias` no longer applies once we render to a target).
+  Two gotchas cost a debug pass: (a) the scene pass must set `needsSwap = false` (like `RenderPass`)
+  or the following passes read an empty buffer (black screen); (b) after the per-view renders the
+  **viewport/scissor must be restored to full** or the full-screen bloom/output quads draw into the
+  last small viewport. Cost: uncapped 4-player `monaco` dusk **~250 fps / ~3.5 ms** (bloom ≈
+  1.5–2.5 ms), and the **capped** frame still holds **60 fps** on the densest circuit (`macau`,
+  163k tris) and on dusk. The dusk **window-glow** boost from D075 was **removed** at the user's
+  request, so windows keep only their converter-baked emissive.
 
 ## Open issues (current)
 

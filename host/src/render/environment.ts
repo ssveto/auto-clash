@@ -17,8 +17,6 @@ interface SkyPalette {
   hemiIntensity: number;
   exposure: number;
   envIntensity: number;
-  /** Multiplier on the baked building window emissive (windows glow at dusk). */
-  windowEmissive: number;
 }
 
 const DAY: SkyPalette = {
@@ -35,7 +33,6 @@ const DAY: SkyPalette = {
   hemiIntensity: 0.55,
   exposure: 1.05,
   envIntensity: 0.55,
-  windowEmissive: 1,
 };
 
 const DUSK: SkyPalette = {
@@ -52,7 +49,6 @@ const DUSK: SkyPalette = {
   hemiIntensity: 0.5,
   exposure: 1.25,
   envIntensity: 0.35,
-  windowEmissive: 2.4,
 };
 
 const SKY_PRESETS: Record<TimeOfDay, SkyPalette> = { day: DAY, dusk: DUSK };
@@ -128,22 +124,4 @@ export function addEnvironment(
     scene.environmentIntensity = palette.envIntensity;
     pmrem.dispose();
   }
-}
-
-/**
- * Scale the baked building window emissive so lit windows read at dusk. Called after the track is
- * loaded (the converter's `building_walls` material carries an `emissiveMap`; roofs do not).
- */
-export function applyWindowEmissive(root: THREE.Object3D, timeOfDay: TimeOfDay): void {
-  const factor = SKY_PRESETS[timeOfDay].windowEmissive;
-  root.traverse((object) => {
-    const material = (object as THREE.Mesh).material;
-    if (material === undefined) return;
-    for (const entry of Array.isArray(material) ? material : [material]) {
-      const standard = entry as THREE.MeshStandardMaterial;
-      if (standard.emissiveMap !== null && standard.emissiveMap !== undefined) {
-        standard.emissiveIntensity = factor;
-      }
-    }
-  });
 }
