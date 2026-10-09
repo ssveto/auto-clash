@@ -31,6 +31,7 @@ interface Wheel {
 }
 
 const UP = { x: 0, y: 1, z: 0 };
+const GRAVITY = 9.81;
 const FORWARD = { x: 0, y: 0, z: -1 };
 
 export class Vehicle {
@@ -40,7 +41,18 @@ export class Vehicle {
   private readonly tuning: VehicleTuning;
   private readonly wheels: Wheel[] = [];
   private readonly ray: RAPIER.Ray;
+  private readonly yawInertia: number;
   private steer = 0;
+  /** 0 = gripping, 1 = fully sliding. Ramps smoothly so entering/leaving a drift never snaps. */
+  private driftAmount = 0;
+  /** Direction the current drift was started in (sign of steer at entry); 0 when not drifting. */
+  private driftDir = 0;
+  /** Largest rear-wheel slip angle (degrees) measured last step; drives the drift trigger. */
+  private rearSlipDeg = 0;
+  /** Travel-direction heading (rad) last step during a drift; NaN when not drifting. */
+  private travelYaw = NaN;
+  /** Speed (m/s) when the current drift started; the speed assist holds the car near it. */
+  private driftSpeedRef = 0;
 
   constructor(world: RAPIER.World, tuning: VehicleTuning, position: Vec3, yaw = 0) {
     this.world = world;
@@ -73,6 +85,7 @@ export class Vehicle {
       { x: 0, y: 0, z: 0, w: 1 },
       true
     );
+    this.yawInertia = iy;
 
     const definitions: Array<{ pos: Vec3; front: boolean }> = [
       { pos: tuning.wheelFL, front: true },
@@ -120,8 +133,8 @@ export class Vehicle {
       if (signed < -tuning.reverseThreshold) {
         brake = tuning.brakeForce * input.throttle;
       } else if (signed < cap) {
-        // Cut the engine at the cap so top speed is held by the limiter, not by drag (which would
-        // slow the car whenever you release the throttle).
+        // Cut the engine at the cap so top speed is held by the speed limiter (the drag below then
+        // only shapes coast-down when the throttle is released, not the cap).
         const scale = input.nitro ? tuning.nitroMultiplier : 1;
         const powerLimited = (tuning.enginePower * scale) / Math.max(Math.abs(signed), 5);
         drive = Math.min(tuning.engineForce * scale, powerLimited) * input.throttle;
@@ -135,21 +148,11 @@ export class Vehicle {
     }
 
     const handbrake = input.handbrake;
-    const throttle = clamp(input.throttle, 0, 1);
-    const steerAmount = Math.abs(clamp(input.steer, -1, 1));
-    // Brake-induced drift: braking while turning cuts rear lateral grip so the back steps out. Gated
-    // on speed so a low-speed stop doesn't fishtail, and cancelled by throttle — pressing the gas
-    // hooks the rear up and ends the drift.
-    const speedGate = clamp((this.speedMs() - 3) / 5, 0, 1);
-    const brakeDrift = clamp(input.brake, 0, 1) * steerAmount * speedGate * (1 - throttle);
-    // Grip recovery: once the chassis slip passes `driftMaxSlipDeg`, blend rear grip back to full so
-    // a drift settles instead of spinning out.
-    const chassisSlipDeg = this.chassisSlipDeg();
-    const recovery = clamp(
-      (chassisSlipDeg - tuning.driftMaxSlipDeg) / tuning.driftRecoveryRangeDeg,
-      0,
-      1
-    );
+    const steerInput = clamp(input.steer, -1, 1);
+    const steerAmount = Math.abs(steerInput);
+    // A drift is physical, not input-driven: it starts only when the rear tyres pass their grip peak
+    // (or on a hard brake into a turn), so ordinary cornering keeps full grip.
+    this.updateDrift(dt, steerInput, handbrake, this.speedMs());
     const wheelCount = this.wheels.length;
     const poweredCount = this.wheels.reduce((n, wheel) => n + (wheel.powered ? 1 : 0), 0) || 1;
     const rearCount = this.wheels.reduce((n, wheel) => n + (wheel.front ? 0 : 1), 0) || 1;
@@ -157,6 +160,8 @@ export class Vehicle {
     const maxToi =
       tuning.suspensionRest + tuning.suspensionTravel + tuning.wheelRadius + 0.1;
 
+    const rearDriftGrip = 1 - (1 - tuning.driftGripScale) * this.driftAmount * (1 - this.driftRecovery());
+    let rearSlip = 0;
     for (const wheel of this.wheels) {
       wheel.steerAngle = wheel.front ? -this.steer : 0;
       const connectionWorld = add(position, rotate(rotation, wheel.connection));
@@ -232,18 +237,13 @@ export class Vehicle {
       const vLong = velocity.x * heading.x + velocity.y * heading.y + velocity.z * heading.z;
       const vLat = velocity.x * right.x + velocity.y * right.y + velocity.z * right.z;
       const slipAngle = Math.atan2(vLat, Math.abs(vLong) + 1);
+      if (!wheel.front) {
+        rearSlip = Math.max(rearSlip, Math.abs(slipAngle));
+      }
 
       let mu = wheel.front ? tuning.gripFront : tuning.gripRear;
       if (!wheel.front) {
-        let scale = 1;
-        if (handbrake) {
-          scale *= tuning.handbrakeGripScale;
-        }
-        if (brakeDrift > 0) {
-          scale *= 1 - (1 - tuning.brakeDriftGripScale) * brakeDrift;
-        }
-        scale += (1 - scale) * recovery;
-        mu *= scale;
+        mu *= rearDriftGrip;
       }
 
       const lateral = lateralForce(mu, load, slipAngle, peakSlip);
@@ -278,22 +278,25 @@ export class Vehicle {
       wheel.spin += (vLong / tuning.wheelRadius) * dt;
     }
 
-    // Arcade stability net: damp yaw rate so a slide settles instead of spinning out. Weaker while
-    // the handbrake is pulled so a deliberate drift is still possible.
+    this.rearSlipDeg = (rearSlip * 180) / Math.PI;
+
+    // Stability net outside a drift: damp yaw so ordinary cornering settles. Fades out while
+    // drifting, where the angular steering owns the yaw rate.
     const yawRate = body.angvel().y;
     if (yawRate !== 0) {
-      // Escape the slide harder once past the drift limit so a drift can't become a spin.
-      const base = handbrake ? tuning.yawDamping * 0.15 : tuning.yawDamping;
-      const damping = base * (1 + 4 * recovery);
+      const damping = tuning.yawDamping * (1 - this.driftAmount);
       body.applyTorqueImpulse({ x: 0, y: -yawRate * damping * dt, z: 0 }, false);
     }
 
-    // Hard anti-spin governor: the chassis can never point more than `maxSlipDeg` away from its
-    // direction of travel. This is the guarantee; the damping/recovery above are just feel.
-    this.applySlipGovernor(throttle);
+    this.applyDriftControl(dt, steerInput);
+    this.applyYawGripLimit(dt, input.brake);
+    if (input.brake <= 0) {
+      this.applyDriftSpeedAssist(dt);
+    }
+    this.applySlipCap();
 
-    // Coasting resistance + top-speed limiter, applied at the centre of mass (no torque). Drag is 0
-    // by default, so the car keeps rolling when you release the throttle; the limiter only resists
+    // Coasting resistance + top-speed limiter, applied at the centre of mass (no torque). Rolling
+    // resistance + aero drag slow the car when the throttle is released; the limiter only resists
     // *above* the cap, which holds top speed and bleeds nitro overspeed back.
     const velocity = body.linvel();
     const horizontal = Math.hypot(velocity.x, velocity.z);
@@ -318,9 +321,11 @@ export class Vehicle {
 
   private updateSteering(dt: number, input: PlayerInput, speed: number): void {
     const tuning = this.tuning;
-    const limit =
-      degToRad(tuning.maxSteerDeg) *
-      clamp(1 - speed / tuning.steerSpeedLimit, tuning.minSteerFactor, 1);
+    // Steering lock follows a lateral-g limit: at speed, the lock that keeps sideways force under
+    // `maxLateralG` shrinks with 1/v², so a small flick can't demand more grip than the tyres have.
+    const wheelbase = tuning.wheelRL.z - tuning.wheelFL.z;
+    const gripLock = Math.atan2(tuning.maxLateralG * GRAVITY * wheelbase, speed * speed);
+    const limit = clamp(gripLock, degToRad(tuning.steerMinDeg), degToRad(tuning.maxSteerDeg));
     const desired = clamp(input.steer, -1, 1) * limit;
     // Frame-rate independent smoothing toward the target angle.
     this.steer += (desired - this.steer) * (1 - Math.exp(-tuning.steerResponse * dt));
@@ -339,33 +344,133 @@ export class Vehicle {
     return velocity.x * ux + velocity.z * uz;
   }
 
-  /** Angle (degrees) between the car's heading and its actual travel direction. */
-  private chassisSlipDeg(): number {
-    const velocity = this.body.linvel();
-    const speed = Math.hypot(velocity.x, velocity.z);
-    if (speed < 2) {
-      return 0;
+  /**
+   * Ramps `driftAmount` toward the target. A drift starts above `driftMinSpeed` when the rear tyres
+   * are past their grip peak (`driftEntrySlipDeg`, or `driftExitSlipDeg` once already sliding), or
+   * when braking hard into a turn. Its direction is latched at entry: the steer side, else the yaw.
+   */
+  private updateDrift(dt: number, steer: number, handbrake: boolean, speed: number): void {
+    const tuning = this.tuning;
+    const slipLimit = this.driftAmount > 0.5 ? tuning.driftExitSlipDeg : tuning.driftEntrySlipDeg;
+    const sliding = this.rearSlipDeg > slipLimit;
+    // Only the tyres' own grip limit (or the handbrake) starts a slide: braking into a turn must not.
+    const handbraking = handbrake && Math.abs(steer) >= tuning.driftBrakeSteer;
+    // Letting go of the steering ends a drift (short fade); the slip controller needs steering to hold.
+    const steering = Math.abs(steer) >= tuning.driftSteerDeadzone;
+    const trigger = sliding || handbraking;
+    const target = speed >= tuning.driftMinSpeed && steering && trigger ? 1 : 0;
+    if (target > 0 && this.driftAmount < 0.05) {
+      this.driftDir = Math.sign(steer);
+      this.driftSpeedRef = speed;
     }
-    const heading = rotate(this.body.rotation(), FORWARD);
-    const flat = Math.hypot(heading.x, heading.z);
-    const dot = (heading.x * velocity.x + heading.z * velocity.z) / (flat * speed);
-    return (Math.acos(clamp(dot, -1, 1)) * 180) / Math.PI;
+    const blend = 1 - Math.exp((-3 * dt) / tuning.driftFadeSeconds);
+    this.driftAmount += (target - this.driftAmount) * blend;
+    if (this.driftAmount < 1e-3) {
+      this.driftAmount = 0;
+      this.driftDir = 0;
+    }
+  }
+
+  /** 0 at the drift's entry slip, rising to 1 once the rear slide is wide enough to regrip. */
+  private driftRecovery(): number {
+    const tuning = this.tuning;
+    return clamp(
+      (this.rearSlipDeg - tuning.driftRecoverDeg) / tuning.driftRecoverRangeDeg,
+      0,
+      1
+    );
   }
 
   /**
-   * Spin governor: if the chassis is pointing more than `maxSlipDeg` from its direction of travel,
-   * rotate it back toward that direction and cap the yaw rate. This makes a full spin impossible —
-   * the car can still slide (drift), but its nose can never run away from where it is really going.
+   * Drift speed assist: sideways tyre force at a wide slide brakes the car along its travel. While
+   * drifting, a forward force pulls it back toward its entry speed. It only acts below that speed,
+   * so it can't add speed, and it is capped at `driftSpeedAssistMaxForce`.
    */
-  private applySlipGovernor(throttle: number): void {
+  private applyDriftSpeedAssist(dt: number): void {
+    const tuning = this.tuning;
+    if (this.driftAmount <= 0) {
+      return;
+    }
+    const velocity = this.body.linvel();
+    const horizontal = Math.hypot(velocity.x, velocity.z);
+    const deficit = this.driftSpeedRef - this.speedMs();
+    if (horizontal < 1 || deficit <= 0) {
+      return;
+    }
+    const force =
+      clamp(tuning.mass * tuning.driftSpeedAssistGain * deficit, 0, tuning.driftSpeedAssistMaxForce) *
+      this.driftAmount;
+    const ux = velocity.x / horizontal;
+    const uz = velocity.z / horizontal;
+    this.body.applyImpulse({ x: ux * force * dt, y: 0, z: uz * force * dt }, false);
+  }
+
+  /**
+   * Yaw grip limit: the nose can't rotate faster than the tyres allow at this speed (ω ≤ a/v), and
+   * braking lowers that limit, so the car stays planted when you brake and turn. Soft torque, and only
+   * outside a drift, where the slip controller owns the yaw.
+   */
+  private applyYawGripLimit(dt: number, brake: number): void {
+    const tuning = this.tuning;
+    const outside = 1 - this.driftAmount;
+    if (outside <= 0) {
+      return;
+    }
+    const grip = tuning.maxLateralG * GRAVITY * (1 - tuning.brakeYawCut * clamp(brake, 0, 1));
+    const limit = grip / Math.max(this.speedMs(), 5);
+    const yaw = this.body.angvel().y;
+    const excess = Math.abs(yaw) - limit;
+    if (excess <= 0) {
+      return;
+    }
+    const change = -Math.sign(yaw) * excess * Math.min(1, tuning.driftYawGain * dt) * outside;
+    this.body.applyTorqueImpulse({ x: 0, y: this.yawInertia * change, z: 0 }, false);
+  }
+
+  /**
+   * Slip-angle control while drifting. The steering sets the slide angle the driver wants (more
+   * steer into the slide = more angle, tighter arc; steering away = less, wider arc). The nose yaw
+   * rate is driven to the travel direction's own turning rate plus a correction toward that angle,
+   * so the car holds the angle instead of running to the cap. Applied as a torque impulse.
+   */
+  private applyDriftControl(dt: number, steer: number): void {
+    const tuning = this.tuning;
+    const amount = this.driftAmount;
+    const velocity = this.body.linvel();
+    if (amount <= 0 || this.driftDir === 0 || velocity.x * velocity.x + velocity.z * velocity.z < 4) {
+      this.travelYaw = NaN;
+      return;
+    }
+    // Heading angles about +Y, positive = turning left (matches the body's yaw rate sign).
+    const travel = Math.atan2(-velocity.x, -velocity.z);
+    const heading = rotate(this.body.rotation(), FORWARD);
+    const slip = wrapAngle(Math.atan2(-heading.x, -heading.z) - travel);
+    const pathRate = Number.isNaN(this.travelYaw) ? 0 : wrapAngle(travel - this.travelYaw) / dt;
+    this.travelYaw = travel;
+
+    const along = clamp(steer * this.driftDir, -1, 1);
+    // Positive steer turns right (negative yaw), so the wanted slip is opposite to the drift side.
+    const wantedSlip =
+      -this.driftDir * degToRad(tuning.driftHoldDeg + tuning.driftSteerSlipDeg * along);
+    const wantedRate = pathRate + tuning.driftSlipGain * (wantedSlip - slip);
+    const yaw = this.body.angvel().y;
+    const change =
+      (wantedRate - yaw) * Math.min(1, tuning.driftYawGain * dt) * amount * (1 - this.driftRecovery());
+    this.body.applyTorqueImpulse({ x: 0, y: this.yawInertia * change, z: 0 }, false);
+  }
+
+  /**
+   * Slip cap: the chassis may not point more than `maxSlipDeg` from its direction of travel. The
+   * excess is removed by a yaw torque (smooth, no snapping); this is what makes a spin impossible.
+   */
+  private applySlipCap(): void {
     const tuning = this.tuning;
     const velocity = this.body.linvel();
     const speedSq = velocity.x * velocity.x + velocity.z * velocity.z;
     if (speedSq < 4 || this.forwardSpeed() < -1) {
       return; // too slow, or travelling backwards, where slip is meaningless.
     }
-    const rotation = this.body.rotation();
-    const heading = rotate(rotation, FORWARD);
+    const heading = rotate(this.body.rotation(), FORWARD);
     const vlen = Math.sqrt(speedSq);
     const vx = velocity.x / vlen;
     const vz = velocity.z / vlen;
@@ -374,28 +479,13 @@ export class Vehicle {
     const hz = heading.z / hlen;
     // Signed angle from the travel direction to the heading, about +Y.
     const slip = Math.atan2(vz * hx - vx * hz, clamp(vx * hx + vz * hz, -1, 1));
-    // Throttle tightens the cap so pressing the gas straightens the car out of a drift.
-    const limit = degToRad(tuning.maxSlipDeg * (1 - tuning.throttleStraighten * throttle));
-    if (Math.abs(slip) <= limit) {
+    const limit = degToRad(tuning.maxSlipDeg);
+    const excess = Math.abs(slip) - limit;
+    if (excess <= 0) {
       return;
     }
-    const excess = slip - Math.sign(slip) * limit;
-    const maxCorrection = degToRad(tuning.maxSlipCorrectionDeg);
-    const correction = clamp(
-      -excess * clamp(tuning.slipClampFactor, 0, 1),
-      -maxCorrection,
-      maxCorrection
-    );
-    const half = correction / 2;
-    const delta = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
-    this.body.setRotation(multiply(delta, rotation), true);
-    const ang = this.body.angvel();
-    if (Math.abs(ang.y) > tuning.yawRateLimit) {
-      this.body.setAngvel(
-        { x: ang.x, y: Math.sign(ang.y) * tuning.yawRateLimit, z: ang.z },
-        true
-      );
-    }
+    const change = -Math.sign(slip) * excess * tuning.slipCapRate;
+    this.body.applyTorqueImpulse({ x: 0, y: this.yawInertia * change, z: 0 }, false);
   }
 
   speedMs(): number {
@@ -483,18 +573,6 @@ function cross(a: Vec3, b: Vec3): Vec3 {
   };
 }
 
-type Quat = { x: number; y: number; z: number; w: number };
-
-/** Hamilton product `a * b` (apply `b` first, then `a`). */
-function multiply(a: Quat, b: Quat): Quat {
-  return {
-    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-  };
-}
-
 function add(a: Vec3, b: Vec3): Vec3 {
   return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
 }
@@ -527,6 +605,11 @@ function rotateAboutAxis(v: Vec3, axis: Vec3, angle: number): Vec3 {
     y: v.y * cos + k.y * sin + axis.y * dot * omc,
     z: v.z * cos + k.z * sin + axis.z * dot * omc,
   };
+}
+
+/** Wrap an angle (rad) into (-π, π]. */
+function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 function degToRad(degrees: number): number {

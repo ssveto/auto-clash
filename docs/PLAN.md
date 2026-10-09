@@ -69,9 +69,9 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   `race_track` GLBs parse, every spawn point has ground beneath it, the car settles on its
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
-- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.2 s,
-  top **170 km/h** (nitro **195 km/h**), radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°, and it
-  **coasts without slowing** (D082). The custom raycast vehicle (D066/D072) replaced Rapier's
+- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.1 s,
+  top **140 km/h** (nitro **166 km/h**), radius@50 ≈ 11.6 m, brake 100→0 ≈ 23 m, roll ≈ 5°, and it
+  **slows when the throttle is released** (D096; supersedes D082's coast). The custom raycast vehicle (D066/D072) replaced Rapier's
   controller: a stable suspension, no phantom launch, a **hard no-spin governor** (slip capped at
   40°, proven by a stress test), and a **brake-drift** that reaches ~44°, can be held with
   counter-steer, and **ends when you press the throttle** — all regression-locked

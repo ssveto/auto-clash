@@ -45,30 +45,47 @@ export interface VehicleTuning {
   /** Fraction of each wheel's grip held back for steering while input is applied (0..1). Applies to
    *  both drive and brake: too much longitudinal demand while cornering is what spins the car. */
   steerFrictionReserve: number;
-  /** Yaw-rate damping (N·m·s/rad) — an arcade stability net that catches slides. */
+  /** Yaw-rate damping (N·m·s/rad) — an arcade stability net outside a drift. */
   yawDamping: number;
-  /** Hard cap (degrees) on how far the chassis may point from its direction of travel. */
+  /** Soft cap (degrees) on how far the chassis may point from its direction of travel. */
   maxSlipDeg: number;
-  /** Fraction of the over-cap slip removed per step by the spin governor (0..1). */
-  slipClampFactor: number;
-  /** Absolute yaw-rate ceiling (rad/s) enforced by the spin governor. */
-  yawRateLimit: number;
-  /** How much full throttle tightens the slip cap (0..1): pressing the gas straightens a drift out. */
-  throttleStraighten: number;
-  /** Maximum degrees the spin governor may rotate the chassis in one step (keeps it from snapping). */
-  maxSlipCorrectionDeg: number;
-  /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
-  handbrakeGripScale: number;
-  /** Rear lateral grip multiplier while braking *and* steering (brake-induced drift). */
-  brakeDriftGripScale: number;
-  /** Chassis slip (degrees) past which rear grip is progressively restored so a drift can't spin. */
-  driftMaxSlipDeg: number;
-  /** Degrees of slip (beyond `driftMaxSlipDeg`) over which grip is fully restored. */
-  driftRecoveryRangeDeg: number;
-  /** Constant rolling resistance (N), always opposing motion (0 = pure coasting). */
+  /** Rate (1/s) at which slip beyond `maxSlipDeg` is removed by a yaw torque. */
+  slipCapRate: number;
+  /** Rear lateral grip multiplier at full drift (0.3 = low friction, the car slides). */
+  driftGripScale: number;
+  /** Rear slip (degrees) above which grip starts to climb back, so a slide settles, not spins. */
+  driftRecoverDeg: number;
+  /** Degrees of slip beyond `driftRecoverDeg` over which rear grip is fully restored. */
+  driftRecoverRangeDeg: number;
+  /** Minimum speed (m/s) for a drift to start (40 km/h). */
+  driftMinSpeed: number;
+  /** Rear slip angle (degrees) past which the tyres are past their grip peak and the car breaks loose. */
+  driftEntrySlipDeg: number;
+  /** Rear slip angle (degrees) below which an active drift regrips (lower than entry: no chatter). */
+  driftExitSlipDeg: number;
+  /** Steering magnitude (0..1) required, with braking, to start a drift. */
+  driftBrakeSteer: number;
+  /** Time (s) for a drift to fade fully in or out after steering changes. */
+  driftFadeSeconds: number;
+  /** Steering magnitude (0..1) below which an active drift ends (lets go of the wheel). */
+  driftSteerDeadzone: number;
+  /** Slide angle (degrees) a drift holds with the wheel centred. */
+  driftHoldDeg: number;
+  /** Extra slide angle (degrees) at full steer into the slide; steering away takes this much off. */
+  driftSteerSlipDeg: number;
+  /** Gain (1/s) from slide-angle error to the nose's yaw rate correction. */
+  driftSlipGain: number;
+  /** Responsiveness (1/s) with which the nose's yaw rate approaches the wanted yaw rate. */
+  driftYawGain: number;
+  /** Gain (1/s) pulling a drifting car back toward its entry speed (cancels sideways-tyre drag). */
+  driftSpeedAssistGain: number;
+  /** Largest forward force (N) the drift speed assist may apply. */
+  driftSpeedAssistMaxForce: number;
+  /** Constant rolling resistance (N), always opposing motion. Together with drag this makes lifting
+   *  the throttle slow the car; 0 = pure coasting. */
   rollingResistance: number;
-  /** Quadratic aero drag (N per (m/s)²). 0 = coast without slowing; top speed is capped by the
-   *  speed limiter instead. */
+  /** Quadratic aero drag (N per (m/s)²). Together with `rollingResistance` this is the coast-down;
+   *  the speed limiter still holds the top-speed cap. */
   dragCoefficient: number;
   /** Speed-limiter gain (1/s): above the top-speed cap, force = mass · gain · overspeed. */
   speedLimiterGain: number;
@@ -82,10 +99,15 @@ export interface VehicleTuning {
   /** Forward speed below which holding brake engages reverse. */
   reverseThreshold: number;
 
+  /** Steering lock (degrees) at low speed. */
   maxSteerDeg: number;
   steerResponse: number;
-  steerSpeedLimit: number;
-  minSteerFactor: number;
+  /** Lateral acceleration (g) the steering lock and the yaw grip limit are sized to. */
+  maxLateralG: number;
+  /** Fraction (0..1) by which full braking lowers the yaw grip limit: braking makes the car heavier. */
+  brakeYawCut: number;
+  /** Floor (degrees) on the speed-dependent steering lock, so the car can still turn at very high speed. */
+  steerMinDeg: number;
 }
 
 export function defaultTuning(): VehicleTuning {
@@ -99,7 +121,7 @@ export function defaultTuning(): VehicleTuning {
     wheelRL: { x: -0.85, y: -0.1, z: 1.35 },
     wheelRR: { x: 0.85, y: -0.1, z: 1.35 },
     allWheelDrive: false,
-    centerOfMassOffset: -0.33,
+    centerOfMassOffset: -0.45,
 
     suspensionRest: 0.45,
     suspensionStiffness: 30000,
@@ -107,8 +129,8 @@ export function defaultTuning(): VehicleTuning {
     suspensionTravel: 0.32,
     maxSuspensionForce: 60000,
 
-    gripFront: 1.55,
-    gripRear: 1.55,
+    gripFront: 1.9,
+    gripRear: 1.9,
     peakSlipDeg: 9,
 
     engineForce: 9000,
@@ -116,30 +138,39 @@ export function defaultTuning(): VehicleTuning {
     reverseForce: 4500,
     brakeForce: 24000,
     handbrakeForce: 6000,
-    steerFrictionReserve: 0.5,
+    steerFrictionReserve: 0.4,
     yawDamping: 1100,
-    maxSlipDeg: 40,
-    slipClampFactor: 0.6,
-    yawRateLimit: 3.0,
-    throttleStraighten: 0.75,
-    maxSlipCorrectionDeg: 8,
-    handbrakeGripScale: 0.45,
-    brakeDriftGripScale: 0.6,
-    driftMaxSlipDeg: 42,
-    driftRecoveryRangeDeg: 20,
-    rollingResistance: 0,
-    dragCoefficient: 0,
+    maxSlipDeg: 60,
+    slipCapRate: 15,
+    driftGripScale: 0.3,
+    driftRecoverDeg: 40,
+    driftRecoverRangeDeg: 15,
+    driftMinSpeed: 40 / 3.6,
+    driftEntrySlipDeg: 9,
+    driftExitSlipDeg: 4,
+    driftBrakeSteer: 0.5,
+    driftFadeSeconds: 0.2,
+    driftSteerDeadzone: 0.2,
+    driftHoldDeg: 25,
+    driftSteerSlipDeg: 10,
+    driftSlipGain: 3,
+    driftYawGain: 8,
+    driftSpeedAssistGain: 9,
+    driftSpeedAssistMaxForce: 12000,
+    rollingResistance: 400,
+    dragCoefficient: 1.8,
     speedLimiterGain: 1.0,
     nitroMultiplier: 1.5,
 
-    maxSpeed: 47,
-    nitroMaxSpeed: 54,
+    maxSpeed: 39,
+    nitroMaxSpeed: 46,
     reverseMaxSpeed: 9,
     reverseThreshold: 0.5,
 
     maxSteerDeg: 32,
-    steerResponse: 8,
-    steerSpeedLimit: 40,
-    minSteerFactor: 0.3,
+    steerResponse: 10,
+    maxLateralG: 1.9,
+    brakeYawCut: 0.3,
+    steerMinDeg: 6,
   };
 }

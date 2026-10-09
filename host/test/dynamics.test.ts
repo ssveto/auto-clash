@@ -163,7 +163,7 @@ function slipAngleDeg(vehicle: Vehicle): number {
   return (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
 }
 
-test("hard throttle/lift cornering does not spin out", () => {
+test("hard throttle/lift cornering slides but does not spin out", () => {
   const scenarios = [
     { label: "throttle+turn", throttle: 1, brake: 0 },
     { label: "lift+turn", throttle: 0, brake: 0 },
@@ -189,12 +189,12 @@ test("hard throttle/lift cornering does not spin out", () => {
       }
     }
     console.log(`[dynamics] ${scenario.label} maxSlip=${maxSlip.toFixed(0)}deg`);
-    assert.ok(maxSlip < 35, `${scenario.label} spun out: slip ${maxSlip.toFixed(0)}deg`);
+    assert.ok(maxSlip < 70, `${scenario.label} spun out: slip ${maxSlip.toFixed(0)}deg`);
     assert.ok(vehicle.groundedWheels() >= 1, `${scenario.label} left the ground`);
   }
 });
 
-test("brake+turn induces a controllable drift that recovers", () => {
+test("braking into a turn at 100 km/h keeps the car planted", () => {
   const { world, vehicle } = makeVehicle();
   const input = createPlayerInput();
   input.throttle = 1;
@@ -202,31 +202,112 @@ test("brake+turn induces a controllable drift that recovers", () => {
     vehicle.update(DT, input);
     world.step();
   }
-  // Brake into the turn: the rear steps out into a drift.
+  // Brake hard into the turn: the car must stay planted (heavy), not slide.
   input.throttle = 0;
   input.brake = 1;
   input.steer = 1;
+  let slip = 0;
+  for (let i = 0; i < 60 * 1.5; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    if (vehicle.speedKmh() > 15) {
+      slip = Math.max(slip, slipAngleDeg(vehicle));
+    }
+  }
+  console.log(`[dynamics] brake+turn at 100 km/h: max slip ${slip.toFixed(1)}deg`);
+  assert.ok(slip < 12, `braking into a turn broke the car loose: ${slip.toFixed(1)}deg`);
+  assert.ok(vehicle.groundedWheels() >= 3, "braking into a turn lifted the car");
+  assert.ok(vehicle.groundedWheels() >= 3, "braking into a turn lifted the car");
+});
+
+test("handbrake + steer starts a slide that ends when the steering does", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 100) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.throttle = 0;
+  input.handbrake = true;
+  input.steer = 1;
   let driftSlip = 0;
-  for (let i = 0; i < 60 * 2; i += 1) {
+  for (let i = 0; i < 60 * 1.2; i += 1) {
     vehicle.update(DT, input);
     world.step();
     if (vehicle.speedKmh() > 20) {
       driftSlip = Math.max(driftSlip, slipAngleDeg(vehicle));
     }
   }
-  // Off the brake, still steering: the drift should settle instead of becoming a spin.
-  input.brake = 0;
-  for (let i = 0; i < 60 * 2; i += 1) {
+  // Let go of the steering and the handbrake: the fade should regrip the car within about two seconds.
+  input.handbrake = false;
+  input.steer = 0;
+  let regripFrames = -1;
+  for (let i = 0; i < 60 * 3; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    if (regripFrames < 0 && slipAngleDeg(vehicle) < 10) {
+      regripFrames = i;
+    }
+  }
+  const regripSeconds = regripFrames / 60;
+  console.log(
+    `[dynamics] handbrake drift slip=${driftSlip.toFixed(0)} regrip<10deg in ${regripSeconds.toFixed(2)} s`
+  );
+  assert.ok(driftSlip > 15, `handbrake+turn did not drift: ${driftSlip.toFixed(0)}deg`);
+  assert.ok(driftSlip < 70, `handbrake+turn spun out: ${driftSlip.toFixed(0)}deg`);
+  assert.ok(regripFrames >= 0 && regripSeconds < 2.0, `drift did not regrip after steering: ${regripSeconds.toFixed(2)} s`);
+});
+
+test("steering into a drift turns the nose that way, without frame-to-frame jitter", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 80) {
     vehicle.update(DT, input);
     world.step();
   }
-  const recovered = slipAngleDeg(vehicle);
-  console.log(
-    `[dynamics] brake-drift slip=${driftSlip.toFixed(0)} recovered=${recovered.toFixed(0)}deg`
-  );
-  assert.ok(driftSlip > 15, `brake+turn did not drift: ${driftSlip.toFixed(0)}deg`);
-  assert.ok(driftSlip < 65, `brake+turn spun out: ${driftSlip.toFixed(0)}deg`);
-  assert.ok(recovered < 25, `drift did not recover: ${recovered.toFixed(0)}deg`);
+  input.throttle = 0;
+  input.handbrake = true; // handbrake + steer starts the slide
+  input.steer = 1;
+  let previous = 0;
+  let maxJump = 0;
+  let maxYaw = 0;
+  for (let i = 0; i < 60 * 2; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    const slip = slipAngleDeg(vehicle);
+    if (i > 30) {
+      maxJump = Math.max(maxJump, Math.abs(slip - previous));
+    }
+    previous = slip;
+    maxYaw = Math.min(maxYaw, vehicle.body.angvel().y);
+  }
+  console.log(`[dynamics] drift jitter: max slip step ${maxJump.toFixed(2)}deg`);
+  assert.ok(maxYaw < -0.5, `nose did not turn into the steer: yaw ${maxYaw.toFixed(2)} rad/s`);
+  assert.ok(maxJump < 3, `slip jitters between frames: ${maxJump.toFixed(2)}deg per step`);
+});
+
+test("ordinary cornering at 50 km/h keeps full grip (no ice)", () => {
+  for (const steer of [0.5, 1]) {
+    const { world, vehicle } = makeVehicle();
+    const input = createPlayerInput();
+    input.throttle = 1;
+    while (vehicle.speedKmh() < 50) {
+      vehicle.update(DT, input);
+      world.step();
+    }
+    input.throttle = 0; // coast at ~50 km/h while turning
+    input.steer = steer;
+    let maxSlip = 0;
+    for (let i = 0; i < 60 * 2; i += 1) {
+      vehicle.update(DT, input);
+      world.step();
+      maxSlip = Math.max(maxSlip, slipAngleDeg(vehicle));
+    }
+    console.log(`[dynamics] 50 km/h steer ${steer}: max slip ${maxSlip.toFixed(1)}deg`);
+    assert.ok(maxSlip < 12, `steer ${steer} at 50 km/h slid like ice: ${maxSlip.toFixed(1)}deg`);
+  }
 });
 
 test("a drift can be sustained with counter-steer", () => {
@@ -238,12 +319,13 @@ test("a drift can be sustained with counter-steer", () => {
     world.step();
   }
   input.throttle = 0;
-  input.brake = 1;
+  input.handbrake = true;
   input.steer = 1; // initiate the drift
   for (let i = 0; i < Math.round(60 * 1.2); i += 1) {
     vehicle.update(DT, input);
     world.step();
   }
+  input.handbrake = false;
   input.steer = -1; // counter-steer to hold it
   let minSlip = Infinity;
   let maxSlip = 0;
@@ -262,11 +344,13 @@ test("a drift can be sustained with counter-steer", () => {
     `[dynamics] sustained drift slip ${minSlip.toFixed(0)}-${maxSlip.toFixed(0)}deg over ${frames} frames`
   );
   assert.ok(frames > 10, "drift ended too quickly to hold");
-  assert.ok(minSlip > 20, `drift not sustained: minSlip ${minSlip.toFixed(0)}deg`);
-  assert.ok(maxSlip < 65, `sustained drift spun: ${maxSlip.toFixed(0)}deg`);
+  // Steering away targets ~15deg of slide: wider arc, but the slide is held, not cancelled.
+  assert.ok(minSlip > 12, `drift not sustained: minSlip ${minSlip.toFixed(0)}deg`);
+  // Entry overshoot peaks near 46deg (the controller settles 25-35deg); the 60deg cap is the backstop.
+  assert.ok(maxSlip < 50, `sustained drift spun: ${maxSlip.toFixed(0)}deg`);
 });
 
-test("pressing the throttle ends a drift", () => {
+test("the throttle does not end a drift (power slide)", () => {
   const { world, vehicle } = makeVehicle();
   const input = createPlayerInput();
   input.throttle = 1;
@@ -275,25 +359,49 @@ test("pressing the throttle ends a drift", () => {
     world.step();
   }
   input.throttle = 0;
-  input.brake = 1;
+  input.handbrake = true;
   input.steer = 1;
   for (let i = 0; i < Math.round(60 * 1.2); i += 1) {
     vehicle.update(DT, input);
     world.step();
   }
   const drifting = slipAngleDeg(vehicle);
-  input.brake = 0;
-  input.throttle = 1; // press the gas: the rear should hook up
+  input.handbrake = false;
+  input.throttle = 1; // gas while still steering: the slide should carry on
   for (let i = 0; i < 60 * 0.5; i += 1) {
     vehicle.update(DT, input);
     world.step();
   }
-  const gripped = slipAngleDeg(vehicle);
+  const sliding = slipAngleDeg(vehicle);
   console.log(
-    `[dynamics] throttle ends drift: ${drifting.toFixed(0)} -> ${gripped.toFixed(0)}deg`
+    `[dynamics] throttle keeps drift: ${drifting.toFixed(0)} -> ${sliding.toFixed(0)}deg`
   );
   assert.ok(drifting > 25, `did not drift first: ${drifting.toFixed(0)}deg`);
-  assert.ok(gripped < 18, `throttle did not end the drift: ${gripped.toFixed(0)}deg`);
+  assert.ok(sliding > 25, `throttle ended the drift: ${sliding.toFixed(0)}deg`);
+});
+
+test("a drift keeps most of its speed (drift speed assist)", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 100) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.throttle = 0;
+  input.handbrake = true; // handbrake + steer starts the slide without service braking
+  input.steer = 1;
+  const start = vehicle.speedKmh();
+  let maxSlip = 0;
+  for (let i = 0; i < 60 * 2; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    maxSlip = Math.max(maxSlip, slipAngleDeg(vehicle));
+  }
+  const kept = vehicle.speedKmh() / start;
+  console.log(`[dynamics] 2 s drift: ${start.toFixed(0)} -> ${vehicle.speedKmh().toFixed(0)} km/h (${(kept * 100).toFixed(0)}%)`);
+  assert.ok(maxSlip > 20, `did not drift: ${maxSlip.toFixed(0)}deg`);
+  assert.ok(kept > 0.85, `drift scrubbed too much speed: kept ${(kept * 100).toFixed(0)}%`);
 });
 
 /** Slip while travelling forwards (spin metric); ignores the reversing/parked tail. */

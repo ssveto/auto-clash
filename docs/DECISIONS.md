@@ -699,6 +699,113 @@ Running log of decisions and open issues. Update this at the end of every sessio
   tests** green, typecheck and build clean. Feel still wants a human pass (the drift reaches the
   60° cap at speed, which is the largest knob to re-tune).
 
+## 2026-10-09 — grip-limited drift (supersedes D087's trigger)
+
+- **D088** D087 made every steer input above 25 km/h a drift, so the car felt like ice at 50 km/h:
+  a half turn broke the rear loose and the yaw target rotated the nose regardless of grip. Replaced
+  with a **physical trigger**, as in racing tyre models (slip angle → grip peak): `updateDrift` starts
+  a drift only when (a) speed ≥ `driftMinSpeed` (40 km/h) and (b) the largest rear-wheel slip angle
+  (measured last step, `rearSlipDeg`) exceeds `driftEntrySlipDeg` (9°), or the driver brakes hard
+  (`driftBrakeInput` 0.7) while steering (`driftBrakeSteer` 0.5). An active drift holds until the
+  rear slip falls under `driftExitSlipDeg` (4°); the two thresholds stop it chattering at the edge.
+  Rear grip still fades with `driftFadeSeconds` (0.2 s). **Angular steering** now adds yaw only when
+  steering into the slide (`into = max(0, steer·dir)`), so steering away or off lets the slide carry
+  on under its own grip rather than being steered. The yaw target is still `speed / driftRadius`
+  (20 m), capped at `driftMaxYawRate`. Removed: `driftSteerDeadzone`, `driftTightenGain`. Measured:
+  50 km/h half turn slides **1°**, full lock **6°** (was ~60° on any steer); a full-lock 100 km/h
+  turn still drifts (~63°, by the trigger); jitter 0.17° per step; the slip cap (60°) still holds.
+  Tests: "ordinary cornering at 50 km/h keeps full grip" replaces the below-speed test; **54 host
+  tests** green. Feel still wants a hands-on pass; the thresholds are the knobs to re-tune.
+
+## 2026-10-09 — slip-angle drift control
+
+- **D089** The speed-based yaw assist (D087/D088) and the grip recovery window (B) could not hold a
+  drift: the nose kept rotating from momentum, so the slide overshot to the cap and then unwound
+  (14–54° oscillation when tuned tighter), and the player "lost control". Replaced with a
+  **slip-angle controller** in `applyDriftControl`. Slide angle `β` = heading − travel direction
+  (both as yaw angles about +Y). The wanted angle is `−dir · (driftHoldDeg + driftSteerSlipDeg · steer·dir)`,
+  so steering into the slide asks for more angle (tighter), steering away for less (wider, not cancelled).
+  The nose's wanted yaw rate is the travel direction's own turn rate (feed-forward, finite difference)
+  plus `driftSlipGain` · (wanted − β), applied through `driftYawGain` as a torque impulse. Only
+  active while drifting (`amount`, and the recovery taper). Drift **ends on releasing the steering**
+  (`driftSteerDeadzone` 0.2), as the user asked, with the `driftFadeSeconds` fade; the slip exit
+  (`driftExitSlipDeg`) still applies. Removed: `driftRadius`, `driftMaxYawRate`, the speed-based yaw
+  target. Measured: throttle+turn peak **43°** (was 63°), sustained hold **19–43°**, jitter 0.17°/step,
+  the 60° cap still a backstop. Counter-steer test threshold 20° → 12°, cap 45°, because steering away
+  targets ~15°. **54 host tests** green. **Open:** a 5 s drift with no throttle bled speed from 100 to
+  9 km/h: the sideways tyre force at a 25–40° slide acts as a brake along the travel direction. This
+  needs a drift speed-preservation decision (see Open issues).
+
+- **D090** Drift speed assist, the fix for the speed loss D089 left open. A sideways tyre force at a
+  wide slide brakes the car along its travel (100 → 9 km/h in 5 s of holding a slide). `applyDriftSpeedAssist`
+  now applies a forward force along the horizontal velocity while drifting: `mass · driftSpeedAssistGain
+  · deficit`, capped at `driftSpeedAssistMaxForce` (9 kN) and scaled by `driftAmount`. The reference is the
+  speed at drift entry (`driftSpeedRef`), and the assist only acts below it, so it can't add speed. Gain
+  6/s (was 2/s, too weak: kept 78%). Measured: a 2 s coasting slide at 100 km/h keeps **90%** of its speed
+  (test "a drift keeps most of its speed"). **55 host tests** green. Margin to watch: the release test
+  recovers to 14° against its 15° limit.
+
+- **D091** "Plastic, on ice" feel at speed. Measured steady lateral acceleration at speed: at 80–100
+  km/h a 30% stick input already gave **1.2–1.3 g** and full lock **3.5–4.3 g**, far above the tyres'
+  1.55 g. The cause was the steering lock: the old linear factor (`steerSpeedLimit` / `minSteerFactor`)
+  left ~10° of lock at 100 km/h, so the car turned far harder than its grip. Replaced with a
+  **lateral-g limit**: `lock = atan(maxLateralG · g · wheelbase / v²)`, clamped to `[steerMinDeg 2°, maxSteerDeg]`.
+  `maxLateralG` 1.4 g gives a 15 m radius at 50 km/h (test: 5–16 m). Consequences: steering alone no longer
+  slides the car at speed (the lateral demand stays under grip), so slides start from **braking** into a turn
+  or the **handbrake** + steer (the handbrake is now a drift trigger again, while steering). Tests that
+  started drifts with steering alone now use brake/handbrake. A slide at ~44° takes **~1.2 s** to regrip after
+  the wheel is released (the old test wanted 1 s). **55 host tests** green. Feel is still unverified by hand.
+
+- **D092** Braking into a turn at speed broke the car loose. The brake trigger added in D088 (hard brake
+  + steer starts a drift) dropped the rear grip, so a 100 km/h brake-and-turn slid to ~44° and the car
+  lost only ~5 km/h in 1.5 s. Two fixes: **(1) the brake trigger is removed.** Only the tyres' own grip limit
+  (`driftEntrySlipDeg`) or the handbrake + steer starts a slide, so braking into a turn stays planted
+  (slip 2.4°, test "braking into a turn at 100 km/h keeps the car planted"). Removed `driftBrakeInput`.
+  **(2) The drift speed assist (D090) is off while braking.** It pulled toward the 100 km/h entry speed
+  and fought the brakes. The steering reserve (`steerFrictionReserve` 0.5) still limits braking at full lock
+  (100 → 55 km/h in 1.5 s, versus 100 → 38 at half lock). That's the "heavy" trade-off, tunable by
+  `steerFrictionReserve`. Tests that started drifts with the brake now use the handbrake. **56 host tests**
+  green. The handbrake slide regrips in ~1.2 s after release.
+
+- **D093** Braking felt weak, and the car moved sideways too fast when braking into a turn; steering felt
+  heavy at speed. Measured: at 100 km/h a 30% stick gave only 0.13 rad/s (~0.4 g), and braking was pinned
+  at ~28 m by grip. Changes: **(1)** `steerMinDeg` floor 2° → 5° (stick response at speed roughly doubles:
+  0.13 → 0.24 rad/s). **(2)** New **yaw grip limit** (`applyYawGripLimit`): ω ≤ `maxLateralG`·g / v, lowered by
+  `brakeYawCut` 0.3 at full brake, so braking makes the car heavier, and the nose can't whip round at speed.
+  Off during a drift (the slip controller owns yaw). **(3)** `steerFrictionReserve` 0.5 → 0.4 (more brake
+  while turning: brake + full lock 35 m, was ~40 m). **(4)** Grip stays 1.55 g → **raised to 1.9 g** and the
+  centre of mass lowered −0.33 → −0.45 so the car brakes shorter (100 → 0 in 24.6 m, was 28) without rolling.
+  A first attempt at 2.0 g with the old centre of mass **rolled the car over (177°)**, so the centre of mass
+  had to move too. **(5)** Drift speed assist gain 6 → 9, max force 9 → 12 kN (keeps 93% over 2 s). Tests:
+  the sustained-drift peak bound 45° → 50° (entry overshoot ~46°; the 60° cap is the backstop). **56 host
+  tests** green. Caveat: steering at 100 km/h is still lighter-than-before but not as twitchy as at 50 km/h
+  (grip-limited); feel is still unverified by hand. **Final values** (supersede the D091 numbers): `maxLateralG`
+  1.4 → **1.7** (steering lock and yaw limit; the 50 km/h radius is 12.6 m, inside the 5–16 m test range).
+
+- **D094 (reverted in D095)** Tried a gentle rear-grip cut under brake × steer (`brakeRearCut` 0.25) for a
+  "little drift" when braking into a turn. At 100 km/h the slide peaked at ~15°, but it built only after
+  the car slowed, passed the 9° drift-entry threshold, and then overshot. The user found it either too
+  little or too much, arriving too late, so it was reverted.
+- **D095** Revert of D094: `brakeRearCut`, its test change and its docs are removed. Braking into a turn is
+  back to D092 behaviour (slip < 12°, planted). **56 host tests** green. Braking into a turn is now almost
+  slide-free. The open question is a slide that starts on time and at a controllable size; the next attempt
+  should act on entry, not on the slide's build-up.
+
+- **D096** User request: a **140 km/h speed limit**, slightly **quicker steering**, and a **more
+  interactive car** that slows down when you lift off. **(1) Top speed** `maxSpeed` 47 → **39 m/s
+  (140.4 km/h)** and `nitroMaxSpeed` 54 → **46 m/s (166 km/h)**; this reinstates the D059 cap and
+  supersedes the D072 raise (170/195). **(2) Steering** `steerMinDeg` 5 → **6** (a touch more
+  high-speed authority, the D093 lever) and `steerResponse` 8 → **10** (the wheel reaches the lock
+  sooner), with `maxLateralG` raised 1.7 → **1.9 g** (at the 1.9 g tyre grip, so the 50 km/h radius
+  tightens 12.6 → 11.6 m). **(3) Coast-down restored** (supersedes D082's "coast without slowing"):
+  `rollingResistance` 0 → **400 N** and `dragCoefficient` 0 → **1.8**, so releasing the throttle
+  now brakes the car (~10 km/h over 2 s from 100 km/h). The engine is still cut at the cap and the
+  `speedLimiterGain` still holds top speed. Measured: 0–100 4.12 s, top **140**, nitro **166**,
+  r@50 11.6 m, brake 100→0 **23.1 m**, coast 98→88 km/h in 2 s, hard-turn roll 5.1°. `handling.test.ts`
+  coast test updated to assert the car *does* slow (was "keeps rolling"). **56 host tests** green.
+  Note: source edits only reach the browser after `npm run build` (the `/game/` page loads
+  `host/dist/main.js`).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

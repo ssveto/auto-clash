@@ -75,7 +75,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (52 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (56 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -101,21 +101,31 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   **−Z**; engine/steering sign lives in `vehicle.ts` and is regression-tested — don't flip it.
   Brakes are sized above the grip limit (stop ≈ 26 m from 100) and `steerFrictionReserve` holds back
   part of each wheel's grip while steering (drive *and* brake) so the car still turns instead of
-  plowing. **Drift is steering-driven (CTR-style, D087):** steering above `driftMinSpeed` (25 km/h)
-  ramps `driftAmount` up, dropping rear lateral grip to `driftGripScale` (0.3); releasing the steering
-  fades it out over `driftFadeSeconds`. While drifting, `applyAngularSteering` drives the nose toward
-  a steer-set yaw rate (torque impulses, never `setRotation`): steering into the slide tightens the
-  arc, steering away widens it. The throttle does **not** end a drift. **Spinning is impossible**:
+  plowing. **Yaw grip limit (D093/D096):** the nose can't rotate faster than `maxLateralG` (1.9 g)·g / v
+  (lowered by `brakeYawCut` while braking), so the car stays planted when you brake and turn. **Grip and
+  centre of mass are coupled:** tyre grip 1.9 g is only safe with `centerOfMassOffset` −0.45; 2.0 g with
+  the old −0.33 rolled the car over (D093). **Steering lock follows a lateral-g limit (D091, now `maxLateralG`):** the lock that keeps
+  sideways force under that limit shrinks with 1/v², so at speed a small input can't demand more grip
+  than the tyres have (the old linear factor let a 30% input reach 1.3 g at 100 km/h). Slides at speed
+  now start from braking or the handbrake, not from steering alone. **A drift is physical, not input-driven (D088):** it starts above `driftMinSpeed`
+  (40 km/h) when the rear tyres pass `driftEntrySlipDeg` (9°) of slip, or when the handbrake is pulled
+  with steering (braking alone never starts one, D092). Then rear lateral grip drops to `driftGripScale` (0.3) and fades
+  back over `driftFadeSeconds`. Letting go of the steering (`driftSteerDeadzone`) ends a drift. Ordinary
+  cornering keeps full grip. While drifting, `applyDriftControl` holds a **slip angle** (D089): steering
+  sets the wanted angle (`driftHoldDeg` 25° ± `driftSteerSlipDeg` 10°) and yaw torque (never
+  `setRotation`) drives the nose toward it, with the travel direction's own turn rate as feed-forward.
+  A drift speed assist (`applyDriftSpeedAssist`, D090) pulls the car back toward its entry speed. The
+  throttle does **not** end a drift. **Spinning is impossible**:
   `applySlipCap` limits the chassis slip to `maxSlipDeg` (60°) with a yaw torque — do not remove it.
-  The car **coasts
-  without slowing** (drag/engine-braking are 0); top speed is held by `speedLimiterGain` above the cap
-  (`enginePower` 300 kW → ~170/195 km/h; supersedes D059).
+  The car **slows when the throttle is released** (restored in D096: `rollingResistance` 400 N +
+  quadratic `dragCoefficient` 1.8, ~10 km/h over 2 s at 100 km/h); top speed is held by
+  `speedLimiterGain` above the cap (`enginePower` 300 kW → ~140/166 km/h; D096 supersedes D072/D059).
 - **Rapier user forces persist across steps** — the vehicle resets forces/torques each step and
   applies impulses (force × dt). The suspension damper is clamped to push-only; ground beyond a
   wheel's reach is airborne, else it can launch the car at speed.
 - Brake-vs-reverse must use **signed** forward speed (`forwardSpeed()`), not speed magnitude, or
-  reverse stalls the instant it starts rolling back. Rolling resistance + engine braking + drag
-  slow the car when the throttle is released (D056/D066).
+  reverse stalls the instant it starts rolling back. Rolling resistance + aero drag slow the car when
+  the throttle is released (D056/D096).
 - `@dimforge/rapier3d-compat` inlines its wasm → the bundle is ~5.5 MB.
 - `host/content/` is git-ignored; tracks come from `tools/osm`.
 
