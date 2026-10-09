@@ -400,6 +400,18 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `host/test/dynamics.test.ts` locks in the stable suspension, the no-launch guarantee, and the nitro
   boost: **38 host tests**, all green.
 
+## 2026-10-09 — tools/osm: genroute helper
+
+- **D067** Added `osmconv genroute`: generate a **twisty closed route** from the drivable road
+  graph and write it as a route GeoJSON (`route_geojson`-compatible, `is_closed_loop`). It searches
+  for a compact **simple** cycle via two node-disjoint randomised shortest paths between a nearby
+  node pair, keeps the best by corner count / enclosed area / target length, then decimates short
+  segments and **rotates the loop so start/finish sits on the longest clear straight** (otherwise
+  cars spear the first wall). Deterministic per seed, stdlib-only. It is a convenience for spinning
+  up technical circuits (`paris_cite` was produced this way); it is **not** a substitute for a
+  curated layout. CLI: `--osm --center lat,lon --radius --min/-max length --name --out`.
+  Tests: `tools/osm/tests/test_generate.py` (synthetic grid).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -412,4 +424,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
   richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
-- Track select is in (`/game/` menu, D062); **more curated tracks** (and a car select) are future work.
+- Track select is in (`/game/` menu, D062); **more curated tracks** (and a car select) are future
+  work. `osmconv genroute` (D067) generates technical loops; a **curated** circuit (e.g. the
+  Formula E Circuit des Invalides, or the real Linas-Montlhéry from OSM `highway=raceway`) is the
+  next content step.
