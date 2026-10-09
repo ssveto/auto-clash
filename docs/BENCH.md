@@ -1,5 +1,10 @@
 # Phase 3B — Web performance measurement pass
 
+> **Scope note:** this rig belongs to the **archived Godot build** (`game/`, served at
+> `/godot/`). The primary host is now three.js (`host/`), which has its own FPS/frame-time HUD
+> and the `?players` / `?scale` / `?track` URL params. The **thresholds below still apply to
+> both hosts**; the recorded matrix in §4 was measured on the Godot build.
+
 Goal: decide whether the **Compatibility (WebGL2) web build** can hold a playable frame rate for
 **4-player split-screen** on the Banja Luka slice, and find the knobs that get it there — with
 numbers instead of guesses.

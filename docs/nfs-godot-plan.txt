@@ -1,4 +1,12 @@
 ﻿Phone-Controlled Split-Screen Racer (Godot 4 + NFS III Assets): Execution Plan
+
+=============================================================================
+HISTORICAL — SUPERSEDED BY docs/PLAN.md
+This was the original Godot-host, NFS-asset draft. The project is now browser-first
+(three.js + Rapier host, OpenStreetMap city content). Keep for context only; do not
+follow it. Current roadmap and status: docs/PLAN.md
+=============================================================================
+
 Corrections to the draft plan
 Fix these first, because each one would otherwise cost you a session.
 1. Socket.IO is not plain WebSocket. Godot's WebSocketPeer can't speak the Socket.IO protocol. Use the plain ws library on the relay and a small JSON protocol of your own. You can use TypeScript with ws on both the relay and the phone page.

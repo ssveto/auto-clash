@@ -24,16 +24,22 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   (git-ignored) and is loaded by the host with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
+**Status, roadmap and next steps live in `docs/PLAN.md`.** The current gate is a browser
+check of the city track, then a 4-player perf + handling tuning pass.
+
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
 
 ## Sources of truth
 
-- `docs/nfs-godot-plan.txt` — the execution plan and roadmap (Phases 0–4), directory
-  layout, stack choices, and session rules. Read this first.
+- `docs/PLAN.md` — **current roadmap, status and next steps. Read this first.**
 - `docs/PROTOCOL.md` — binding contract for relay ⇄ host ⇄ controller messages.
 - `docs/CONTENT_FORMAT.md` — binding contract for car/track loading (`glb` + JSON sidecar).
-- `docs/DEPLOY.md` — browser-first LAN serving (relay serves `/`, `/game/`, `/ws`).
-- `docs/BENCH.md` — Phase 3B web performance measurement pass (the bench rig and thresholds).
+- `docs/DEPLOY.md` — LAN serving (relay serves `/`, `/game/`, `/godot/`, `/ws`).
+- `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
+- `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
+  still apply).
+- `docs/DECISIONS.md` — decision log (D001–D039).
+- `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
 change the doc first, then the code. Never silently deviate. Breaking protocol changes bump
@@ -43,7 +49,7 @@ change the doc first, then the code. Never silently deviate. Breaking protocol c
 
 `/docs` · `/host` (three.js + Rapier, primary) · `/relay` (Node + TS + `ws`) ·
 `/controller` (TS + esbuild) · `/game` (Godot 4.7, archived) · `/tools/nfs` (Python, deferred) ·
-`/tools/osm` (Python, planned).
+`/tools/osm` (Python, stdlib-only).
 
 ## Verifying host changes
 
@@ -59,6 +65,15 @@ npm run build     # esbuild bundle -> host/dist/main.js
 
 WebGL rendering and split-screen layout need a real browser: serve via the relay and open
 `/game/`. There is no headless GPU here, so rendering bugs only show up in the browser.
+
+### Host gotchas
+
+- The served host is **network mode by default** (it hosts a room). Add `?local=1` for
+  keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`.
+- Rapier's vehicle forward axis is **+Z** while our car forward is **−Z**, so engine force and
+  steering are negated in `src/physics/vehicle.ts` (regression-tested — don't flip it back).
+- `@dimforge/rapier3d-compat` inlines its wasm → the bundle is ~5.5 MB.
+- `host/content/` is git-ignored; tracks come from `tools/osm`.
 
 ## Verifying the OSM converter
 

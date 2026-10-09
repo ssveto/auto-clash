@@ -1,7 +1,23 @@
 # DECISIONS.md
 
-Running log of decisions and open issues. Update this at the end of every session
-(see the session rules in `docs/nfs-godot-plan.txt`).
+Running log of decisions and open issues. Update this at the end of every session.
+**Current roadmap, status and next steps: `docs/PLAN.md`.**
+
+## Handoff snapshot (read this first in a new session)
+
+- **Architecture:** browser host `host/` (three.js + Rapier, 4 scissored viewports, one chase
+  camera per player) ⇄ relay `relay/` (rooms + static server) ⇄ phone `controller/`.
+  Offline: `tools/osm/` turns OSM into `CONTENT_FORMAT.md` track content in `host/content/`.
+- **Where things are:** Phase 0–2 complete; the host was migrated from Godot web to
+  three.js + Rapier; the OSM converter and host track loader are implemented. Godot is
+  archived (served at `/godot/`).
+- **Verified:** relay 19 tests, host 3 physics tests, osm 1 synthetic test; a real Banja Luka
+  extract produced a 2.5 km loop / 926 buildings and served over the relay.
+- **Next gate (needs a browser):** confirm `?track=banja_luka&local=1` renders and drives,
+  then measure 4-player FPS and tune Rapier handling. See `docs/PLAN.md` → Phase C.
+- **Do not regress:** the Rapier forward-axis sign fix (engine/steering negated in
+  `host/src/physics/vehicle.ts`); the `?local=1` switch for keyboard mode; no real-time
+  shadows in split-screen.
 
 ## 2026-10-09 — Phase 0: repo, contracts, skeleton
 

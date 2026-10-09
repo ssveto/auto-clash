@@ -1,0 +1,132 @@
+# PLAN.md — City Racer (browser-first)
+
+**This is the current roadmap.** `docs/nfs-godot-plan.txt` is the original draft plan and is
+now **historical** (it assumed a Godot host and an NFS asset pipeline); keep it for context
+only. Where they disagree, this file and the contracts win.
+
+## Vision
+
+A couch multiplayer racer that runs in a **desktop browser**: four players, each with their
+own chase camera (4-up split-screen), driving phone-controlled cars around a **real city
+circuit** converted from OpenStreetMap. Tracks are short (2–3 km) loops; the goal is a
+**recognisable route** (streets + a few landmarks), not a full-city simulation. Multiple
+tracks eventually.
+
+Target hardware is modest (Intel i5 6th/8th gen, integrated graphics, 8 GB RAM), so the
+design is **WebGL2-first** (WebGPU is not assumed), with no real-time shadows, merged/LOD
+geometry, and a small per-frame draw budget.
+
+## Architecture
+
+```
+Browser host  (host/)      three.js renderer + Rapier physics, N scissored viewports
+      │  wss:// (host role)
+Relay         (relay/)     rooms, validation, rate limiting, static file server
+      │  wss:// (controller role)
+Phone         (controller/) tilt steering + touch pedals
+```
+
+Offline content path (engine-neutral):
+
+```
+OSM extract ──tools/osm──► track.glb + track_collision.glb + track.json ──► host/content/<id>/
+                            (docs/CONTENT_FORMAT.md)
+```
+
+The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by engine choices.
+
+## Component map
+
+| Path | Role | Stack | Tests |
+|---|---|---|---|
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (3) |
+| `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
+| `controller/` | Phone controller | TS, esbuild | typecheck |
+| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (1) |
+| `game/` | Godot host, **archived** | Godot 4.7 GDScript | headless smoke |
+| `tools/nfs/` | NFS pipeline, **deferred** | Python | — |
+
+## Status
+
+**Done and verified (headless/Node):**
+
+- Relay core: rooms, slots, reconnect, validation, rate limiting (19 tests).
+- Phone controller: tilt steering (orientation-aware, calibrate/deadzone/expo), touch pedals,
+  reconnect with `resumeToken`.
+- Host: three.js renderer (N scissored viewports), Rapier `DynamicRayCastVehicleController`
+  (3 Node tests), input/router/net/HUD, procedural arena.
+- OSM converter (stdlib) + host track loader. Verified on a real Banja Luka extract:
+  auto-loop found a **2.5 km** loop with **926 buildings**; valid `col_road_01` /
+  `col_off_ground` collision GLBs; served 200 through the relay.
+- Keyboard driving and direction signs fixed (`?local=1`); FPS HUD added.
+
+**Unverified — needs a real browser (the current gate):**
+
+- Host rendering and the **city track** (`?track=banja_luka`) in a browser.
+- 4-player city frame rate; Rapier `trimesh` collider build time.
+- Rapier vehicle **handling feel** (arcade tuning, drift, anti-flip).
+- Phone end-to-end over TLS on real iOS/Android devices.
+
+## Roadmap
+
+**Phase C — verify + tune the city host**
+1. Browser-verify `?track=banja_luka&local=1`: spawn on the road, no fall-through/snagging.
+2. Bench 4-player city FPS (`?players=1` vs `?players=4`); add metrics to the HUD if needed.
+3. Rapier handling tuning pass (`host/src/physics/vehicle_tuning.ts`).
+4. Check `trimesh` collider build time; consider a worker if the main thread is bound.
+
+**Phase D — more tracks + track select**
+5. Per-route configs in `tools/osm/configs/` (prefer explicit `route_ways` over `auto_loop`).
+6. Track-select UI + loading screen; `host/content/<id>/` layout is already in place.
+7. Detail pass: road markings, building textures/landmark curation.
+
+**Phase E — gameplay**
+8. Race rules from `track.json`: checkpoints, lap counting, positions, countdown, results.
+9. Optional: police AI, pickups, effects, phone vibrate events (protocol already supports
+   `event`).
+
+**Phase F — polish**
+10. QR join flow, lobby, car select.
+11. Real-device phone pass over TLS.
+
+## How to run / verify
+
+```sh
+# host
+cd host && npm install && npm run typecheck && npm test && npm run build
+
+# converter (stdlib, no pip)
+cd tools/osm && python -m unittest discover -s tests
+python -m osmconv fetch --bbox 44.770,17.180,44.778,17.192 --out city.json
+python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka
+
+# relay (serves /  /game/  /godot/  /ws)
+cd relay && npm install && npm test && npm run build
+TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm start
+
+# browser
+#   host:   http://localhost:8443/game/?track=banja_luka&local=1
+#   phone:  https://<lan-ip>:8443/?room=CODE   (needs TLS, see docs/HTTPS.md)
+```
+
+## Gotchas (hard-won — do not rediscover)
+
+- The served host is **network mode by default** (hosts a room). Use `?local=1` for keyboard.
+  Other params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`.
+- **Rapier's vehicle forward axis is +Z, our car forward is −Z**, so engine force and steering
+  angle are negated in `host/src/physics/vehicle.ts` (regression-tested).
+- `@dimforge/rapier3d-compat` inlines its wasm → the host bundle is ~5.5 MB (acceptable).
+- No pip/numpy in the dev environment: **`tools/osm` is stdlib-only by design.** A minimal
+  hand-written GLB writer lives in `tools/osm/osmconv/gltf.py`.
+- Godot (archived) needs `godot --headless --path game --import` before headless runs, or new
+  `class_name` scripts are invisible.
+- Generated content is git-ignored: `host/content/` and `game/content/nfs/`.
+- There is **no headless GPU** here; rendering only verifies in a real browser.
+- WebGL2 is the floor; do not assume WebGPU (Skylake iGPU).
+
+## Open decisions
+
+- Route selection: `auto_loop` (convenient, heuristic) vs explicit `route_ways` (deliberate).
+- Building detail/textures and landmark curation level.
+- Whether to move Rapier physics into a Web Worker.
+- Whether 4-up split stays the target or a 2-up/shared fallback is offered per machine.

@@ -1,7 +1,8 @@
 # CONTENT_FORMAT.md (v1)
 
-How the Godot game loads cars and tracks. Placeholder content and NFS-converted content use the **same** format,
-so the game never knows where content came from. The game must run with placeholder content alone.
+How the host loads cars and tracks. Placeholder content, OSM city content (see
+[`tools/osm/`](../tools/osm/README.md)) and NFS-converted content use the **same** format,
+so the host never knows where content came from. The host must run with placeholder content alone.
 
 ## 1. Conventions
 

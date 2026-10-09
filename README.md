@@ -2,11 +2,11 @@
 
 Local multiplayer arcade racer. A **browser host** (three.js + Rapier) renders 4-player
 split-screen; phones act as tilt/button controllers; a small Node WebSocket relay connects
-them. An offline Python tool (planned) turns OpenStreetMap data into city routes.
+them. An offline Python tool converts OpenStreetMap data into city routes.
 
-> **Status: Phase 3 pivot** — the browser host is migrating from the Godot web export to a
-> three.js + Rapier app in `host/`. Godot is archived as a reference/fallback. See
-> [`docs/DEPLOY.md`](docs/DEPLOY.md) and [`docs/nfs-godot-plan.txt`](docs/nfs-godot-plan.txt).
+> **Status: browser host live; city tracks working.** Host is three.js + Rapier (`host/`);
+> Godot is archived as a fallback. Roadmap and status: [`docs/PLAN.md`](docs/PLAN.md).
+> Serving: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Layout
 
@@ -99,6 +99,7 @@ keyboard). See [`tools/osm/README.md`](tools/osm/README.md).
 
 ## Contracts
 
+- [`docs/PLAN.md`](docs/PLAN.md) — current roadmap, status and next steps.
 - [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — relay ⇄ host ⇄ controller wire protocol (v1).
 - [`docs/CONTENT_FORMAT.md`](docs/CONTENT_FORMAT.md) — car/track content format (`glb` + JSON).
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — running log of decisions and open issues.
