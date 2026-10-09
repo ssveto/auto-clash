@@ -1,5 +1,5 @@
 import type { TrackManifestEntry } from "../content/manifest";
-import type { HostConfig } from "../config";
+import type { HostConfig, QualityPreset, TimeOfDay } from "../config";
 
 /** The subset of settings the main menu controls. Everything else in `HostConfig` is left
  *  untouched (URL defaults / tuning constants). */
@@ -9,6 +9,8 @@ export interface MenuSelection {
   playerCount: number;
   forceLocal: boolean;
   renderScale: number;
+  quality: QualityPreset;
+  timeOfDay: TimeOfDay;
 }
 
 /** Pure: fold menu selections onto a base config. Kept DOM-free so it can be unit-tested. */
@@ -18,6 +20,11 @@ export function selectionToConfig(base: HostConfig, selection: MenuSelection): H
 
 /** Render-scale stops offered in the menu (the URL `?scale` accepts any value 0 < s <= 2). */
 export const SCALE_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5] as const;
+
+interface TrackChoice {
+  id: string;
+  path: string;
+}
 
 function addOption(select: HTMLSelectElement, value: string, label: string): void {
   const option = document.createElement("option");
@@ -36,61 +43,85 @@ function selectValue(select: HTMLSelectElement, value: string): void {
   }
 }
 
-/** Pre-game overlay: pick a track / player count / mode / render scale, then Start.
- *  Boots the game in place (no reload) — `open()` resolves with the chosen config. */
+/** Pre-game overlay: pick a track / players / mode / render scale / quality / time of day, then
+ *  Start. Boots the game in place (no reload) — `open()` resolves with the chosen config. */
 export class Menu {
   private readonly root: HTMLDivElement;
   private readonly base: HostConfig;
-  private readonly trackSelect: HTMLSelectElement;
-  private readonly playersSelect: HTMLSelectElement;
-  private readonly modeSelect: HTMLSelectElement;
+  private readonly trackList: HTMLDivElement;
+  private readonly playersGroup: HTMLDivElement;
+  private readonly modeGroup: HTMLDivElement;
   private readonly scaleSelect: HTMLSelectElement;
+  private readonly qualitySelect: HTMLSelectElement;
+  private readonly timeSelect: HTMLSelectElement;
   private readonly status: HTMLDivElement;
   private readonly startButton: HTMLButtonElement;
+  private choice: TrackChoice;
+  private playerCount: number;
+  private forceLocal: boolean;
   private resolve: ((config: HostConfig) => void) | null = null;
 
   constructor(base: HostConfig, tracks: TrackManifestEntry[]) {
     this.base = base;
+    this.choice = { id: base.trackId, path: base.trackPath };
+    this.playerCount = base.playerCount;
+    this.forceLocal = base.forceLocal;
+
     this.root = document.createElement("div");
     this.root.className = "menu";
     this.root.innerHTML = `
       <form class="menu-panel">
-        <h1>City Racer</h1>
-        <p class="menu-sub">Pick a track and players, then start.</p>
-        <label>Track<select data-field="track"></select></label>
-        <label>Players<select data-field="players"></select></label>
-        <label>Mode<select data-field="mode"></select></label>
-        <label>Render scale<select data-field="scale"></select></label>
-        <button data-field="start" type="submit">Start</button>
+        <header class="menu-head">
+          <h1>City Racer</h1>
+          <p class="menu-sub">Couch multiplayer — pick a circuit and start the grid.</p>
+        </header>
+        <section class="menu-section">
+          <h2>Circuit</h2>
+          <div class="menu-tracks" data-field="tracks"></div>
+        </section>
+        <section class="menu-section menu-options">
+          <div class="menu-option">
+            <h2>Players</h2>
+            <div class="menu-seg" data-field="players"></div>
+          </div>
+          <div class="menu-option">
+            <h2>Mode</h2>
+            <div class="menu-seg" data-field="mode"></div>
+          </div>
+          <label class="menu-field">Render scale<select data-field="scale"></select></label>
+          <label class="menu-field">Quality<select data-field="quality"></select></label>
+          <label class="menu-field">Time of day<select data-field="time"></select></label>
+        </section>
+        <button data-field="start" type="submit">Start race</button>
         <div class="menu-status" data-field="status"></div>
       </form>`;
-    this.trackSelect = this.query<HTMLSelectElement>('[data-field="track"]');
-    this.playersSelect = this.query<HTMLSelectElement>('[data-field="players"]');
-    this.modeSelect = this.query<HTMLSelectElement>('[data-field="mode"]');
+
+    this.trackList = this.query<HTMLDivElement>('[data-field="tracks"]');
+    this.playersGroup = this.query<HTMLDivElement>('[data-field="players"]');
+    this.modeGroup = this.query<HTMLDivElement>('[data-field="mode"]');
     this.scaleSelect = this.query<HTMLSelectElement>('[data-field="scale"]');
+    this.qualitySelect = this.query<HTMLSelectElement>('[data-field="quality"]');
+    this.timeSelect = this.query<HTMLSelectElement>('[data-field="time"]');
     this.status = this.query<HTMLDivElement>('[data-field="status"]');
     this.startButton = this.query<HTMLButtonElement>('[data-field="start"]');
 
-    addOption(this.trackSelect, "", "Arena (no track)");
-    for (const track of tracks) {
-      addOption(this.trackSelect, track.id, track.name);
-      this.trackSelect.options[this.trackSelect.options.length - 1].dataset.path = track.path;
-    }
-    selectValue(this.trackSelect, base.trackId);
-
-    for (let count = 1; count <= 4; count += 1) {
-      addOption(this.playersSelect, String(count), String(count));
-    }
-    selectValue(this.playersSelect, String(base.playerCount));
-
-    addOption(this.modeSelect, "network", "Network room (phones)");
-    addOption(this.modeSelect, "local", "Local (keyboard / gamepad)");
-    selectValue(this.modeSelect, base.forceLocal ? "local" : "network");
+    this.buildTracks(tracks);
+    this.buildPlayers();
+    this.buildMode();
 
     for (const scale of SCALE_OPTIONS) {
       addOption(this.scaleSelect, String(scale), `${Math.round(scale * 100)}%`);
     }
     selectValue(this.scaleSelect, String(base.renderScale));
+
+    addOption(this.qualitySelect, "low", "Low");
+    addOption(this.qualitySelect, "medium", "Medium");
+    addOption(this.qualitySelect, "high", "High");
+    selectValue(this.qualitySelect, base.quality);
+
+    addOption(this.timeSelect, "day", "Day");
+    addOption(this.timeSelect, "dusk", "Dusk");
+    selectValue(this.timeSelect, base.timeOfDay);
 
     this.query<HTMLFormElement>(".menu-panel").addEventListener("submit", (event) => {
       event.preventDefault();
@@ -106,18 +137,74 @@ export class Menu {
     return element;
   }
 
+  private buildTracks(tracks: TrackManifestEntry[]): void {
+    const choices: Array<{ id: string; path: string; name: string; note: string }> = [
+      { id: "", path: "", name: "Arena", note: "practice" },
+      ...tracks.map((track) => ({ id: track.id, path: track.path, name: track.name, note: track.id })),
+    ];
+    for (const choice of choices) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "menu-track";
+      card.innerHTML = `<span class="menu-track-name"></span><span class="menu-track-note"></span>`;
+      card.querySelector(".menu-track-name")!.textContent = choice.name;
+      card.querySelector(".menu-track-note")!.textContent = choice.note;
+      card.classList.toggle("selected", choice.id === this.choice.id);
+      card.addEventListener("click", () => {
+        this.choice = { id: choice.id, path: choice.path };
+        for (const other of this.trackList.querySelectorAll(".menu-track")) {
+          other.classList.toggle("selected", other === card);
+        }
+      });
+      this.trackList.append(card);
+    }
+  }
+
+  private buildPlayers(): void {
+    for (let count = 1; count <= 4; count += 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = String(count);
+      button.classList.toggle("selected", count === this.playerCount);
+      button.addEventListener("click", () => {
+        this.playerCount = count;
+        for (const other of this.playersGroup.children) {
+          other.classList.toggle("selected", other === button);
+        }
+      });
+      this.playersGroup.append(button);
+    }
+  }
+
+  private buildMode(): void {
+    const modes: Array<{ local: boolean; label: string }> = [
+      { local: false, label: "Network" },
+      { local: true, label: "Local" },
+    ];
+    for (const mode of modes) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = mode.label;
+      button.classList.toggle("selected", mode.local === this.forceLocal);
+      button.addEventListener("click", () => {
+        this.forceLocal = mode.local;
+        for (const other of this.modeGroup.children) {
+          other.classList.toggle("selected", other === button);
+        }
+      });
+      this.modeGroup.append(button);
+    }
+  }
+
   private submit(): void {
-    const trackId = this.trackSelect.value;
-    const trackPath =
-      trackId === ""
-        ? ""
-        : (this.trackSelect.selectedOptions[0]?.dataset.path ?? trackId);
     const selection: MenuSelection = {
-      trackId,
-      trackPath,
-      playerCount: Number(this.playersSelect.value),
-      forceLocal: this.modeSelect.value === "local",
+      trackId: this.choice.id,
+      trackPath: this.choice.path || this.choice.id,
+      playerCount: this.playerCount,
+      forceLocal: this.forceLocal,
       renderScale: Number(this.scaleSelect.value),
+      quality: this.qualitySelect.value as QualityPreset,
+      timeOfDay: this.timeSelect.value as TimeOfDay,
     };
     this.resolve?.(selectionToConfig(this.base, selection));
   }

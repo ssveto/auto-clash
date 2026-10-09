@@ -51,12 +51,16 @@ test("selectionToConfig overrides only the menu-controlled fields", () => {
     playerCount: 2,
     forceLocal: true,
     renderScale: 0.75,
+    quality: "medium",
+    timeOfDay: "dusk",
   });
   assert.equal(config.trackId, "banja_luka");
   assert.equal(config.trackPath, "banja_luka");
   assert.equal(config.playerCount, 2);
   assert.equal(config.forceLocal, true);
   assert.equal(config.renderScale, 0.75);
+  assert.equal(config.quality, "medium");
+  assert.equal(config.timeOfDay, "dusk");
   // Untouched fields keep their defaults.
   assert.equal(config.physicsHz, base.physicsHz);
   assert.equal(config.camFov, base.camFov);

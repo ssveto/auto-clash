@@ -176,7 +176,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 12. Post FX gated by `quality`: ~~half-res bloom + colour grade~~ **bloom done (D076,
     `quality=high`)**; a colour-grade pass remains.
 13. UI overhaul: ~~per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results~~
-    **done (D077)**; menu redesign remains.
+    **done (D077)**; ~~menu redesign (track cards, quality + time-of-day pickers)~~ **done (D078)**.
 
 **Phase G — polish**
 14. QR join flow, lobby, car select.

@@ -572,6 +572,16 @@ Running log of decisions and open issues. Update this at the end of every sessio
   sub-task. 51 host tests still green; verified by headless screenshots (split-screen panels,
   minimap, countdown, `?debug=1`).
 
+## 2026-10-09 — Phase F: main-menu redesign
+
+- **D078** Rebuilt `/game/`'s start screen (`host/src/ui/menu.ts` + `host/index.html`). The single
+  column of `<select>`s is now a **track-card grid** (Arena + every `content/manifest.json` entry,
+  click-to-select with an accent border), **segmented** player-count and mode controls, and
+  **quality** + **time-of-day** pickers alongside render scale — so the D074/D075/D076 looks are
+  selectable without editing the URL. `MenuSelection`/`selectionToConfig` now carry `quality` and
+  `timeOfDay` (menu test updated). Purely DOM/CSS (the menu is torn down before the game renders,
+  so it costs nothing in-frame). Verified by headless screenshot.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
