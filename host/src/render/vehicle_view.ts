@@ -1,20 +1,94 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Vehicle } from "../physics/vehicle";
 import type { VehicleTuning } from "../physics/vehicle_tuning";
 
-/** Builds and syncs the visual representation of a Vehicle (placeholder body + wheels). */
+const PAINT = 0x2f6fd0;
+const GLASS = 0x0d1620;
+const TRIM = 0x14181f;
+const HEADLIGHT = 0xfff6d0;
+const TAILLIGHT = 0xff1a0a;
+
+/** Per-player body colours (index === player), so split-screen cars are distinguishable. */
+export const PLAYER_COLORS = [0x2f6fd0, 0xe23b3b, 0x2fb45a, 0xf0c020] as const;
+
+const UP = new THREE.Vector3(0, 1, 0);
+const FLAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+
+/** A box whose top face is scaled inward (a coupe greenhouse/wedge) instead of a plain cuboid. */
+function taperedBox(
+  width: number,
+  height: number,
+  length: number,
+  topX: number,
+  topZ: number
+): THREE.BoxGeometry {
+  const geometry = new THREE.BoxGeometry(width, height, length);
+  const position = geometry.getAttribute("position");
+  for (let i = 0; i < position.count; i += 1) {
+    if (position.getY(i) > 0) {
+      position.setX(i, position.getX(i) * topX);
+      position.setZ(i, position.getZ(i) * topZ);
+    }
+  }
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Give every vertex of a geometry one colour so several boxes merge under one vertex-colour mesh. */
+function paint(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const color = new THREE.Color(hex);
+  const count = geometry.getAttribute("position").count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+/** Soft elliptical blob, used as a fake contact shadow (we render no real-time shadows). */
+function makeShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx !== null) {
+    const center = size / 2;
+    const gradient = ctx.createRadialGradient(center, center, 0, center, center, center);
+    gradient.addColorStop(0, "rgba(0, 0, 0, 0.7)");
+    gradient.addColorStop(0.5, "rgba(0, 0, 0, 0.35)");
+    gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Builds and syncs the visual representation of a Vehicle: a low-poly car (paint/glass/trim
+ *  merged into one vertex-coloured mesh, emissive lights) plus a fake contact shadow. */
 export class VehicleView {
   readonly group = new THREE.Group();
-  private readonly wheels: THREE.Mesh[] = [];
+  readonly shadow: THREE.Mesh;
 
-  constructor(private readonly vehicle: Vehicle, tuning: VehicleTuning) {
-    const bodyGeometry = new THREE.BoxGeometry(tuning.bodySize.x, tuning.bodySize.y, tuning.bodySize.z);
-    const body = new THREE.Mesh(
-      bodyGeometry,
-      new THREE.MeshStandardMaterial({ color: 0x2f6fd0, metalness: 0.2, roughness: 0.6 })
-    );
-    this.group.add(body);
+  private readonly wheels: THREE.Mesh[] = [];
+  private readonly shadowMaterial: THREE.MeshBasicMaterial;
+  private readonly wheelRadius: number;
+
+  constructor(
+    private readonly vehicle: Vehicle,
+    tuning: VehicleTuning,
+    bodyColor: number = PAINT
+  ) {
+    this.wheelRadius = tuning.wheelRadius;
+    this.group.add(this.buildShell(tuning, bodyColor), ...this.buildLights(tuning));
 
     const wheelGeometry = new THREE.CylinderGeometry(
       tuning.wheelRadius,
@@ -29,6 +103,80 @@ export class VehicleView {
       this.wheels.push(wheel);
       this.group.add(wheel);
     }
+
+    this.shadowMaterial = new THREE.MeshBasicMaterial({
+      map: makeShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.6,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const width = tuning.bodySize.x * 2.2;
+    const length = tuning.bodySize.z * 1.25;
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(width, length), this.shadowMaterial);
+    this.shadow.renderOrder = 1;
+  }
+
+  /** Add the car and its shadow to the scene (the shadow is not a child of the car, so it stays
+   *  flat on the ground while the body rolls/pitches). */
+  addTo(scene: THREE.Scene): void {
+    scene.add(this.group, this.shadow);
+  }
+
+  /** Body, glass and trim boxes merged into one vertex-coloured mesh. */
+  private buildShell(tuning: VehicleTuning, bodyColor: number): THREE.Mesh {
+    const w = tuning.bodySize.x;
+    const h = tuning.bodySize.y;
+    const l = tuning.bodySize.z;
+    const shell = mergeGeometries([
+      paint(new THREE.BoxGeometry(w, h, l), bodyColor),
+      paint(new THREE.BoxGeometry(w * 0.92, h * 0.7, l * 0.2).translate(0, -h * 0.15, -l * 0.5), bodyColor),
+      paint(new THREE.BoxGeometry(w * 0.72, 0.07, 0.16).translate(0, h * 0.5 + 0.04, l * 0.48), TRIM),
+      paint(taperedBox(w * 0.76, 0.38, l * 0.44, 0.7, 0.62).translate(0, h * 0.5 + 0.19, l * 0.02), GLASS),
+      paint(new THREE.BoxGeometry(w * 0.96, 0.16, l * 0.06).translate(0, -h * 0.2, -l * 0.5), TRIM),
+    ]);
+    if (shell === null) {
+      throw new Error("vehicle_view: failed to merge shell geometry");
+    }
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      metalness: 0.5,
+      roughness: 0.38,
+    });
+    return new THREE.Mesh(shell, material);
+  }
+
+  private buildLights(tuning: VehicleTuning): THREE.Mesh[] {
+    const w = tuning.bodySize.x;
+    const h = tuning.bodySize.y;
+    const l = tuning.bodySize.z;
+    const headGeometry = mergeGeometries([
+      new THREE.BoxGeometry(0.3, 0.12, 0.08).translate(w * 0.32, h * 0.12, -l * 0.5),
+      new THREE.BoxGeometry(0.3, 0.12, 0.08).translate(-w * 0.32, h * 0.12, -l * 0.5),
+    ]);
+    const tailGeometry = mergeGeometries([
+      new THREE.BoxGeometry(0.32, 0.1, 0.06).translate(w * 0.3, h * 0.1, l * 0.5),
+      new THREE.BoxGeometry(0.32, 0.1, 0.06).translate(-w * 0.3, h * 0.1, l * 0.5),
+    ]);
+    if (headGeometry === null || tailGeometry === null) {
+      throw new Error("vehicle_view: failed to merge light geometry");
+    }
+    const headMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: HEADLIGHT,
+      emissiveIntensity: 2.4,
+      roughness: 0.3,
+    });
+    const tailMaterial = new THREE.MeshStandardMaterial({
+      color: 0x2a0503,
+      emissive: TAILLIGHT,
+      emissiveIntensity: 1.6,
+      roughness: 0.4,
+    });
+    return [new THREE.Mesh(headGeometry, headMaterial), new THREE.Mesh(tailGeometry, tailMaterial)];
   }
 
   sync(): void {
@@ -37,6 +185,7 @@ export class VehicleView {
     this.group.position.set(position.x, position.y, position.z);
     this.group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
 
+    let lowest = Number.POSITIVE_INFINITY;
     for (let i = 0; i < this.wheels.length; i += 1) {
       const visual = this.vehicle.wheelVisual(i);
       this.wheels[i].position.set(
@@ -45,6 +194,15 @@ export class VehicleView {
         visual.localPosition.z
       );
       this.wheels[i].rotation.set(visual.rotation, visual.steering, 0);
+      lowest = Math.min(lowest, position.y + visual.localPosition.y - this.wheelRadius);
     }
+
+    // Fake contact shadow: flat on the ground under the car, yawed to its heading, faded when
+    // the car is airborne (no grounded wheels).
+    const heading = new THREE.Euler().setFromQuaternion(this.group.quaternion, "YXZ").y;
+    const yaw = new THREE.Quaternion().setFromAxisAngle(UP, heading);
+    this.shadow.quaternion.copy(yaw).multiply(FLAT);
+    this.shadow.position.set(position.x, lowest + 0.12, position.z);
+    this.shadowMaterial.opacity = 0.6 * (this.vehicle.groundedWheels() / 4);
   }
 }

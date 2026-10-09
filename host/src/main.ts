@@ -2,7 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 
 import { configFromLocation, resolveNetworkUrl, type HostConfig } from "./config";
-import { addEnvironment, buildArena, SPAWN_POINTS } from "./content/arena";
+import { buildArena, SPAWN_POINTS } from "./content/arena";
 import { loadManifest } from "./content/manifest";
 import { loadTrack, applyTextureQuality, type SpawnPoint } from "./content/track_loader";
 import { GamepadSource } from "./input/gamepad_source";
@@ -16,8 +16,9 @@ import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
 import { Race } from "./race/race";
 import { ChaseCamera } from "./render/chase_camera";
+import { addEnvironment } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
-import { VehicleView } from "./render/vehicle_view";
+import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 
@@ -37,11 +38,14 @@ async function startGame(config: HostConfig): Promise<void> {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / config.physicsHz;
 
+  // Renderer first: the environment builds a one-time PMREM env map from the sky.
+  const renderer = new ViewportRenderer(canvas, config);
+  addEnvironment(scene, renderer.renderer, config.quality);
+
   let spawnPoints: SpawnPoint[] = SPAWN_POINTS.map((position) => ({ position, yawDeg: 0 }));
   let trackName = "";
   let race: Race | null = null;
   if (config.trackId !== "") {
-    addEnvironment(scene);
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
     track.addColliders(world);
@@ -58,7 +62,6 @@ async function startGame(config: HostConfig): Promise<void> {
     buildArena(scene, world);
   }
 
-  const renderer = new ViewportRenderer(canvas, config);
   applyTextureQuality(scene, renderer.renderer.capabilities.getMaxAnisotropy());
   const router = new InputRouter();
   const networkUrl = resolveNetworkUrl(config);
@@ -87,8 +90,12 @@ async function startGame(config: HostConfig): Promise<void> {
 
     const spawn = spawnPoints[i % spawnPoints.length];
     const vehicle = new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
-    const view = new VehicleView(vehicle, defaultTuning());
-    scene.add(view.group);
+    const view = new VehicleView(
+      vehicle,
+      defaultTuning(),
+      PLAYER_COLORS[i % PLAYER_COLORS.length]
+    );
+    view.addTo(scene);
     vehicles.push(vehicle);
     views.push(view);
     cameras.push(

@@ -36,6 +36,10 @@ export class ViewportRenderer {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = false;
+    // ACES + sRGB gives the colour response the sky/fog/emissives are tuned against.
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setScissorTest(true);
     // With N viewports we call render() N times per frame; three would reset the counters each
     // time. Disable auto-reset and clear once per frame so stats cover all views combined.

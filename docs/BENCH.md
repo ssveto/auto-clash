@@ -196,3 +196,16 @@ before/after each effect to keep it that way; a change that pushes a 4-player ci
 
 > `draws`/`tris` vary with the camera framing (the starting-grid view submits more than the
 > driving view); the table lists the steady driving numbers.
+
+**After the Phase F look pass (D074)** — same rig, uncapped, 4 players, `scale=1.0`:
+
+| Track | uncapped fps | frame ms | draws | tris | vs baseline |
+|---|---|---|---|---|---|
+| `race_track` | ~545 | 2.0 | 132 | 72k | unchanged fps, +40 draws |
+| `monaco` | ~460 | 1.3 | 132 | 90k | — |
+| `macau` | ~390 | 2.6 | 132 | 163k | ~same fps, +40 draws |
+
+Sky gradient + fog, ACES tone mapping, a PMREM env map, the low-poly car (paint/glass/trim/lights)
+and the fake contact shadows cost **no measurable frame time** at this resolution; the added draws
+come from the car detail (7 meshes/car vs 5) and the shadow decal. The env map is skipped on
+`?quality=low` (sky/fog stay).

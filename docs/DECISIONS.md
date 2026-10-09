@@ -508,6 +508,25 @@ Running log of decisions and open issues. Update this at the end of every sessio
   tests**). The visual plan (day + dusk presets; post FX gated by quality) is in `docs/PLAN.md`
   Phase F; no visual effect is added yet, so the shipped look is unchanged.
 
+## 2026-10-09 — Phase F: 3D look pass (sky, fog, tone mapping, car, shadows)
+
+- **D074** First visual pass, built on the D073 budget. New `host/src/render/environment.ts`
+  replaces the flat `scene.background` with a **generated equirect sky gradient** (with a sun glow)
+  used both as the background (renders in every scissored viewport without a per-camera sky mesh)
+  and as a one-time **PMREM environment map** for PBR reflections; matching **linear fog** fades
+  geometry into the horizon, and the hemisphere/directional lights are retuned. The renderer now
+  uses **ACES filmic tone mapping** (`exposure 1.05`, sRGB). `vehicle_view.ts` was rewritten: the
+  placeholder box+cylinders is now a **low-poly coupe** (tapered greenhouse, spoiler, bumpers,
+  emissive head/tail lights) merged into one vertex-coloured mesh, with **per-player paint**
+  (`PLAYER_COLORS`), plus a **fake contact-shadow decal** — we render no real-time shadows
+  (hard constraint), so a soft elliptical blob is placed flat under each car and faded when it is
+  airborne. `quality=low` keeps the sky/fog but drops the env map; `medium`/`high` include it.
+  Measured uncapped, 4 players, `scale=1.0` (reference iGPU): `race_track` **~545 fps / 2.0 ms**,
+  `monaco` **~460 / 1.3**, `macau` **~390 / 2.6** — draws rose **92 → 132** (car detail + shadows)
+  but the frame cost is essentially unchanged and still **6–9×** under the 16.7 ms budget. 48 host
+  tests still green; verified by headless screenshot (split-screen cars are now distinguishable and
+  shadows read on the road).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

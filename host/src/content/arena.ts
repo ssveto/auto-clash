@@ -18,7 +18,6 @@ const TRACK_HALF_WIDTH = 7;
 const OVAL_SEGMENTS = 40;
 
 export function buildArena(scene: THREE.Scene, world: RAPIER.World): void {
-  addEnvironment(scene);
   addBox(scene, world, { x: 240, y: 1, z: 240 }, { x: 0, y: -0.5, z: 0 }, 0x3d6b34);
   const wallColor = 0x8a8f98;
   addBox(scene, world, { x: 240, y: 3, z: 1 }, { x: 0, y: 1.5, z: -120 }, wallColor);
@@ -50,14 +49,6 @@ export function buildArena(scene: THREE.Scene, world: RAPIER.World): void {
       );
     }
   }
-}
-
-export function addEnvironment(scene: THREE.Scene): void {
-  scene.background = new THREE.Color(0x8fb8e0);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4a5a, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.7);
-  sun.position.set(60, 90, 40);
-  scene.add(sun);
 }
 
 function addBox(

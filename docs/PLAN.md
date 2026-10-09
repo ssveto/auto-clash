@@ -86,6 +86,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   `scale=1.0` the reference iGPU runs `race_track` **~550 fps / 1.7 ms**, `suzuka` **~560 / 1.4**,
   `macau` **~460 / 2.8** — **6–12×** under the 16.7 ms vsync budget, i.e. real room for a visual
   pass. `HostConfig.quality` (`?quality=low|medium|high`, default `high`) is in place to gate it.
+- **3D look pass** (D074): generated **sky gradient + fog**, **ACES tone mapping**, a one-time
+  **PMREM env map**, a **low-poly car** (tapered greenhouse, emissive lights, **per-player paint**)
+  and **fake contact shadows** (no real-time shadows — hard constraint). Uncapped 4-player frame
+  cost is unchanged (`race_track` ~545 fps / 2.0 ms, `macau` ~390 / 2.6) with draws 92 → 132.
+  `?quality=low` keeps sky/fog but drops the env map. Verified by headless split-screen screenshot.
 - **Race rules core** (`host/src/race/race.ts`, pure + Node-tested): checkpoint gates (correct
   direction/width, next-gate ordering), lap counting, live standings, countdown → racing →
   finished, finish order. Wired into the host: cars freeze on the grid during the countdown,
@@ -157,8 +162,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 **Phase F — look & UI (in progress)**
 10. ~~Measurement rig: uncapped headroom probe + `quality` preset~~ **done (D073)**.
-11. 3D pass: tone mapping, gradient sky + fog, fake contact shadows, low-poly car, PMREM env;
-    **day + dusk** presets.
+11. 3D pass: ~~tone mapping, gradient sky + fog, fake contact shadows, low-poly car, PMREM env~~
+    **done for the day look (D074)**; **dusk** preset remains.
 12. Post FX gated by `quality`: half-res bloom + colour grade.
 13. UI overhaul: per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results, menu.
 
