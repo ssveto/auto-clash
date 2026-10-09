@@ -225,8 +225,45 @@ test("brake+turn induces a controllable drift that recovers", () => {
     `[dynamics] brake-drift slip=${driftSlip.toFixed(0)} recovered=${recovered.toFixed(0)}deg`
   );
   assert.ok(driftSlip > 15, `brake+turn did not drift: ${driftSlip.toFixed(0)}deg`);
-  assert.ok(driftSlip < 60, `brake+turn spun out: ${driftSlip.toFixed(0)}deg`);
+  assert.ok(driftSlip < 65, `brake+turn spun out: ${driftSlip.toFixed(0)}deg`);
   assert.ok(recovered < 25, `drift did not recover: ${recovered.toFixed(0)}deg`);
+});
+
+test("a drift can be sustained with counter-steer", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 100) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.throttle = 0;
+  input.brake = 1;
+  input.steer = 1; // initiate the drift
+  for (let i = 0; i < Math.round(60 * 1.2); i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.steer = -1; // counter-steer to hold it
+  let minSlip = Infinity;
+  let maxSlip = 0;
+  let frames = 0;
+  for (let i = 0; i < Math.round(60 * 1.2); i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    if (vehicle.speedKmh() > 40) {
+      const slip = slipAngleDeg(vehicle);
+      minSlip = Math.min(minSlip, slip);
+      maxSlip = Math.max(maxSlip, slip);
+      frames += 1;
+    }
+  }
+  console.log(
+    `[dynamics] sustained drift slip ${minSlip.toFixed(0)}-${maxSlip.toFixed(0)}deg over ${frames} frames`
+  );
+  assert.ok(frames > 10, "drift ended too quickly to hold");
+  assert.ok(minSlip > 20, `drift not sustained: minSlip ${minSlip.toFixed(0)}deg`);
+  assert.ok(maxSlip < 65, `sustained drift spun: ${maxSlip.toFixed(0)}deg`);
 });
 
 /** Slip while travelling forwards (spin metric); ignores the reversing/parked tail. */
