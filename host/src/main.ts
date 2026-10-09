@@ -1,7 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 
-import { defaultConfig, resolveNetworkUrl } from "./config";
+import { configFromLocation, resolveNetworkUrl } from "./config";
 import { buildArena, SPAWN_POINTS } from "./content/arena";
 import { GamepadSource } from "./input/gamepad_source";
 import { InputRouter } from "./input/input_router";
@@ -19,7 +19,7 @@ import { Hud } from "./ui/hud";
 async function main(): Promise<void> {
   await RAPIER.init();
 
-  const config = defaultConfig();
+  const config = configFromLocation();
   const canvas = document.getElementById("game") as HTMLCanvasElement;
   const renderer = new ViewportRenderer(canvas, config);
   const scene = new THREE.Scene();
@@ -74,12 +74,17 @@ async function main(): Promise<void> {
   const fixed = 1 / config.physicsHz;
   let last = performance.now();
   let accumulator = 0;
+  let fps = 0;
   const size = new THREE.Vector2();
 
   function frame(now: number): void {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     accumulator += dt;
+    if (dt > 0) {
+      const instant = 1 / dt;
+      fps = fps === 0 ? instant : fps * 0.9 + instant * 0.1;
+    }
 
     let steps = 0;
     while (accumulator >= fixed && steps < 5) {
@@ -106,7 +111,7 @@ async function main(): Promise<void> {
       scene,
       cameras.map((chase) => chase.camera)
     );
-    hud.update(vehicles);
+    hud.update(vehicles, { fps, frameMs: dt * 1000 });
 
     requestAnimationFrame(frame);
   }

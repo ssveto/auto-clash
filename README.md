@@ -69,6 +69,11 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain `npm
 - Phone: `https://<lan-ip>:8443/?room=CODE`
 - Godot fallback: `https://<lan-ip>:8443/godot/` (build per [`docs/DEPLOY.md`](docs/DEPLOY.md))
 
+The served host is **network mode by default** (it hosts a room and waits for phones). Host
+URL params need no rebuild: `?local=1` forces local keyboard/gamepad mode, `?players=1..4`,
+`?scale=0..2` (per-view render scale), `?relay=host:port`. For a quick local test without
+phones: `http://localhost:8443/game/?local=1`.
+
 HTTPS/wss is required for phone motion sensors — see [`docs/HTTPS.md`](docs/HTTPS.md).
 
 ### Local controls (no phones)
