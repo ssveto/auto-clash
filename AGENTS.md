@@ -2,11 +2,14 @@
 
 ## Current state (important)
 
-Phases 0–1 are done; Phase 2+ not started.
+Phases 0–2 are done; Phase 3+ not started.
 
-- `game/` — Godot 4.7.2 project with a working raycast vehicle, split-screen and a
-  placeholder arena. This is the most complete component.
-- `relay/` and `controller/` — **skeletons only**. No rooms, validation or networking yet.
+- `game/` — Godot 4.7.2: raycast vehicle, split-screen, placeholder arena, and a `NetClient`
+  that can host a relay room. Network mode = set `network_url` on the Main node; empty =
+  local keyboard mode.
+- `relay/` — Node + TS: `RoomManager` (rooms, slots, reconnect), validation, rate limiting,
+  unit tests, and an HTTP/HTTPS server that also serves the controller page and `/ws`.
+- `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
 - `tools/nfs/` — CLI subcommand stubs only (Phase 3).
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
@@ -41,6 +44,18 @@ godot --headless --path game --quit-after 240   # run main scene ~4s, surfaces e
 Headless has no rendering but runs the full physics simulation, so script/runtime errors and
 physics blow-ups are caught. Interactive testing (camera, input, split-screen layout) still
 needs the editor (`game/project.godot`, F5). `game/.godot/` is generated and git-ignored.
+
+## Running the full stack (Phase 2)
+
+```sh
+cd controller && npm install && npm run build
+cd ../relay && npm install && npm run build
+TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain `npm start`
+```
+
+Then open `https://<lan-ip>:8443/?room=CODE` on the phone, and in Godot set `network_url`
+on the Main node to `wss://<lan-ip>:8443/ws` (or `ws://…` for desktop-only). Phones need
+TLS for motion sensors — see `docs/HTTPS.md`. Relay logic is tested with `cd relay && npm test`.
 
 ## Hard constraints (each fix cost a session in the plan — don't regress)
 

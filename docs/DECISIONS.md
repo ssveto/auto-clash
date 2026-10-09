@@ -39,3 +39,23 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D012** New `class_name` scripts need a project import scan before headless runs:
   `godot --headless --path game --import`. Phase 1 was verified with a headless smoke test:
   the car settles (4 wheels grounded) and reaches ~49 km/h under throttle.
+
+## 2026-10-09 — Phase 2: relay + phone controller
+
+- **D013** Relay `RoomManager` is transport-agnostic (`Connection` interface); `index.ts`
+  adapts `ws` sockets and tests use fakes. Routing, validation, rate limiting and reconnect
+  live in `relay/src/{room,validation}.ts`. 11 unit tests pass.
+- **D014** The relay serves the controller page and `/ws` from one origin. TLS is enabled by
+  `TLS_CERT`/`TLS_KEY` (HTTPS + wss); otherwise plain HTTP for desktop dev. See
+  `docs/HTTPS.md` for mkcert and phone trust steps. Default port is **8443**.
+- **D015** The controller is a standalone static bundle; it duplicates the protocol types
+  rather than importing the relay package, mirroring how Godot keeps `net_messages.gd`.
+- **D016** Steering is tilt-only (gamma/beta remapped by `screen.orientation.angle`), with a
+  calibrate step, deadzone, expo curve and smoothing. Pedals/buttons are multi-touch pointer
+  zones. Inputs send on change and at most every ~16 ms; reconnect reuses `resumeToken`.
+- **D017** Godot `NetClient` (WebSocketPeer, polled in `_process`) emits typed signals and is
+  wired in `main.gd`; `PhoneInputSource` drops stale packets by `t`. Network mode is enabled
+  by setting `network_url` on the Main node; otherwise local keyboard mode is used.
+- **D018** Verified end-to-end headless: a Godot `NetClient` hosted a room through the real
+  relay, a raw `WebSocketPeer` joined and sent input, and the host received it. The relay
+  static server was verified with `curl` (200 for `/` and `/dist/main.js`).

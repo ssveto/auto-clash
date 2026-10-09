@@ -25,13 +25,19 @@ Need for Speed III assets to glTF.
 
 ## Commands
 
-Relay:
+Relay (also serves the controller page and the `/ws` endpoint):
 
 ```sh
 cd relay
 npm install
-npm run build
-npm start          # listens on ws://localhost:8080 (override with PORT)
+npm test           # builds, then runs the RoomManager unit tests
+npm start          # http://localhost:8443, override with PORT
+```
+
+HTTPS/wss (required for phone motion sensors) — see [`docs/HTTPS.md`](docs/HTTPS.md):
+
+```sh
+TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start
 ```
 
 Controller:
@@ -42,6 +48,8 @@ npm install
 npm run build      # bundles to controller/dist/main.js
 npm run typecheck
 ```
+
+With the relay running, open `https://<computer-lan-ip>:8443/?room=CODE` on the phone.
 
 Godot host:
 

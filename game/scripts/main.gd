@@ -1,8 +1,15 @@
 extends Node
-## Phase 1 entrypoint: builds the test arena, a local input source per player, one Vehicle
-## each, and the split-screen viewports. No networking yet.
+## Phase 1/2 entrypoint.
+##
+## Local mode (default): keyboard/gamepad sources for `player_count` players.
+## Network mode (`network_url` set): hosts a relay room with 4 phone-driven slots, shows the
+## room code, and fills a PhoneInputSource per joined controller.
+
+const MAX_PLAYERS := 4
 
 @export_range(1, 4) var player_count := 2
+## e.g. "ws://127.0.0.1:8443/ws" or "wss://192.168.1.20:8443/ws". Empty = local keyboard mode.
+@export var network_url := ""
 
 var _world: Node3D
 var _router: InputRouter
@@ -11,8 +18,15 @@ var _hud: DebugHud
 var _vehicles: Array[Vehicle] = []
 var _inputs: Array[PlayerInput] = []
 
+var _network_mode := false
+var _net: NetClient
+var _source_by_slot: Array[PhoneInputSource] = []
+var _source_by_player := {}
+
 
 func _ready() -> void:
+	_network_mode = network_url != ""
+
 	_world = Node3D.new()
 	_world.name = "World"
 	add_child(_world)
@@ -26,9 +40,11 @@ func _ready() -> void:
 	_router.name = "InputRouter"
 	add_child(_router)
 
+	var count := MAX_PLAYERS if _network_mode else player_count
 	var cameras: Array[Camera3D] = []
-	for i in player_count:
-		_inputs.append(_router.add_player(_make_source(i)))
+	for i in count:
+		var source := _make_source(i)
+		_inputs.append(_router.add_player(source))
 
 		var vehicle := Vehicle.new()
 		vehicle.name = "Vehicle%d" % i
@@ -54,11 +70,67 @@ func _ready() -> void:
 	add_child(_hud)
 	_hud.setup(_vehicles, _inputs)
 
+	if _network_mode:
+		_start_network()
+
 
 func _make_source(index: int) -> InputSource:
+	if _network_mode:
+		var phone := PhoneInputSource.new()
+		_source_by_slot.append(phone)
+		return phone
 	if index == 0:
 		return KeyboardSource.new(KeyboardSource.Layout.WASD)
 	if index == 1:
 		return KeyboardSource.new(KeyboardSource.Layout.ARROWS)
 	# Players 3 and 4 fall back to gamepads 0 and 1.
 	return GamepadSource.new(index - 2)
+
+
+func _start_network() -> void:
+	_hud.set_status("connecting to relay…")
+	_net = NetClient.new()
+	_net.name = "NetClient"
+	add_child(_net)
+	_net.room_created.connect(_on_room_created)
+	_net.player_joined.connect(_on_player_joined)
+	_net.player_left.connect(_on_player_left)
+	_net.input_received.connect(_on_input_received)
+	_net.error_received.connect(_on_net_error)
+	_net.state_changed.connect(_on_net_state)
+	_net.host_room(network_url)
+
+
+func _on_room_created(code: String) -> void:
+	_hud.set_status("ROOM  %s    (phones: /?room=%s)" % [code, code])
+	print("room code: ", code)
+
+
+func _on_player_joined(player_id: String, slot: int, name: String, resumed: bool) -> void:
+	if slot < 0 or slot >= _source_by_slot.size():
+		push_warning("joined slot %d out of range" % slot)
+		return
+	_source_by_player[player_id] = _source_by_slot[slot]
+	print("player %s (%s) -> slot %d%s" % [player_id, name, slot, " (resumed)" if resumed else ""])
+
+
+func _on_player_left(player_id: String, _slot: int, _reason: String) -> void:
+	var source: PhoneInputSource = _source_by_player.get(player_id)
+	if source != null:
+		source.reset()
+
+
+func _on_input_received(player_id: String, data: Dictionary) -> void:
+	var source: PhoneInputSource = _source_by_player.get(player_id)
+	if source != null:
+		source.set_from_message(data)
+
+
+func _on_net_error(code: String, message: String) -> void:
+	_hud.set_status("relay error: %s (%s)" % [code, message])
+	push_warning("relay error %s: %s" % [code, message])
+
+
+func _on_net_state(state: String) -> void:
+	if state == "closed":
+		_hud.set_status("relay disconnected")

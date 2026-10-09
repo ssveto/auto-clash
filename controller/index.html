@@ -6,10 +6,183 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>NFS Controller</title>
+    <style>
+      :root {
+        --bg: #101318;
+        --panel: #1b2029;
+        --accent: #37c871;
+        --danger: #e5484d;
+        --nitro: #3b9dff;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: #eef1f5;
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+      }
+      .overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        padding: 1.5rem;
+      }
+      .overlay h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.4rem;
+        letter-spacing: 0.05em;
+      }
+      input,
+      button {
+        font: inherit;
+        border-radius: 0.6rem;
+        border: 1px solid #333c49;
+        background: var(--panel);
+        color: inherit;
+        padding: 0.8rem 1rem;
+      }
+      input {
+        width: min(20rem, 80vw);
+        text-align: center;
+        text-transform: uppercase;
+        letter-spacing: 0.25em;
+      }
+      #name {
+        text-transform: none;
+        letter-spacing: normal;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      #connect {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #06120b;
+        font-weight: 700;
+        width: min(20rem, 80vw);
+      }
+      #join-status {
+        min-height: 1.2em;
+        color: #9aa4b2;
+        font-size: 0.9rem;
+      }
+
+      #drive {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      #status-bar {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: max(0.5rem, env(safe-area-inset-top)) 1rem 0.5rem;
+        font-size: 0.8rem;
+        color: #9aa4b2;
+      }
+      #event-text {
+        color: #eef1f5;
+        font-weight: 600;
+      }
+      #pills {
+        position: absolute;
+        top: env(safe-area-inset-top);
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 0.5rem;
+        padding-top: 0.5rem;
+      }
+      .pill {
+        padding: 0.5rem 0.9rem;
+        font-size: 0.8rem;
+        border-radius: 999px;
+      }
+      #controls {
+        margin-top: auto;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.6rem;
+        padding: 0 0.6rem max(0.6rem, env(safe-area-inset-bottom));
+        height: 62%;
+      }
+      .pad {
+        border-radius: 1rem;
+        font-size: 1.1rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        background: var(--panel);
+        border-color: #333c49;
+        touch-action: none;
+      }
+      .pad.active {
+        filter: brightness(1.5);
+      }
+      .pad[data-control="throttle"] {
+        background: #14351f;
+        border-color: var(--accent);
+      }
+      .pad[data-control="brake"] {
+        background: #351619;
+        border-color: var(--danger);
+      }
+      .pad[data-control="handbrake"] {
+        background: #2b2b16;
+      }
+      .pad[data-control="nitro"] {
+        background: #142a44;
+        border-color: var(--nitro);
+      }
+      #controls .pad:nth-child(3),
+      #controls .pad:nth-child(4) {
+        font-size: 0.95rem;
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="join" class="overlay">
+      <h1>NFS CONTROLLER</h1>
+      <input id="code" maxlength="5" inputmode="latin" placeholder="ROOM" autocomplete="off" />
+      <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" />
+      <button id="connect">Join game</button>
+      <p id="join-status"></p>
+    </div>
+
+    <div id="drive" hidden>
+      <div id="status-bar">
+        <span id="conn">…</span>
+        <span id="event-text"></span>
+      </div>
+      <div id="pills">
+        <button id="tilt" class="pill">Enable tilt</button>
+        <button id="calibrate" class="pill" disabled>Calibrate</button>
+      </div>
+      <div id="controls">
+        <button class="pad" data-control="brake">BRAKE</button>
+        <button class="pad" data-control="throttle">GAS</button>
+        <button class="pad" data-control="handbrake">HANDBRAKE</button>
+        <button class="pad" data-control="nitro">NITRO</button>
+      </div>
+    </div>
+
     <script type="module" src="./dist/main.js"></script>
   </body>
 </html>

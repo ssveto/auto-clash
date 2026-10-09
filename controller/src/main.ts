@@ -1,7 +1,147 @@
-// Phase 0 skeleton. Motion, touch controls, networking and reconnect land in Phase 2.
-// See docs/PROTOCOL.md for the wire contract.
-const app = document.querySelector<HTMLDivElement>("#app");
+import { TouchControls } from "./controls";
+import { MotionController } from "./motion";
+import { Net, type JoinedInfo } from "./net";
+import { PROTOCOL_VERSION, type InputMessage, type ServerEvent } from "./protocol";
 
-if (app) {
-  app.textContent = "NFS controller — scaffolding only";
+const motion = new MotionController();
+const net = new Net();
+let controls: TouchControls;
+
+let throttle = 0;
+let brake = 0;
+let lastFrame = performance.now();
+
+function byId<T extends HTMLElement>(id: string): T {
+  const element = document.getElementById(id);
+  if (element === null) {
+    throw new Error(`missing element #${id}`);
+  }
+  return element as T;
 }
+
+function relayUrl(): string {
+  const override = new URLSearchParams(location.search).get("relay");
+  const secure = location.protocol === "https:";
+  const host = override ?? location.host;
+  return `${secure ? "wss" : "ws"}://${host}/ws`;
+}
+
+function start(): void {
+  const joinScreen = byId("join");
+  const driveScreen = byId("drive");
+  const codeInput = byId<HTMLInputElement>("code");
+  const nameInput = byId<HTMLInputElement>("name");
+  const status = byId("join-status");
+  const conn = byId("conn");
+  const eventText = byId("event-text");
+
+  const prefilledRoom = new URLSearchParams(location.search).get("room");
+  if (prefilledRoom !== null) {
+    codeInput.value = prefilledRoom.toUpperCase().slice(0, 5);
+  }
+
+  controls = new TouchControls(document);
+
+  byId("connect").addEventListener("click", () => {
+    const code = codeInput.value.trim().toUpperCase();
+    const name = nameInput.value.trim();
+    if (code.length !== 5) {
+      status.textContent = "Enter the 5-character room code.";
+      return;
+    }
+    if (name.length < 1) {
+      status.textContent = "Enter a name.";
+      return;
+    }
+    status.textContent = "Connecting…";
+    joinScreen.hidden = true;
+    driveScreen.hidden = false;
+    net.connect(relayUrl(), code, name);
+  });
+
+  byId("tilt").addEventListener("click", async () => {
+    const ok = await motion.requestPermission();
+    byId("tilt").textContent = ok ? "Tilt on" : "Tilt denied";
+    if (ok) {
+      motion.calibrate();
+      byId("calibrate").removeAttribute("disabled");
+    }
+  });
+
+  byId("calibrate").addEventListener("click", () => {
+    motion.calibrate();
+    eventText.textContent = "Calibrated — hold still.";
+    window.setTimeout(() => {
+      if (eventText.textContent === "Calibrated — hold still.") {
+        eventText.textContent = "";
+      }
+    }, 1200);
+  });
+
+  net.events.on("status", (value) => {
+    conn.textContent = String(value);
+  });
+  net.events.on("joined", (value) => {
+    const info = value as JoinedInfo;
+    conn.textContent = `connected · ${info.playerId} · slot ${info.slot}`;
+  });
+  net.events.on("error", (value) => {
+    const message = value as { code: string; message: string };
+    conn.textContent = `${message.code}: ${message.message}`;
+  });
+  net.events.on("event", (value) => {
+    handleServerEvent(value as ServerEvent, eventText);
+  });
+
+  requestAnimationFrame(frame);
+}
+
+function handleServerEvent(event: ServerEvent, eventText: HTMLElement): void {
+  switch (event.name) {
+    case "vibrate":
+      navigator.vibrate?.(event.ms ?? 60);
+      break;
+    case "status":
+      eventText.textContent = event.text ?? "";
+      break;
+    case "finished":
+      eventText.textContent =
+        event.position !== undefined ? `Finished — P${event.position}` : "Finished";
+      throttle = 0;
+      brake = 0;
+      controls.state.throttle = 0;
+      controls.state.brake = 0;
+      break;
+    default:
+      break;
+  }
+}
+
+function frame(now: number): void {
+  const dt = Math.min((now - lastFrame) / 1000, 0.05);
+  lastFrame = now;
+
+  motion.update(dt);
+
+  const pedalFactor = Math.min(dt * 10, 1);
+  throttle += (controls.state.throttle - throttle) * pedalFactor;
+  brake += (controls.state.brake - brake) * pedalFactor;
+
+  if (net.isJoined()) {
+    const input: InputMessage = {
+      v: PROTOCOL_VERSION,
+      type: "input",
+      t: Math.round(now),
+      steer: Math.round(motion.steer * 1000) / 1000,
+      throttle: Math.round(throttle * 1000) / 1000,
+      brake: Math.round(brake * 1000) / 1000,
+      handbrake: controls.state.handbrake,
+      nitro: controls.state.nitro,
+    };
+    net.sendInput(input);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener("DOMContentLoaded", start);
