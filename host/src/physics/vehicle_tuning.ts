@@ -53,6 +53,10 @@ export interface VehicleTuning {
   slipClampFactor: number;
   /** Absolute yaw-rate ceiling (rad/s) enforced by the spin governor. */
   yawRateLimit: number;
+  /** How much full throttle tightens the slip cap (0..1): pressing the gas straightens a drift out. */
+  throttleStraighten: number;
+  /** Maximum degrees the spin governor may rotate the chassis in one step (keeps it from snapping). */
+  maxSlipCorrectionDeg: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
   handbrakeGripScale: number;
   /** Rear lateral grip multiplier while braking *and* steering (brake-induced drift). */
@@ -61,12 +65,13 @@ export interface VehicleTuning {
   driftMaxSlipDeg: number;
   /** Degrees of slip (beyond `driftMaxSlipDeg`) over which grip is fully restored. */
   driftRecoveryRangeDeg: number;
-  /** Constant rolling resistance (N), always opposing motion. */
+  /** Constant rolling resistance (N), always opposing motion (0 = pure coasting). */
   rollingResistance: number;
-  /** Extra resistance (N) with no throttle/brake — engine braking. */
-  engineBraking: number;
-  /** Quadratic drag (N per (m/s)²); together with power it fixes top speed. */
+  /** Quadratic aero drag (N per (m/s)²). 0 = coast without slowing; top speed is capped by the
+   *  speed limiter instead. */
   dragCoefficient: number;
+  /** Speed-limiter gain (1/s): above the top-speed cap, force = mass · gain · overspeed. */
+  speedLimiterGain: number;
   nitroMultiplier: number;
 
   maxSpeed: number;
@@ -112,17 +117,19 @@ export function defaultTuning(): VehicleTuning {
     brakeForce: 24000,
     handbrakeForce: 6000,
     steerFrictionReserve: 0.5,
-    yawDamping: 900,
-    maxSlipDeg: 58,
+    yawDamping: 1100,
+    maxSlipDeg: 40,
     slipClampFactor: 0.6,
     yawRateLimit: 3.0,
+    throttleStraighten: 0.75,
+    maxSlipCorrectionDeg: 8,
     handbrakeGripScale: 0.45,
     brakeDriftGripScale: 0.6,
     driftMaxSlipDeg: 42,
     driftRecoveryRangeDeg: 20,
-    rollingResistance: 260,
-    engineBraking: 700,
-    dragCoefficient: 2.7,
+    rollingResistance: 0,
+    dragCoefficient: 0,
+    speedLimiterGain: 1.0,
     nitroMultiplier: 1.5,
 
     maxSpeed: 47,

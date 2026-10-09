@@ -493,7 +493,8 @@ Running log of decisions and open issues. Update this at the end of every sessio
   **supersedes D059** (140 km/h for the 9 m city streets) at the user's request — the city is now
   harder to drive fast, traded for a fun top end on the wide circuits (D070). Envelope: 0–100 ≈ 4.2 s,
   top **170**, nitro **195**, radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°, brake-drift ~60° that
-  recovers. **44 host tests**, all green.
+  recovers. **44 host tests**, all green. (The cap was later lowered 58 → 40 and throttle made to end
+  a drift — see D082.)
 
 ## 2026-10-09 — Phase F: visual quality budget (measurement rig first)
 
@@ -592,6 +593,29 @@ Running log of decisions and open issues. Update this at the end of every sessio
   gone entirely, not just its glow. Car head/tail lights (no `emissiveMap`) are untouched, and no
   content rebuild is needed (the GLB still carries the now-unused texture). Verified by headless
   day + dusk screenshots; 51 host tests still green.
+
+## 2026-10-09 — keep the windows; fix the bloom halo; wider chase camera
+
+- **D080** **Supersedes D079** — the building **windows are kept**. The "glow shine" was not the
+  window emissive itself but **bloom** (D076) catching it: the baked window emissive is ~0.84
+  luminance, right at the old bloom threshold (0.85), so every window bloomed. `disableWindowGlow`
+  is removed and the bloom **threshold raised to 1.05** — above the windows but below the car
+  lights (~1.6–2.4) — so windows read as flat lit glass and only the lights (and other genuinely
+  bright pixels) bloom. Verified day + dusk.
+- **D081** Chase-camera default distance **6 → 7** (`HostConfig.camDistance` and the `ChaseCamera`
+  fallback) for a slightly wider view; `?camDist` still overrides.
+
+- **D082** Two feel changes requested after driving (a D072 follow-up): **(1) Coasting no longer slows
+  the car.** `engineBraking` and `rollingResistance` are now 0 and `dragCoefficient` is 0; top speed is
+  held by an explicit **speed limiter** (`speedLimiterGain`) that only resists *above* the cap, and the
+  engine is cut at the cap. So releasing the throttle keeps the car rolling (120 → 120 km/h over 4 s);
+  the old "release-throttle-slows" test became "releasing the throttle keeps the car rolling".
+  **(2) Throttle ends a drift.** Pressing the gas cancels the brake-drift grip cut and tightens the
+  spin-governor cap (`throttleStraighten`), so a slide hooks up — a 100 km/h brake-drift (~43°) drops
+  to ~12° within ~0.1 s of throttle (test: "pressing the throttle ends a drift"). To stop the drift
+  reading as "on ice", the hard cap was lowered (`maxSlipDeg` 58 → 40), base `yawDamping` raised
+  900 → 1100, and the governor's per-step rotation is bounded (`maxSlipCorrectionDeg`) so straightening
+  is fast but not a snap. **52 host tests**, all green.
 
 ## Open issues (current)
 

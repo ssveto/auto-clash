@@ -266,6 +266,36 @@ test("a drift can be sustained with counter-steer", () => {
   assert.ok(maxSlip < 65, `sustained drift spun: ${maxSlip.toFixed(0)}deg`);
 });
 
+test("pressing the throttle ends a drift", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  while (vehicle.speedKmh() < 100) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  input.throttle = 0;
+  input.brake = 1;
+  input.steer = 1;
+  for (let i = 0; i < Math.round(60 * 1.2); i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const drifting = slipAngleDeg(vehicle);
+  input.brake = 0;
+  input.throttle = 1; // press the gas: the rear should hook up
+  for (let i = 0; i < 60 * 0.5; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const gripped = slipAngleDeg(vehicle);
+  console.log(
+    `[dynamics] throttle ends drift: ${drifting.toFixed(0)} -> ${gripped.toFixed(0)}deg`
+  );
+  assert.ok(drifting > 25, `did not drift first: ${drifting.toFixed(0)}deg`);
+  assert.ok(gripped < 18, `throttle did not end the drift: ${gripped.toFixed(0)}deg`);
+});
+
 /** Slip while travelling forwards (spin metric); ignores the reversing/parked tail. */
 function spinSlipDeg(vehicle: Vehicle): number {
   if (vehicle.forwardSpeed() < 2) return 0;

@@ -75,7 +75,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (51 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (52 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -102,9 +102,11 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   Brakes are sized above the grip limit (stop ≈ 26 m from 100) and `steerFrictionReserve` holds back
   part of each wheel's grip while steering (drive *and* brake) so the car still turns instead of
   plowing. Braking *while steering* cuts rear grip (`brakeDriftGripScale`) into a drift you can hold
-  with counter-steer. **Spinning is impossible**: `applySlipGovernor` hard-caps the chassis slip at
-  `maxSlipDeg` (58°) and clamps yaw (`slipClampFactor`/`yawRateLimit`), gated to forward travel — do
-  not remove it. Top speed is drag-limited (`enginePower` 300 kW → ~170/195 km/h; supersedes D059).
+  with counter-steer; **pressing the throttle ends it** (`throttleStraighten`). **Spinning is
+  impossible**: `applySlipGovernor` hard-caps the chassis slip at `maxSlipDeg` (40°) and clamps yaw
+  (`slipClampFactor`/`yawRateLimit`), gated to forward travel — do not remove it. The car **coasts
+  without slowing** (drag/engine-braking are 0); top speed is held by `speedLimiterGain` above the cap
+  (`enginePower` 300 kW → ~170/195 km/h; supersedes D059).
 - **Rapier user forces persist across steps** — the vehicle resets forces/torques each step and
   applies impulses (force × dt). The suspension damper is clamped to push-only; ground beyond a
   wheel's reach is airborne, else it can launch the car at speed.

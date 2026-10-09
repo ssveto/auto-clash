@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (51) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (52) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
@@ -70,10 +70,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 - **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.2 s,
-  top **170 km/h** (nitro **195 km/h**), radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°. The custom
-  raycast vehicle (D066/D072) replaced Rapier's controller: a stable suspension, no phantom launch,
-  a **hard no-spin governor** (slip capped at 58°, proven by a stress test), and a **brake-drift**
-  that reaches ~60° and can be held with counter-steer — all regression-locked
+  top **170 km/h** (nitro **195 km/h**), radius@50 ≈ 14 m, brake 100→0 ≈ 26 m, roll ≈ 6°, and it
+  **coasts without slowing** (D082). The custom raycast vehicle (D066/D072) replaced Rapier's
+  controller: a stable suspension, no phantom launch, a **hard no-spin governor** (slip capped at
+  40°, proven by a stress test), and a **brake-drift** that reaches ~44°, can be held with
+  counter-steer, and **ends when you press the throttle** — all regression-locked
   (`host/test/dynamics.test.ts`).
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.

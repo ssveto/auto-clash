@@ -191,7 +191,7 @@ test("anti-flip: hard high-speed turn stays upright and grounded", () => {
   assert.ok(vehicle.groundedWheels() >= 1, "left the ground in a hard turn");
 });
 
-test("releasing the throttle slows the car (rolling resistance)", () => {
+test("releasing the throttle keeps the car rolling (no engine braking)", () => {
   const { world, vehicle } = makeVehicle();
   const input = createPlayerInput();
   input.throttle = 1;
@@ -201,7 +201,10 @@ test("releasing the throttle slows the car (rolling resistance)", () => {
   drive(vehicle, world, input, 60 * 2);
   const after = vehicle.speedKmh();
   console.log(`[handling] coast 2s: ${before.toFixed(0)} -> ${after.toFixed(0)} km/h`);
-  assert.ok(after < before - 5, `no engine braking: ${before.toFixed(0)} -> ${after.toFixed(0)} km/h`);
+  assert.ok(
+    after > before - 3,
+    `car slowed while coasting: ${before.toFixed(0)} -> ${after.toFixed(0)} km/h`
+  );
 });
 
 test("holding brake from rest reverses to a useful speed without stalling", () => {

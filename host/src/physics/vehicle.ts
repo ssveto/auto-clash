@@ -113,12 +113,15 @@ export class Vehicle {
     // Longitudinal demand from the *signed* forward speed so reversing never fights the brake
     // (D056). Brake while still moving the other way; once stopped, accept the new direction.
     const signed = this.forwardSpeed();
+    const cap = input.nitro ? tuning.nitroMaxSpeed : tuning.maxSpeed;
     let drive = 0; // newtons along the car's forward axis
     let brake = 0; // newtons opposing motion
     if (input.throttle > 0) {
       if (signed < -tuning.reverseThreshold) {
         brake = tuning.brakeForce * input.throttle;
-      } else {
+      } else if (signed < cap) {
+        // Cut the engine at the cap so top speed is held by the limiter, not by drag (which would
+        // slow the car whenever you release the throttle).
         const scale = input.nitro ? tuning.nitroMultiplier : 1;
         const powerLimited = (tuning.enginePower * scale) / Math.max(Math.abs(signed), 5);
         drive = Math.min(tuning.engineForce * scale, powerLimited) * input.throttle;
@@ -132,11 +135,13 @@ export class Vehicle {
     }
 
     const handbrake = input.handbrake;
+    const throttle = clamp(input.throttle, 0, 1);
     const steerAmount = Math.abs(clamp(input.steer, -1, 1));
     // Brake-induced drift: braking while turning cuts rear lateral grip so the back steps out. Gated
-    // on speed so a low-speed stop doesn't fishtail.
+    // on speed so a low-speed stop doesn't fishtail, and cancelled by throttle — pressing the gas
+    // hooks the rear up and ends the drift.
     const speedGate = clamp((this.speedMs() - 3) / 5, 0, 1);
-    const brakeDrift = clamp(input.brake, 0, 1) * steerAmount * speedGate;
+    const brakeDrift = clamp(input.brake, 0, 1) * steerAmount * speedGate * (1 - throttle);
     // Grip recovery: once the chassis slip passes `driftMaxSlipDeg`, blend rear grip back to full so
     // a drift settles instead of spinning out.
     const chassisSlipDeg = this.chassisSlipDeg();
@@ -285,26 +290,29 @@ export class Vehicle {
 
     // Hard anti-spin governor: the chassis can never point more than `maxSlipDeg` away from its
     // direction of travel. This is the guarantee; the damping/recovery above are just feel.
-    this.applySlipGovernor();
+    this.applySlipGovernor(throttle);
 
-    // Chassis drag + rolling resistance at the centre of mass (no torque). This is what makes the
-    // car actually slow down when you release the keys, and it caps top speed naturally.
+    // Coasting resistance + top-speed limiter, applied at the centre of mass (no torque). Drag is 0
+    // by default, so the car keeps rolling when you release the throttle; the limiter only resists
+    // *above* the cap, which holds top speed and bleeds nitro overspeed back.
     const velocity = body.linvel();
     const horizontal = Math.hypot(velocity.x, velocity.z);
     if (horizontal > 0.05) {
-      let resistance = tuning.rollingResistance;
-      if (input.throttle === 0 && input.brake === 0 && !handbrake) {
-        resistance += tuning.engineBraking;
+      let magnitude = tuning.rollingResistance + tuning.dragCoefficient * horizontal * horizontal;
+      const over = horizontal - cap;
+      if (over > 0) {
+        magnitude += tuning.mass * tuning.speedLimiterGain * over;
       }
-      const magnitude = resistance + tuning.dragCoefficient * horizontal * horizontal;
-      body.applyImpulse(
-        {
-          x: -(velocity.x / horizontal) * magnitude * dt,
-          y: 0,
-          z: -(velocity.z / horizontal) * magnitude * dt,
-        },
-        false
-      );
+      if (magnitude > 0) {
+        body.applyImpulse(
+          {
+            x: -(velocity.x / horizontal) * magnitude * dt,
+            y: 0,
+            z: -(velocity.z / horizontal) * magnitude * dt,
+          },
+          false
+        );
+      }
     }
   }
 
@@ -349,7 +357,7 @@ export class Vehicle {
    * rotate it back toward that direction and cap the yaw rate. This makes a full spin impossible —
    * the car can still slide (drift), but its nose can never run away from where it is really going.
    */
-  private applySlipGovernor(): void {
+  private applySlipGovernor(throttle: number): void {
     const tuning = this.tuning;
     const velocity = this.body.linvel();
     const speedSq = velocity.x * velocity.x + velocity.z * velocity.z;
@@ -366,12 +374,18 @@ export class Vehicle {
     const hz = heading.z / hlen;
     // Signed angle from the travel direction to the heading, about +Y.
     const slip = Math.atan2(vz * hx - vx * hz, clamp(vx * hx + vz * hz, -1, 1));
-    const limit = degToRad(tuning.maxSlipDeg);
+    // Throttle tightens the cap so pressing the gas straightens the car out of a drift.
+    const limit = degToRad(tuning.maxSlipDeg * (1 - tuning.throttleStraighten * throttle));
     if (Math.abs(slip) <= limit) {
       return;
     }
     const excess = slip - Math.sign(slip) * limit;
-    const correction = -excess * clamp(tuning.slipClampFactor, 0, 1);
+    const maxCorrection = degToRad(tuning.maxSlipCorrectionDeg);
+    const correction = clamp(
+      -excess * clamp(tuning.slipClampFactor, 0, 1),
+      -maxCorrection,
+      maxCorrection
+    );
     const half = correction / 2;
     const delta = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
     this.body.setRotation(multiply(delta, rotation), true);
