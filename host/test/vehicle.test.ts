@@ -48,3 +48,26 @@ test("vehicle accelerates under throttle", () => {
   }
   assert.ok(vehicle.speedKmh() > 5, `speed=${vehicle.speedKmh().toFixed(1)} km/h`);
 });
+
+test("throttle drives forward (-Z) and steer +1 turns right", () => {
+  const world = makeWorld();
+  const vehicle = new Vehicle(world, defaultTuning(), { x: 0, y: 1, z: 0 });
+  const input = createPlayerInput();
+  for (let i = 0; i < 60; i += 1) {
+    vehicle.update(1 / 60, input);
+    world.step();
+  }
+  input.throttle = 1;
+  for (let i = 0; i < 120; i += 1) {
+    vehicle.update(1 / 60, input);
+    world.step();
+  }
+  assert.ok(vehicle.body.linvel().z < -1, `expected -Z motion, got vz=${vehicle.body.linvel().z}`);
+
+  input.steer = 1;
+  for (let i = 0; i < 60; i += 1) {
+    vehicle.update(1 / 60, input);
+    world.step();
+  }
+  assert.ok(vehicle.body.angvel().y < 0, `expected right turn, got wy=${vehicle.body.angvel().y}`);
+});

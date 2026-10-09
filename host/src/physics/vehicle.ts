@@ -84,20 +84,23 @@ export class Vehicle {
 
     for (let i = 0; i < this.front.length; i += 1) {
       const isFront = this.front[i];
-      this.controller.setWheelSteering(i, isFront ? this.steer : 0);
+      // Steering angle sign is inverted with our -Z forward (see engine comment above).
+      this.controller.setWheelSteering(i, isFront ? -this.steer : 0);
 
       let engine = 0;
       let brake = 0;
+      // Rapier's vehicle controller treats the forward axis as +Z; our car's forward is -Z,
+      // so throttle drives negative engine force and reverse is positive.
       if (input.throttle > 0 && speed < this.tuning.maxSpeed) {
         engine =
-          this.tuning.engineForce *
+          -this.tuning.engineForce *
           input.throttle *
           (input.nitro ? this.tuning.nitroMultiplier : 1);
       } else if (input.brake > 0) {
         if (speed > this.tuning.reverseThreshold) {
           brake = this.tuning.brakeForce * input.brake;
         } else {
-          engine = -this.tuning.reverseForce * input.brake;
+          engine = this.tuning.reverseForce * input.brake;
         }
       }
       if (!this.powered[i]) {
