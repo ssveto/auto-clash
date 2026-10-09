@@ -4,8 +4,9 @@ Local multiplayer arcade racer: a Godot 4 host (split-screen), a Node.js/TypeScr
 WebSocket relay, and a phone web controller. An optional offline Python tool converts
 Need for Speed III assets to glTF.
 
-> **Status: Phase 0** — contracts and scaffolding only. No gameplay yet.
-> The full plan and roadmap live in [`docs/nfs-godot-plan.txt`](docs/nfs-godot-plan.txt).
+> **Status: Phase 3A** — Phases 0–2 done. The target is now **browser-first**: the host runs
+> the Godot web export in a browser and phones join as controllers. See
+> [`docs/nfs-godot-plan.txt`](docs/nfs-godot-plan.txt) and [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Layout
 
@@ -15,7 +16,8 @@ Need for Speed III assets to glTF.
 | `relay/` | WebSocket relay | Node 20+, TypeScript, `ws` |
 | `controller/` | Phone web controller | Static page, TypeScript, esbuild |
 | `game/` | Godot host | Godot 4.3+, typed GDScript |
-| `tools/nfs/` | Offline asset converter | Python 3.11+ |
+| `tools/nfs/` | Offline NFS asset converter (deferred) | Python 3.11+ |
+| `tools/osm/` | Offline OSM → content converter (planned) | Python 3.11+ |
 
 ## Prerequisites
 
@@ -38,6 +40,15 @@ HTTPS/wss (required for phone motion sensors) — see [`docs/HTTPS.md`](docs/HTT
 
 ```sh
 TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start
+```
+
+Browser host (primary target) — build the Godot web export and serve it at `/game/` from the
+same relay. Full details in [`docs/DEPLOY.md`](docs/DEPLOY.md):
+
+```sh
+cd game && godot --headless --export-release "Web" export/web/index.html
+cd ../relay && TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start
+# host browser: https://<lan-ip>:8443/game/   phone: https://<lan-ip>:8443/?room=CODE
 ```
 
 Controller:

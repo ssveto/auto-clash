@@ -7,13 +7,20 @@ import { WebSocket, WebSocketServer } from "ws";
 
 import { PROTOCOL_VERSION } from "./protocol.js";
 import { RoomManager, type Connection } from "./room.js";
-import { createStaticHandler } from "./static.js";
+import { createStaticRouter } from "./static.js";
 
 const PORT = Number(process.env.PORT ?? 8443);
-const STATIC_ROOT = process.env.STATIC_ROOT ?? resolve(import.meta.dirname, "..", "..", "controller");
+const CONTROLLER_ROOT =
+  process.env.CONTROLLER_ROOT ?? resolve(import.meta.dirname, "..", "..", "controller");
+const GAME_ROOT =
+  process.env.GAME_ROOT ?? resolve(import.meta.dirname, "..", "..", "game", "export", "web");
 
 const manager = new RoomManager();
-const serveStatic = createStaticHandler(STATIC_ROOT);
+// One origin serves the controller page (/), the Godot web build (/game/) and /ws.
+const serveStatic = createStaticRouter([
+  { prefix: "/game", root: GAME_ROOT },
+  { prefix: "/", root: CONTROLLER_ROOT },
+]);
 
 // wss:// (TLS) when TLS_CERT and TLS_KEY are provided; otherwise plain http/ws for dev.
 // Phones need TLS for DeviceOrientation, so production/LAN use requires the cert paths.
@@ -32,7 +39,8 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 server.listen(PORT, () => {
   const scheme = certPath && keyPath ? "https" : "http";
   console.log(
-    `relay listening on ${scheme}://localhost:${PORT}  (wss: /ws, controller: ${STATIC_ROOT}, protocol v${PROTOCOL_VERSION})`
+    `relay listening on ${scheme}://localhost:${PORT}  (wss: /ws, controller: ${CONTROLLER_ROOT}, ` +
+      `game: ${GAME_ROOT}, protocol v${PROTOCOL_VERSION})`
   );
 });
 

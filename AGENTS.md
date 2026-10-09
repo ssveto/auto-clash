@@ -2,15 +2,21 @@
 
 ## Current state (important)
 
-Phases 0–2 are done; Phase 3+ not started.
+Phases 0–2 are done. The target is now **browser-first** (Phase 3A): the host runs the Godot
+web export in a browser and phones join as controllers. OSM city content (Phase 3C–E) is
+planned; the NFS pipeline is deferred.
 
 - `game/` — Godot 4.7.2: raycast vehicle, split-screen, placeholder arena, and a `NetClient`
   that can host a relay room. Network mode = set `network_url` on the Main node; empty =
-  local keyboard mode.
+  local keyboard mode. On web, `network_url` is auto-derived from the page URL, so a served
+  web build hosts a room with no configuration.
+- `game/export/web/` — Godot web export output (git-ignored; see `docs/DEPLOY.md`).
 - `relay/` — Node + TS: `RoomManager` (rooms, slots, reconnect), validation, rate limiting,
-  unit tests, and an HTTP/HTTPS server that also serves the controller page and `/ws`.
+  unit tests, and an HTTP/HTTPS server that serves the controller page, the Godot web build,
+  and `/ws`.
 - `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
-- `tools/nfs/` — CLI subcommand stubs only (Phase 3).
+- `tools/nfs/` — CLI subcommand stubs (deferred).
+- `tools/osm/` — planned OSM → `CONTENT_FORMAT.md` converter (Phase 3C+).
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
@@ -28,8 +34,9 @@ change the doc first, then the code. Never silently deviate. Breaking protocol c
 
 ## Layout (actual)
 
-`/docs` · `/relay` (Node + TS + `ws`, skeleton) · `/controller` (TS + esbuild, skeleton) ·
-`/game` (Godot 4.7, implemented) · `/tools/nfs` (Python CLI stubs).
+`/docs` · `/relay` (Node + TS + `ws`, implemented) · `/controller` (TS + esbuild, implemented) ·
+`/game` (Godot 4.7, implemented; primary target is the web export) · `/tools/nfs` (Python, deferred) ·
+`/tools/osm` (Python, planned).
 
 ## Verifying Godot changes
 
@@ -45,17 +52,23 @@ Headless has no rendering but runs the full physics simulation, so script/runtim
 physics blow-ups are caught. Interactive testing (camera, input, split-screen layout) still
 needs the editor (`game/project.godot`, F5). `game/.godot/` is generated and git-ignored.
 
-## Running the full stack (Phase 2)
+## Running the full stack (browser-first)
+
+One HTTPS origin serves everything: the host browser loads the Godot web export, phones load
+the controller page, and both use the same `wss://` endpoint. Phones (and the host browser)
+need TLS — see `docs/HTTPS.md` and `docs/DEPLOY.md`.
 
 ```sh
 cd controller && npm install && npm run build
 cd ../relay && npm install && npm run build
-TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain `npm start`
+cd ../game && godot --headless --export-release "Web" export/web/index.html   # needs web export templates
+cd ../relay && TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start  # or plain `npm start`
 ```
 
-Then open `https://<lan-ip>:8443/?room=CODE` on the phone, and in Godot set `network_url`
-on the Main node to `wss://<lan-ip>:8443/ws` (or `ws://…` for desktop-only). Phones need
-TLS for motion sensors — see `docs/HTTPS.md`. Relay logic is tested with `cd relay && npm test`.
+Then open `https://<lan-ip>:8443/game/` in the host browser (it derives the `wss://` URL and
+hosts a room automatically) and `https://<lan-ip>:8443/?room=CODE` on each phone. Relay logic
+is tested with `cd relay && npm test`. Native editor mode still works: set `network_url` on the
+Main node to `wss://<lan-ip>:8443/ws`, or leave it empty for local keyboard play.
 
 ## Hard constraints (each fix cost a session in the plan — don't regress)
 
@@ -63,7 +76,8 @@ TLS for motion sensors — see `docs/HTTPS.md`. Relay logic is tested with `cd r
 - **Phone sensors need a secure context.** Controller served over HTTPS and connects via
   `wss://`. iOS requires `DeviceOrientationEvent.requestPermission()` from a user gesture.
 - **Godot web export must use the Compatibility renderer.** Forward+ does not run on web.
-  Native desktop is the primary target.
+  **Browser is the primary target; native desktop is the dev/fallback target.** Develop and
+  profile against Compatibility so the web build is representative.
 - **Do NOT use `VehicleBody3D`.** Build the car on a `RigidBody3D` with custom raycast
   suspension so handling is tunable and deterministic.
 - **Separation of concerns (do not break):**
@@ -85,6 +99,10 @@ NFS III assets are handled offline and must **never be committed or shipped**.
 `game/content/nfs/` is git-ignored; the game must run on placeholder content alone.
 Do not embed game data in the repo; converter tests use synthetic inputs, not copyrighted data.
 Check the license of any parser you reference (e.g. OpenNFS) before copying code.
+
+OSM data is © OpenStreetMap contributors, licensed **ODbL**. Personal use is fine; if the
+generated city is ever distributed, show the attribution. `tools/osm/` output is generated
+content, git-ignored like NFS content (see `game/content/`).
 
 ## Session conventions (from the plan)
 

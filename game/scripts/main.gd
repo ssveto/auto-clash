@@ -25,6 +25,7 @@ var _source_by_player := {}
 
 
 func _ready() -> void:
+	network_url = _resolve_network_url()
 	_network_mode = network_url != ""
 
 	_world = Node3D.new()
@@ -72,6 +73,23 @@ func _ready() -> void:
 
 	if _network_mode:
 		_start_network()
+
+
+## On the web export, derive the relay WebSocket URL from the page origin so a served build
+## hosts a room with no configuration. Falls back to the exported `network_url` (empty =
+## local keyboard mode) on native.
+func _resolve_network_url() -> String:
+	if network_url != "":
+		return network_url
+	if not Engine.has_singleton("JavaScriptBridge"):
+		return ""
+	var js := Engine.get_singleton("JavaScriptBridge")
+	var host := str(js.eval("window.location.host", true))
+	if host == "":
+		return ""
+	var protocol := str(js.eval("window.location.protocol", true))
+	var scheme := "wss://" if protocol == "https:" else "ws://"
+	return "%s%s/ws" % [scheme, host]
 
 
 func _make_source(index: int) -> InputSource:

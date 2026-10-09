@@ -362,3 +362,61 @@ Tips for Working with the Coding Assistant
 * Keep a running CONTEXT.md (a half-page summary of architecture, conventions and current state) and paste it at the top of every session.
 * If quality degrades, start a fresh session with CONTEXT.md plus the one failing file, not the whole conversation.
 I can also put this into a Markdown file, expand any phase into more granular sub-task prompts, or draft the actual PROTOCOL.md for you so Phase 0 is already done.
+
+
+________________
+
+
+# PLAN REVISION (2026-10-09): Browser-first + OSM city
+
+Supersedes the roadmap in §2 and the priority of Phase 3. Phases 0–2 are unchanged and done.
+See `docs/DECISIONS.md` D013–D018 for the rationale.
+
+## What changed and why
+
+- The host now runs the **Godot web export in a browser**; phones stay as controllers
+  (couch split-screen). The **Compatibility renderer is primary**; native desktop is
+  dev/fallback.
+- The city track is generated from **OpenStreetMap** for a small, familiar slice of
+  Banja Luka — flat ground (Y=0), minimal collision.
+- The **NFS pipeline is deferred**; it does not serve the browser-first city goal.
+- Everything loads from **one LAN HTTPS origin** served by the relay. Friends outside the
+  LAN are a later hosting change (tunnel/VPS), not a re-architecture.
+
+## Revised roadmap
+
+| Phase | Name | Key deliverable |
+|---|---|---|
+| 0–2 | (done) | Contracts, Godot core, relay + phone controller |
+| 3A | Browser export + serving | Placeholder arena playable in a browser with a phone over wss |
+| 3B | Compatibility perf pass | Split-screen holds its frame budget on WebGL2 |
+| 3C | TrackLoader | `CONTENT_FORMAT.md` tracks load at runtime (no more code-built arena) |
+| 3D | OSM converter (`tools/osm/`) | `track.glb` + `track_collision.glb` + `track.json` for a small Banja Luka slice |
+| 3E | Route + collision | Spawn/checkpoint/AI-path from a chosen loop; road + boundary walls |
+| 4 | (unchanged) | Race rules, police, effects, QR flow |
+
+## Phase 3A sub-tasks
+
+1. Install the Godot 4.7.2 web export templates and add a Web export preset
+   (Compatibility renderer, non-threaded).
+2. Export to `game/export/web/` and confirm the build opens locally.
+3. Extend the relay to serve `/game/` (Godot build) alongside `/` (controller) and `/ws`;
+   add `.wasm`/`.pck` MIME types.
+4. Auto-derive `network_url` from `window.location` on web so a served build hosts a room.
+5. Trust the mkcert CA on the host machine; load the page and drive one car with a phone.
+
+Verification: host browser at `https://<lan-ip>:8443/game/` shows a room code; a phone at
+`https://<lan-ip>:8443/?room=CODE` joins and steers a car. `cd relay && npm test` passes.
+
+## Phase 3D/3E notes
+
+- Standalone Python CLI at `tools/osm/`, mirroring `tools/nfs/`; no Godot dependency.
+- Overpass → GeoJSON → flat-extruded buildings + road ribbon → merged ~65k-vertex chunks.
+- Project lat/lon to local metres (tangent plane or UTM 34N); Y-up, -Z forward.
+- Collision: `col_road*` road ribbon + boundary `col_wall`; buildings mostly visual.
+- Attribution: © OpenStreetMap contributors (ODbL) if ever distributed.
+
+## Session rules
+
+Unchanged. One sub-task per session, update `docs/DECISIONS.md`, commit after each passing
+sub-task, revert rather than patch.
