@@ -77,6 +77,22 @@ them with shortest paths (Dijkstra), closing the loop:
 Alternatives when no route spec is given: `route_ways` (explicit OSM way ids, chained into a
 loop) or `auto_loop` (best-effort heuristic cycle).
 
+### Generating a route (optional)
+
+For a quick technical circuit through a city's streets, `genroute` searches the road graph for a
+compact loop with the most corners (two disjoint shortest paths, then rotated so the start sits
+on a straight). It is deterministic and writes a route GeoJSON you can feed straight to `build`:
+
+```sh
+python -m osmconv genroute --osm data/paris_center_roads.json \
+  --center 48.8565,2.3475 --radius 750 --min-length 2200 --max-length 3800 \
+  --name "Cité & Latin Quarter" --out configs/paris_cite.geojson
+```
+
+It is a convenience, **not** a substitute for a curated layout (a real circuit or a hand-traced
+route). Tune `--radius` to keep the loop within a district and `--min/--max-length` for lap
+length; `--center` picks the neighbourhood.
+
 ## Config
 
 `configs/race_track.json` fields:

@@ -9,6 +9,8 @@ import urllib.request
 
 from .build import build_track, preview_track
 from .config import TrackConfig
+from .generate import generate_route, route_feature
+from .geometry import Projection
 from .manifest import write_manifest
 from .osm import load_osm
 from .route import drivable_ways
@@ -74,6 +76,19 @@ def build_parser() -> argparse.ArgumentParser:
     manifest_cmd.add_argument("--dir", required=True, help="content directory to scan")
     manifest_cmd.add_argument("--out", help="output path (default: <dir>/manifest.json)")
 
+    genroute_cmd = sub.add_parser(
+        "genroute", help="Generate a twisty route GeoJSON from the road graph"
+    )
+    genroute_cmd.add_argument("--osm", required=True, help="OSM extract (.json or .osm)")
+    genroute_cmd.add_argument("--center", required=True, help="lat,lon centre of the search area")
+    genroute_cmd.add_argument("--radius", type=float, default=750.0, help="search radius (m)")
+    genroute_cmd.add_argument("--min-length", type=float, default=2200.0, help="min loop length (m)")
+    genroute_cmd.add_argument("--max-length", type=float, default=3800.0, help="max loop length (m)")
+    genroute_cmd.add_argument("--seeds", type=int, default=4000, help="search iterations")
+    genroute_cmd.add_argument("--projection", help="origin lat,lon (default: centre)")
+    genroute_cmd.add_argument("--name", default="Generated circuit", help="track name")
+    genroute_cmd.add_argument("--out", required=True, help="output .geojson path")
+
     return parser
 
 
@@ -103,6 +118,32 @@ def main(argv: list[str] | None = None) -> int:
         out = args.out or os.path.join(args.dir, "manifest.json")
         manifest = write_manifest(args.dir, out)
         print(f"manifest: {len(manifest['tracks'])} tracks -> {out}")
+    elif args.command == "genroute":
+        center_lat, center_lon = (float(value) for value in args.center.split(","))
+        if args.projection:
+            origin_lat, origin_lon = (float(value) for value in args.projection.split(","))
+        else:
+            origin_lat, origin_lon = center_lat, center_lon
+        data = load_osm(args.osm)
+        route = generate_route(
+            data,
+            Projection(origin_lat, origin_lon),
+            (center_lat, center_lon),
+            radius_m=args.radius,
+            min_length_m=args.min_length,
+            max_length_m=args.max_length,
+            seeds=args.seeds,
+        )
+        if route is None:
+            raise SystemExit(
+                "no cycle found; widen --radius or the --min/--max length range, or fetch more roads"
+            )
+        with open(args.out, "w", encoding="utf-8") as handle:
+            json.dump(route_feature(args.name, route.coordinates), handle, indent=1)
+        print(
+            f"genroute: {len(route.coordinates)} vertices, {route.length_m:.0f} m, "
+            f"{route.turns} turns, area {route.area_m2 / 1e6:.2f} km2 -> {args.out}"
+        )
     return 0
 
 
