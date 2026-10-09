@@ -1,8 +1,8 @@
 """Minimal glTF 2.0 binary (.glb) writer. Standard library only.
 
 What CONTENT_FORMAT needs: triangle meshes with POSITION + NORMAL, optional per-vertex
-TEXCOORD_0 / COLOR_0, an optional flat base colour per mesh, an optional embedded emissive
-texture, and node names (used for collision prefixes like `col_road_01`)."""
+TEXCOORD_0 / COLOR_0, an optional flat base colour per mesh, an optional embedded base-colour
+(or emissive) texture, and node names (used for collision prefixes like `col_road_01`)."""
 from __future__ import annotations
 
 import json
@@ -22,7 +22,7 @@ REPEAT = 10497
 
 @dataclass
 class Texture:
-    """An embedded texture. `name` is referenced by `Mesh.emissive_texture`."""
+    """An embedded texture. `name` is referenced by `Mesh.base_color_texture`/`emissive_texture`."""
 
     name: str
     png: bytes
@@ -37,6 +37,7 @@ class Mesh:
     color: tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)
     uvs: list[float] = field(default_factory=list)  # uv, length 2*n
     colors: list[float] = field(default_factory=list)  # rgba, length 4*n
+    base_color_texture: str | None = None  # name in the `textures` list passed to write_glb
     emissive_texture: str | None = None  # name in the `textures` list passed to write_glb
 
 
@@ -133,6 +134,10 @@ def write_glb(path: str, meshes: list[Mesh], textures: list[Texture] | None = No
             },
             "doubleSided": True,
         }
+        if mesh.base_color_texture in texture_index:
+            material["pbrMetallicRoughness"]["baseColorTexture"] = {
+                "index": texture_index[mesh.base_color_texture]
+            }
         if mesh.emissive_texture in texture_index:
             material["emissiveFactor"] = [1.0, 0.82, 0.55]
             material["emissiveTexture"] = {"index": texture_index[mesh.emissive_texture]}

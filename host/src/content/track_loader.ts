@@ -134,7 +134,7 @@ export async function loadTrack(id: string, basePath: string = id): Promise<Load
 }
 
 /**
- * Sharpen textures on steeply angled facades (e.g. the track's emissive window map). The GPU
+ * Sharpen textures on steeply angled facades (e.g. the track's window map). The GPU
  * caps the value, so passing its maximum is safe. Call after the renderer exists.
  */
 export function applyTextureQuality(root: THREE.Object3D, maxAnisotropy: number): void {

@@ -15,7 +15,11 @@ interface Glb {
   json: {
     nodes: Array<{ name: string; mesh?: number }>;
     meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; material: number }> }>;
-    materials: Array<{ emissiveTexture?: { index: number }; emissiveFactor?: number[] }>;
+    materials: Array<{
+      pbrMetallicRoughness?: { baseColorTexture?: { index: number } };
+      emissiveTexture?: { index: number };
+      emissiveFactor?: number[];
+    }>;
     accessors: Array<{ componentType: number; count: number; type: string }>;
     bufferViews: Array<{ byteOffset: number; byteLength: number }>;
     images?: Array<{ bufferView: number; mimeType: string }>;
@@ -40,7 +44,7 @@ function meshByName(glb: Glb, name: string) {
 
 const glb = parseGlb(new URL("track.glb", CONTENT));
 
-test(`${TRACK_ID} building_walls carry colours, UVs and an emissive facade`, () => {
+test(`${TRACK_ID} building_walls carry colours, UVs and a matte window texture`, () => {
   const walls = meshByName(glb, "building_walls");
   const attributes = walls.attributes;
   for (const key of ["POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0"]) {
@@ -55,8 +59,11 @@ test(`${TRACK_ID} building_walls carry colours, UVs and an emissive facade`, () 
   assert.equal(colour.count, position.count);
 
   const material = glb.json.materials[walls.material];
-  assert.ok(material.emissiveTexture, "walls need an emissive window texture");
-  assert.notDeepEqual(material.emissiveFactor, [0, 0, 0], "emissive factor must be non-zero");
+  assert.ok(
+    material.pbrMetallicRoughness?.baseColorTexture,
+    "walls need a base-colour window texture",
+  );
+  assert.equal(material.emissiveTexture, undefined, "walls must not glow");
 });
 
 test(`${TRACK_ID} facade texture is an embedded PNG`, () => {
@@ -68,10 +75,14 @@ test(`${TRACK_ID} facade texture is an embedded PNG`, () => {
   assert.ok(bytes.subarray(0, 4).equals(PNG_MAGIC), "embedded texture is not a PNG");
 });
 
-test(`${TRACK_ID} building_roofs are flat-coloured and non-emissive`, () => {
+test(`${TRACK_ID} building_roofs are flat-coloured and untextured`, () => {
   const roofs = meshByName(glb, "building_roofs");
   assert.ok(roofs.attributes.COLOR_0 !== undefined, "roofs need vertex colours");
   assert.ok(roofs.attributes.TEXCOORD_0 === undefined, "roofs need no UVs");
   const material = glb.json.materials[roofs.material];
-  assert.equal(material.emissiveTexture, undefined, "roofs must not glow");
+  assert.equal(
+    material.pbrMetallicRoughness?.baseColorTexture,
+    undefined,
+    "roofs must not be textured",
+  );
 });

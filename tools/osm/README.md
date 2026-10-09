@@ -43,7 +43,7 @@ Output (consumed by the host's `content/track_loader.ts`):
 
 - `track.glb` — `road`, `ground`, `streets` (background network), `markings`
   (edge lines + dashed centre + start band), `curbs`, `sidewalks`, and buildings as
-  `building_walls` + `building_roofs` (flat vertex colours + an embedded emissive window texture;
+  `building_walls` + `building_roofs` (flat vertex colours + an embedded matte window texture;
   roofs may be gable/hip/mansard/pyramid; a single `buildings` mesh is emitted instead when
   `textures` is off)
 - `track_collision.glb` — `col_road_01` (road surface), `col_off_ground`, `col_wall_buildings`
@@ -167,7 +167,7 @@ python -m osmconv report --dir ../../host/content --min-corners-per-km 2.5 --max
 | `curbs` | raised curbs + sidewalks (default on) |
 | `curb_height_m` / `curb_width_m` / `sidewalk_width_m` | curb/footway dimensions |
 | `streets` / `streets_radius_m` | render the surrounding street network within this radius (visual only) |
-| `textures` | flat colour buckets + the embedded emissive window facade (default on); `false` = one flat `buildings` mesh |
+| `textures` | flat colour buckets + the embedded matte window facade (default on); `false` = one flat `buildings` mesh |
 | `facade_tile_m` | metres per window cell in the facade texture (default 3) |
 | `texture_size` | facade texture edge in pixels (default 64) |
 

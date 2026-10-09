@@ -150,7 +150,7 @@ camera frusta submit ~19k. `colliders` is 6 (2 track trimeshes + 4 cars).
 there is real headroom; these are vsync-capped numbers, not a GPU ceiling.
 
 **Current `race_track` (textured buildings, D064):** the traced 2.5 km circuit with flat
-colour-bucket buildings + an embedded emissive window texture (313 buildings, 2 building draws)
+colour-bucket buildings + an embedded matte window texture (313 buildings, 2 building draws)
 holds **60 fps** 4-player — frame 16.6–16.7 ms, **92 draws**, **71k tris**, 7 colliders,
 0.2–0.5 ms/view. Still vsync-bound with headroom.
 

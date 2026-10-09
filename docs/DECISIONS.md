@@ -651,6 +651,54 @@ Running log of decisions and open issues. Update this at the end of every sessio
   5% ≈ 30–50 m) and long straights dominate — not a lack of them (Suzuka turns ~2,300°). Corner-dense
   circuits are being added next.
 
+## 2026-10-09 — matte building windows (no glow)
+
+- **D086** **Supersedes the look in D080** — the building **windows no longer glow**. D080 kept the
+  converter's emissive window facade and only raised the bloom threshold, but the warm-yellow
+  **emissive** still read as sunlight glinting off the glass, so at the user's request the windows
+  are now **matte (basic, unlit)**. The converter bakes the window grid into the material's
+  **base colour** texture instead of `emissiveTexture`: `textures.facade_png` is now white walls +
+  dark grey cells, `gltf.py` gained `Mesh.base_color_texture` →
+  `pbrMetallicRoughness.baseColorTexture`, and `buildings_visual` sets it on `building_walls`
+  (roofs unchanged). The host needs **no code change** — `applyTextureQuality` already touches
+  `standard.map`, and the bloom threshold (1.05) sits well above the matte facades. All **15
+  tracks were rebuilt** from the cached OSM/Overture extracts in `tools/osm/data` and the manifest
+  refreshed; `race_track`'s extract was re-fetched (the original `city.json` was gone) and
+  reproduces the previous 254-point / 14-gate layout. Converter tests updated (33 green); the host
+  material test + **52 host tests** green. Windows are still visible, just flat and grey.
+
+## 2026-10-09 — CTR-style steering drift (replaces brake/handbrake drift)
+
+- **D087** Drift rework, requested after the old slides glitched. The old model fought itself: a
+  `setRotation` snap governor, yaw damping, a grip-recovery blend and a yaw clamp all pushed the
+  yaw rate at once, and drift was tied to braking. The new model, in `host/src/physics/vehicle.ts`:
+  **(1) Steering starts and holds the drift.** `updateDrift` ramps `driftAmount` (0..1) toward the
+  steer magnitude (past `driftSteerDeadzone` 0.2) at or above `driftMinSpeed` (25 km/h), with a
+  `driftFadeSeconds` (0.2 s) fade in and out. The drift direction latches from the steer sign at
+  entry. Braking and the handbrake only add longitudinal force now; the handbrake no longer cuts
+  rear grip on its own. **(2) Low rear grip.** Rear lateral `mu` scales by
+  `1 + (driftGripScale − 1)·driftAmount` with `driftGripScale` 0.3; front grip is unchanged.
+  **(3) Angular steering (CTR).** `applyAngularSteering` drives the nose toward a target yaw rate
+  `−dir · (speed / driftRadius) · (1 + driftTightenGain · steer·dir)`, capped at `driftMaxYawRate`,
+  using a torque impulse (gain `driftYawGain`) so the chassis is never teleported. Steering into the
+  slide tightens the arc (×1.5); steering away widens it (×0.5) without ending the drift. Positive
+  steer turns right (yaw −Y), matching the existing steering-sign test. **(4) Soft slip cap.**
+  `applySlipCap` replaces the `setRotation` governor: slip beyond `maxSlipDeg` (now 60°, was 40°) is
+  removed by a yaw torque at `slipCapRate` (15/s), so there is no snap. The yaw clamp
+  (`yawRateLimit`) and the grip recovery (`recovery`, `driftMaxSlipDeg`) are gone, and the yaw
+  damping fades out during a drift (`yawDamping · (1 − driftAmount)`). **(5) Throttle keeps the
+  drift** (CTR power slide); `throttleStraighten` is removed. Removed tuning: `throttleStraighten`,
+  `brakeDriftGripScale`, `handbrakeGripScale`, `driftMaxSlipDeg`, `driftRecoveryRangeDeg`,
+  `slipClampFactor`, `maxSlipCorrectionDeg`, `yawRateLimit`. Added: `driftGripScale`,
+  `driftSteerDeadzone`, `driftMinSpeed`, `driftFadeSeconds`, `driftRadius`, `driftMaxYawRate`,
+  `driftTightenGain`, `driftYawGain`, `slipCapRate`. Measured in tests: a sustained drift holds
+  59–61° (cap 60°, transient peak ~67°); slip changes ~1.6° per step (the jitter guard asserts < 3°);
+  steering below 25 km/h stays within normal body slip (~14°). `dynamics.test.ts` updated: the
+  throttle/lift no-spin test now allows drift (< 70°); "brake+turn" now ends with the steering;
+  "throttle keeps a drift"; plus new yaw-direction/jitter and below-drift-speed tests. **54 host
+  tests** green, typecheck and build clean. Feel still wants a human pass (the drift reaches the
+  60° cap at speed, which is the largest knob to re-tune).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -659,7 +707,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
   custom model now has a hard no-spin guarantee + brake-drift (D066/D072). Per-surface grip (road vs
   off-road) is designed for but not yet wired to the loaded colliders.
 - `auto_loop` is heuristic; prefer a `route_geojson` route spec for a deliberate circuit.
-- Buildings are flat-coloured with an emissive window facade (D064); per-landmark curation and
+- Buildings are flat-coloured with a matte window facade (D064/D086); per-landmark curation and
   richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.

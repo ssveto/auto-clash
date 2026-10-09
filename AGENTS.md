@@ -27,7 +27,7 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   is `route_geojson` (typed points; snap + Dijkstra); `route_ways`/`auto_loop` are fallbacks.
   Collision output includes `col_road_01`, `col_off_ground` and `col_wall_buildings` (building
   barriers). Buildings are styled (`building_walls`/`building_roofs`: flat tag-driven vertex
-  colours + a procedurally generated embedded emissive window texture, `textures:false` opts out)
+  colours + a procedurally generated embedded matte window texture, `textures:false` opts out)
   with **roofs** (gable/hip/mansard/pyramid via `roof_bands`); footprints can come from an
   **Overture Maps** bbox GeoJSON (`buildings_geojson`) instead of OSM. `fetch --roads-only` keeps
   Overpass light when buildings come from Overture; `genroute` generates a twisty loop from the
@@ -101,10 +101,13 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   **−Z**; engine/steering sign lives in `vehicle.ts` and is regression-tested — don't flip it.
   Brakes are sized above the grip limit (stop ≈ 26 m from 100) and `steerFrictionReserve` holds back
   part of each wheel's grip while steering (drive *and* brake) so the car still turns instead of
-  plowing. Braking *while steering* cuts rear grip (`brakeDriftGripScale`) into a drift you can hold
-  with counter-steer; **pressing the throttle ends it** (`throttleStraighten`). **Spinning is
-  impossible**: `applySlipGovernor` hard-caps the chassis slip at `maxSlipDeg` (40°) and clamps yaw
-  (`slipClampFactor`/`yawRateLimit`), gated to forward travel — do not remove it. The car **coasts
+  plowing. **Drift is steering-driven (CTR-style, D087):** steering above `driftMinSpeed` (25 km/h)
+  ramps `driftAmount` up, dropping rear lateral grip to `driftGripScale` (0.3); releasing the steering
+  fades it out over `driftFadeSeconds`. While drifting, `applyAngularSteering` drives the nose toward
+  a steer-set yaw rate (torque impulses, never `setRotation`): steering into the slide tightens the
+  arc, steering away widens it. The throttle does **not** end a drift. **Spinning is impossible**:
+  `applySlipCap` limits the chassis slip to `maxSlipDeg` (60°) with a yaw torque — do not remove it.
+  The car **coasts
   without slowing** (drag/engine-braking are 0); top speed is held by `speedLimiterGain` above the cap
   (`enginePower` 300 kW → ~170/195 km/h; supersedes D059).
 - **Rapier user forces persist across steps** — the vehicle resets forces/torques each step and

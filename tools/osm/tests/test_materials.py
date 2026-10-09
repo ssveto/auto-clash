@@ -79,7 +79,7 @@ def _square(levels: str = "4") -> tuple[OsmData, Projection]:
 
 
 class TestBuildingsVisual(unittest.TestCase):
-    def test_walls_carry_uvs_colours_and_emissive(self) -> None:
+    def test_walls_carry_uvs_colours_and_window_texture(self) -> None:
         data, projection = _square()
         walls, roofs = buildings_visual(
             osm_buildings(data, projection), [(0.0, 0.0)], 1000.0, 10, 3
@@ -88,8 +88,9 @@ class TestBuildingsVisual(unittest.TestCase):
         self.assertGreater(wall_vertices, 0)
         self.assertEqual(len(walls.uvs), wall_vertices * 2)
         self.assertEqual(len(walls.colors), wall_vertices * 4)
-        self.assertEqual(walls.emissive_texture, "facade")
-        self.assertIsNone(roofs.emissive_texture)
+        self.assertEqual(walls.base_color_texture, "facade")
+        self.assertIsNone(walls.emissive_texture)
+        self.assertIsNone(roofs.base_color_texture)
         self.assertEqual(roofs.uvs, [])
         self.assertGreater(len(roofs.positions), 0)
 

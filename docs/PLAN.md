@@ -125,10 +125,11 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   longest straight and tightest radius so straight tracks can be rejected. A **building–road
   clearance** filter (D071) keeps footprints off the racing line.
 - **Stylized building materials** (`tools/osm`): buildings are flat tag-driven colours
-  (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
-  window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps
+  (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated base-colour
+  window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG) — white
+  walls, dark matte windows (no emission). Keeps
   buildings at **2 draws** (vertex colours, not per-material). Host only sets texture anisotropy.
-  Verified 60 fps 4-player on the reference iGPU; details D064.
+  Verified 60 fps 4-player on the reference iGPU; details D064/D086.
 - **Overture buildings + real roofs** (`tools/osm`): footprints can come from an **Overture Maps
   bbox GeoJSON** (`buildings_geojson`), normalised into a `Building` model shared with OSM.
   `building_roofs` are now actual gable/hip/**mansard**/pyramid geometry, driven by a configurable
@@ -159,7 +160,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
    local mode, render scale, loading/error state. `?start=1` skips it (bench).** The
    `host/content/<id>/` layout was already in place.
 7. Detail pass: ~~road smoothing, markings, curbs, surrounding streets~~ **done (D058)**;
-   ~~building textures~~ **done: flat colour buckets + emissive window facade (D064)**;
+   ~~building textures~~ **done: flat colour buckets + matte window facade (D064/D086)**;
    ~~real roofs + Overture building source~~ **done (D065)**; CC0 landmark assets remain.
 
 **Phase E — gameplay**

@@ -601,7 +601,7 @@ def _osm_wall_color(tags: dict[str, str]) -> tuple[float, float, float] | None:
 
 
 # Stylized building palette: OSM `building=*` value -> flat wall colour. Unlisted values fall back
-# to DEFAULT_BUILDING_COLOR. Kept low-saturation so the shared emissive windows read on top.
+# to DEFAULT_BUILDING_COLOR. Kept low-saturation so the shared matte window texture reads on top.
 DEFAULT_BUILDING_COLOR: tuple[float, float, float] = (0.72, 0.70, 0.66)
 
 BUILDING_COLORS: dict[str, tuple[float, float, float]] = {
@@ -742,7 +742,7 @@ def buildings_visual(
     roof_policy: RoofPolicy | None = None,
     clearance_m: float = 0.0,
 ) -> tuple[Mesh, Mesh]:
-    """Buildings as coloured wall/roof meshes (vertex colours + shared emissive facade).
+    """Buildings as coloured wall/roof meshes (vertex colours + shared matte window texture).
 
     Collision is the closed solid from `buildings_mesh`; this pair is purely the look, so the car
     can be blocked by a flat-topped barrier while the roof above is styled."""
@@ -785,7 +785,7 @@ def buildings_visual(
         color=(1.0, 1.0, 1.0, 1.0),
         uvs=walls.uvs,
         colors=walls.colors,
-        emissive_texture="facade",
+        base_color_texture="facade",
     )
     roof_mesh = Mesh(
         name="building_roofs",

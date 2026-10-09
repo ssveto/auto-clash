@@ -150,8 +150,11 @@ class TestSyntheticBuild(unittest.TestCase):
             self.assertTrue(binary[start:end].startswith(PNG_MAGIC))
 
             self.assertTrue(
-                any("emissiveTexture" in material for material in gltf["materials"]),
-                "no material references the emissive facade texture",
+                any(
+                    "baseColorTexture" in material.get("pbrMetallicRoughness", {})
+                    for material in gltf["materials"]
+                ),
+                "no material references the window facade texture",
             )
 
             nodes = {node["name"]: node for node in gltf["nodes"]}
@@ -166,9 +169,12 @@ class TestSyntheticBuild(unittest.TestCase):
                 gltf["accessors"][wall_prim["attributes"]["COLOR_0"]]["count"], wall_count
             )
 
-            # Roofs ship too, but without the emissive facade.
+            # Roofs ship too, but without the window facade.
             roof_prim = gltf["meshes"][nodes["building_roofs"]["mesh"]]["primitives"][0]
-            self.assertNotIn("emissiveTexture", gltf["materials"][roof_prim["material"]])
+            self.assertNotIn(
+                "baseColorTexture",
+                gltf["materials"][roof_prim["material"]].get("pbrMetallicRoughness", {}),
+            )
 
     def test_build_from_a_circuit_relation(self) -> None:
         payload, way_ids = _synthetic()

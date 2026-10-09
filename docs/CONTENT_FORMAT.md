@@ -76,8 +76,9 @@ Visual geometry. Any node names. Materials and textures embedded. Large tracks m
 (max about 65k vertices each is recommended).
 
 OSM buildings are split into `building_walls` and `building_roofs`. Walls carry the per-building
-colour as `COLOR_0` vertex colours plus `TEXCOORD_0` into a small embedded **emissive** window
-texture; roofs carry only vertex colours. The look is stylized (flat colours + glowing windows)
+colour as `COLOR_0` vertex colours plus `TEXCOORD_0` into a small embedded **base-colour** window
+texture (white walls, dark matte windows — no emission); roofs carry only vertex colours. The look
+is stylized (flat colours + a simple unlit window grid)
 and the texture is procedurally generated, never copyrighted. Set `textures:false` in the
 converter config to fall back to a single flat-coloured `buildings` mesh. Roofs may be sloped
 (gable/hip/mansard/pyramid) but **collision is always the flat-topped `col_wall_buildings`

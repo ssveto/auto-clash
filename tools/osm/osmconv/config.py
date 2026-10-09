@@ -49,7 +49,7 @@ class TrackConfig:
     max_buildings: int = 1200
     default_levels: int = 3
     lap_count: int = 3
-    # Building appearance: flat vertex-colour buckets + a shared procedural emissive facade.
+    # Building appearance: flat vertex-colour buckets + a shared procedural matte window facade.
     textures: bool = True
     facade_tile_m: float = 3.0
     texture_size: int = 64
