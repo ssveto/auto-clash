@@ -159,6 +159,9 @@ sharp corners, 1338 roofed buildings) holds **60 fps** 4-player — frame 16.6�
 **92 draws**, **156k tris**, 7 colliders. Roofs and the denser Overture source roughly double the
 triangle count versus `race_track` and still sit on the vsync boundary.
 
+**Curated circuits (D068):** `invalides` (1.84 km, 14 gates) and `linas` (2.55 km oval) both hold
+**60 fps** 4-player — 92 draws, 60k / 71k tris respectively.
+
 Network path (same machine, headless): host created a room, a second browser page loaded the
 controller, joined as `p1/slot 0`, and holding **GAS** drove host **P1 to 74 km/h** — the full
 phone → relay → host loop works in a browser.

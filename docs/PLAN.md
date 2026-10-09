@@ -92,10 +92,13 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
   manifest degrades to the arena. `?start=1` skips the menu (bench).
-- **Current content: two tracks** — `race_track` ("Race Track Circuit", 2.5 km, traced GeoJSON,
-  313 buildings) and **`paris_cite`** ("Cité & Latin Quarter", 3.3 km, **28 sharp corners**, 1338
-  buildings). The converter learned **LineString route specs** (`is_closed_loop`) and snaps to the
-  **largest connected** drivable component (isolated road fragments no longer swallow a waypoint).
+- **Current content: four tracks** — `race_track` ("Race Track Circuit", 2.5 km, traced GeoJSON,
+  313 buildings); **`paris_cite`** ("Cité & Latin Quarter", 3.3 km, **28 sharp corners**, 1338
+  buildings); **`invalides`** (the Formula E **Circuit des Invalides**, 1.84 km / 14 gates, clockwise
+  around Les Invalides); and **`linas`** (the **Autodrome de Linas-Montlhéry** 2.55 km banked oval,
+  built directly from OSM `highway=raceway`). The converter learned **LineString route specs**
+  (`is_closed_loop`), snaps to the **largest connected** drivable component, and (D067) can
+  **generate** a twisty loop; curated circuits are hand-traced or `route_ways`.
 - **Stylized building materials** (`tools/osm`): buildings are flat tag-driven colours
   (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
   window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps
@@ -165,6 +168,19 @@ python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps        # one-off
     --type=building -o data/paris_cite_buildings.geojson
 python -m osmconv build --osm data/paris_center_roads.json \
     --config configs/paris_cite.json --out ../../host/content/paris_cite
+python -m osmconv manifest --dir ../../host/content
+
+# Curated circuits: Invalides (hand-traced street circuit) and Linas-Montlhery (OSM raceway oval)
+python -m osmconv fetch --bbox 48.8500,2.3050,48.8610,2.3200 --roads-only --out data/invalides_roads.json
+/tmp/ov/bin/overturemaps download --bbox=2.3050,48.8500,2.3200,48.8610 -f geojson \
+    --type=building -o data/invalides_buildings.geojson
+python -m osmconv build --osm data/invalides_roads.json \
+    --config configs/invalides.json --out ../../host/content/invalides
+python -m osmconv fetch --bbox 48.6180,2.2330,48.6330,2.2560 --roads-only --out data/linas_roads.json
+/tmp/ov/bin/overturemaps download --bbox=2.2340,48.6190,2.2520,48.6300 -f geojson \
+    --type=building -o data/linas_buildings.geojson
+python -m osmconv build --osm data/linas_roads.json \
+    --config configs/linas.json --out ../../host/content/linas
 python -m osmconv manifest --dir ../../host/content
 
 # relay (serves /  /game/  /godot/  /ws)

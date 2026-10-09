@@ -415,6 +415,21 @@ Running log of decisions and open issues. Update this at the end of every sessio
   curated layout. CLI: `--osm --center lat,lon --radius --min/-max length --name --out`.
   Tests: `tools/osm/tests/test_generate.py` (synthetic grid).
 
+## 2026-10-09 — Phase D: curated circuits (Invalides + Linas-Montlhéry)
+
+- **D068** Added two **curated** circuits, both built from real layouts rather than generated:
+  - **`invalides`** — the Formula E **Circuit des Invalides** (Paris ePrix 2016–2019): a 1.84 km,
+    14-gate clockwise loop around Les Invalides (Rue de Grenelle → Boulevard des Invalides →
+    Avenue de Tourville/Place Vauban → Boulevard de la Tour Maubourg), hand-traced as a route
+    GeoJSON. Close to the real 1.93 km / 14-turn street circuit; rotated so the start is on the
+    north straight (Rue de Grenelle).
+  - **`linas`** — the **Autodrome de Linas-Montlhéry** 2.55 km banked oval, built **directly** from
+    the closed OSM `highway=raceway` way (`route_ways: [144379800]`). `raceway` was added to
+    `route.DRIVABLE` so racetrack ways are usable by the graph/backdrop too.
+  Buildings come from Overture for both. Verified: 40 host tests each (spawn/roll/drive), and the
+  headless bench — **60 fps** 4-player (Invalides 60k tris, Linas 71k tris). Caveat: elevation is
+  ignored (D043), so Linas' banking and any hills are flat.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -427,7 +442,5 @@ Running log of decisions and open issues. Update this at the end of every sessio
   richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
-- Track select is in (`/game/` menu, D062); **more curated tracks** (and a car select) are future
-  work. `osmconv genroute` (D067) generates technical loops; a **curated** circuit (e.g. the
-  Formula E Circuit des Invalides, or the real Linas-Montlhéry from OSM `highway=raceway`) is the
-  next content step.
+- Track select is in (`/game/` menu, D062); four tracks load — `race_track`, `paris_cite`,
+  `invalides` and `linas` (D067/D068). A **car select** and more cities remain.

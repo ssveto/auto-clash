@@ -93,6 +93,13 @@ It is a convenience, **not** a substitute for a curated layout (a real circuit o
 route). Tune `--radius` to keep the loop within a district and `--min/--max-length` for lap
 length; `--center` picks the neighbourhood.
 
+### Curated circuits
+
+`configs/invalides.json` (the Formula E **Circuit des Invalides** — a hand-traced route GeoJSON
+around Les Invalides) and `configs/linas.json` (the **Autodrome de Linas-Montlhéry** —
+`route_ways` pointing at the closed OSM `highway=raceway` oval) build real layouts. Fetch/build
+commands are in `docs/PLAN.md`.
+
 ## Config
 
 `configs/race_track.json` fields:

@@ -13,7 +13,8 @@ import math
 from .geometry import Projection
 from .osm import OsmData
 
-# Highways usable as race roads (excludes footpaths, cycleways, steps, etc.).
+# Highways usable as race roads (excludes footpaths, cycleways, steps, etc.). `raceway` is a real
+# racetrack (e.g. Autodrome de Linas-Montlhéry) — a legitimate circuit surface.
 DRIVABLE = {
     "motorway",
     "trunk",
@@ -25,6 +26,7 @@ DRIVABLE = {
     "living_street",
     "service",
     "road",
+    "raceway",
     "motorway_link",
     "trunk_link",
     "primary_link",

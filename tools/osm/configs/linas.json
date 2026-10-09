@@ -1,0 +1,18 @@
+{
+  "name": "Autodrome de Linas-Montlhéry",
+  "bbox": [48.6190, 2.2330, 48.6300, 2.2520],
+  "origin_latlon": [48.62515, 2.24365],
+  "route_ways": [144379800],
+  "buildings_geojson": "../data/linas_buildings.geojson",
+  "road_width_m": 12.0,
+  "building_radius_m": 150.0,
+  "max_buildings": 400,
+  "default_levels": 2,
+  "lap_count": 5,
+  "smooth_iterations": 2,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.15,
+  "default_roof_shape": "gable"
+}
