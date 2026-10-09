@@ -28,6 +28,8 @@ export interface LoadedTrack {
   lapCount: number;
   spawnPoints: SpawnPoint[];
   checkpoints: Checkpoint[];
+  /** 2D centreline (XZ) for the HUD minimap, from `track.json` `aiPath`. */
+  aiPath: { closed: boolean; points: Array<{ x: number; z: number }> };
   scene: THREE.Object3D;
   addColliders(world: RAPIER.World): void;
 }
@@ -95,6 +97,10 @@ export function buildTrack(
       yawDeg: checkpoint.yawDeg,
       width: checkpoint.width,
     })),
+    aiPath: {
+      closed: meta.aiPath?.closed ?? false,
+      points: (meta.aiPath?.points ?? []).map((point) => ({ x: point.pos[0], z: point.pos[2] })),
+    },
     scene: visual,
     addColliders(world: RAPIER.World): void {
       for (const mesh of collisionMeshes) {

@@ -137,6 +137,12 @@ interface Cell {
   bottom: number;
 }
 
+/** The split-screen cell fractions for `count` views (shared with the HUD, which places one panel
+ *  per cell). `top` is the fraction from the bottom, matching the renderer's viewport origin. */
+export function screenCells(count: number): Cell[] {
+  return cellsFor(count);
+}
+
 function cellsFor(count: number): Cell[] {
   switch (count) {
     case 1:

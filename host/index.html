@@ -27,6 +27,11 @@
         pointer-events: none;
         white-space: pre;
         font-variant-numeric: tabular-nums;
+        display: none;
+      }
+      body.debug .hud-status,
+      body.debug .hud-stats {
+        display: block;
       }
       .hud-status {
         top: 8px;
@@ -38,17 +43,168 @@
         top: 40px;
         font-size: 15px;
       }
+
+      .hud-panel {
+        position: fixed;
+        margin: 14px;
+        width: 236px;
+        padding: 10px 12px;
+        display: flex;
+        gap: 10px;
+        align-items: flex-end;
+        border-radius: 12px;
+        background: linear-gradient(180deg, rgba(10, 14, 20, 0.35), rgba(10, 14, 20, 0.72));
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        color: #eef3fa;
+        pointer-events: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud-map {
+        width: 72px;
+        height: 72px;
+        flex: 0 0 auto;
+      }
+      .hud-readout {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .hud-topline {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        color: #b9c6d6;
+      }
+      .hud-pos {
+        font-size: 20px;
+        font-weight: 800;
+        color: var(--accent, #ffd766);
+      }
+      .hud-lap {
+        font-weight: 600;
+      }
+      .hud-speed {
+        display: flex;
+        align-items: baseline;
+        gap: 5px;
+        margin-top: -2px;
+      }
+      .hud-num {
+        font-size: 40px;
+        font-weight: 800;
+        line-height: 1;
+        color: #fff;
+        text-shadow: 0 2px 8px #000a;
+      }
+      .hud-unit {
+        font-size: 12px;
+        color: #b9c6d6;
+      }
+      .hud-arc {
+        display: block;
+        width: 100%;
+        height: 22px;
+        margin-top: 2px;
+      }
+      .hud-arc-bg {
+        fill: none;
+        stroke: rgba(255, 255, 255, 0.15);
+        stroke-width: 8;
+      }
+      .hud-arc-fill {
+        fill: none;
+        stroke: var(--accent, #ffd766);
+        stroke-width: 8;
+        stroke-linecap: round;
+        transition: stroke-dashoffset 80ms linear;
+      }
+
       .hud-countdown {
         position: fixed;
         inset: 0;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 16vmin;
-        font-weight: 800;
+        font-size: 18vmin;
+        font-weight: 900;
         color: #ffd766;
-        text-shadow: 0 4px 24px #000;
+        text-shadow: 0 6px 30px #000, 0 0 60px #ffb06080;
         pointer-events: none;
+        opacity: 0;
+        transform: scale(0.6);
+      }
+      .hud-countdown.show {
+        animation: hud-pop 700ms ease-out forwards;
+      }
+      @keyframes hud-pop {
+        0% {
+          opacity: 0;
+          transform: scale(0.6);
+        }
+        20% {
+          opacity: 1;
+          transform: scale(1.06);
+        }
+        70% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        100% {
+          opacity: 0.92;
+          transform: scale(1);
+        }
+      }
+
+      .hud-results {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(4, 7, 12, 0.55);
+        pointer-events: none;
+        color: #eef3fa;
+      }
+      .hud-results.show {
+        display: flex;
+      }
+      .hud-results-panel {
+        min-width: 260px;
+        padding: 22px 26px;
+        border-radius: 14px;
+        background: #131a24ee;
+        border: 1px solid #2c3a4d;
+        box-shadow: 0 20px 60px #000b;
+      }
+      .hud-results-panel h2 {
+        margin: 0 0 12px;
+        font-size: 20px;
+        letter-spacing: 0.16em;
+        color: #ffd766;
+      }
+      .hud-results-panel ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .hud-results-panel li {
+        display: grid;
+        grid-template-columns: 24px 1fr auto;
+        gap: 10px;
+        font-size: 16px;
+      }
+      .hud-result-pos {
+        font-weight: 800;
+        color: #9aa7b8;
+      }
+      .hud-result-time {
+        font-variant-numeric: tabular-nums;
+        color: #cfd8e3;
       }
       .menu {
         position: fixed;

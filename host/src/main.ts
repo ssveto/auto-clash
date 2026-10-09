@@ -19,9 +19,8 @@ import { ChaseCamera } from "./render/chase_camera";
 import { addEnvironment } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
-import { Hud } from "./ui/hud";
+import { playerState, RacingHud, type HudTrackPath } from "./ui/hud";
 import { Menu } from "./ui/menu";
-
 // Rapier's wasm init is cached: retrying after a failed start must not re-initialize it.
 let rapierReady: Promise<void> | null = null;
 
@@ -44,6 +43,7 @@ async function startGame(config: HostConfig): Promise<void> {
 
   let spawnPoints: SpawnPoint[] = SPAWN_POINTS.map((position) => ({ position, yawDeg: 0 }));
   let trackName = "";
+  let hudTrack: HudTrackPath | undefined;
   let race: Race | null = null;
   if (config.trackId !== "") {
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
@@ -51,6 +51,7 @@ async function startGame(config: HostConfig): Promise<void> {
     track.addColliders(world);
     spawnPoints = track.spawnPoints;
     trackName = track.name;
+    hudTrack = track.aiPath;
     if (track.checkpoints.length >= 2) {
       race = new Race({
         checkpoints: track.checkpoints,
@@ -108,7 +109,14 @@ async function startGame(config: HostConfig): Promise<void> {
     );
   }
 
-  const hud = new Hud(document.body);
+  const hud = new RacingHud(document.body, {
+    playerCount: config.playerCount,
+    colors: PLAYER_COLORS,
+    track: hudTrack,
+  });
+  if (config.debug) {
+    document.body.classList.add("debug");
+  }
   if (networkMode) {
     startNetwork(networkUrl, hud, phoneBySlot, phoneByPlayer);
   } else if (trackName !== "") {
@@ -171,7 +179,7 @@ async function startGame(config: HostConfig): Promise<void> {
     );
     const stats = renderer.stats();
     hud.update(
-      vehicles,
+      vehicles.map(playerState),
       {
         fps,
         frameMs: dt * 1000,
@@ -191,6 +199,7 @@ async function startGame(config: HostConfig): Promise<void> {
               lap: progress.lap,
               laps: progress.laps,
               finished: progress.finished,
+              finishTime: progress.finishTime,
             })),
           }
     );
@@ -202,7 +211,7 @@ async function startGame(config: HostConfig): Promise<void> {
 
 function startNetwork(
   url: string,
-  hud: Hud,
+  hud: RacingHud,
   phoneBySlot: PhoneInputSource[],
   phoneByPlayer: Map<string, PhoneInputSource>
 ): void {

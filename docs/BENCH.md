@@ -217,3 +217,9 @@ come from the car detail (7 meshes/car vs 5) and the shadow decal. The env map i
 Uncapped 4-player `monaco` dusk **~250 fps / ~3.5 ms** (bloom ≈ 1.5–2.5 ms, draws 132 → 146);
 the **capped** frame still holds **60 fps** on `macau` (163k tris) and on dusk. `quality=medium`
 and `quality=low` skip the composer entirely.
+
+**Racing HUD (D077):** per-player panels (position/lap/speed/arc gauge/minimap), countdown/GO
+banner and a results screen, all DOM/canvas — no WebGL cost. A first cut that redrew the minimap
+and touched the DOM every frame cost **~9 ms/frame** (uncapped 141 vs ~300 fps); pre-rendering the
+static map layer and throttling the readout to ~20 Hz restored **267 fps / 3.9 ms** uncapped and
+**60 fps** capped. The frame-stats readout moved behind `?debug=1`.

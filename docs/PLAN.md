@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (48) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (51) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
@@ -96,6 +96,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 - **Bloom post FX** (D076, `quality=high`): an MSAA HDR target + `MultiViewPass` + `UnrealBloomPass`
   + `OutputPass`. Uncapped 4-player `monaco` dusk ~250 fps / ~3.5 ms; the **capped** frame still
   holds **60 fps** on the densest circuit (`macau`, 163k tris). `medium`/`low` skip the composer.
+- **Racing HUD** (D077): per-player panels (position/lap/speed/**arc gauge**/**minimap**), an
+  animated countdown/GO banner and a **results screen** — all DOM/canvas (no WebGL cost). The
+  frame-stats readout moved behind `?debug=1` (kept in the DOM for the bench). A per-frame minimap
+  redraw cost ~9 ms/frame; cached + throttled to ~20 Hz → 60 fps holds. Menu redesign remains.
 - **Race rules core** (`host/src/race/race.ts`, pure + Node-tested): checkpoint gates (correct
   direction/width, next-gate ordering), lap counting, live standings, countdown → racing →
   finished, finish order. Wired into the host: cars freeze on the grid during the countdown,
@@ -171,7 +175,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
     **done (D074)**; ~~dusk preset~~ **done (D075)**.
 12. Post FX gated by `quality`: ~~half-res bloom + colour grade~~ **bloom done (D076,
     `quality=high`)**; a colour-grade pass remains.
-13. UI overhaul: per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results, menu.
+13. UI overhaul: ~~per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results~~
+    **done (D077)**; menu redesign remains.
 
 **Phase G — polish**
 14. QR join flow, lobby, car select.

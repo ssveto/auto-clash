@@ -555,6 +555,23 @@ Running log of decisions and open issues. Update this at the end of every sessio
   163k tris) and on dusk. The dusk **window-glow** boost from D075 was **removed** at the user's
   request, so windows keep only their converter-baked emissive.
 
+## 2026-10-09 — Phase F: racing HUD overhaul
+
+- **D077** Replaced the debug-text overlay with a designed **racing HUD** (`host/src/ui/hud.ts`,
+  class `RacingHud`). Each player gets a panel placed in its split-screen cell: race **position**,
+  **lap**, a large **speed** number, an **SVG arc gauge** (per-player accent colour) and a
+  **minimap** (the track centreline + coloured car dots, own car ringed). The countdown/GO banner
+  is a CSS pop animation that now holds via `animation-fill-mode: forwards`, and a **results
+  screen** lists finishers with times on `finished`. Data plumbing: `LoadedTrack` now exposes
+  `aiPath` (from `track.json`) for the minimap, `RacePlayerView` exposes `finishTime`, and
+  `HostConfig.debug` (`?debug=1`) reveals the old frame-stats readout — which is **kept in the DOM
+  for the headless bench** but hidden by default. **Perf gotcha:** updating the DOM + redrawing the
+  minimap every frame cost **~9 ms/frame** (uncapped 141 vs ~300 fps); fixed by pre-rendering the
+  static map layer once per panel and throttling the readout to ~20 Hz (`HUD_REFRESH_MS`). Back to
+  **267 fps / 3.9 ms** uncapped and **60 fps** capped, 4-player. Menu redesign is the remaining UI
+  sub-task. 51 host tests still green; verified by headless screenshots (split-screen panels,
+  minimap, countdown, `?debug=1`).
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

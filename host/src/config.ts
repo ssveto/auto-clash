@@ -24,6 +24,8 @@ export interface HostConfig {
   quality: QualityPreset;
   /** Time-of-day look (set by `?time=day|dusk`). */
   timeOfDay: TimeOfDay;
+  /** Show the frame-stats debug readout (set by `?debug=1`). */
+  debug: boolean;
   /** Relay WebSocket URL. Empty = derive from the page origin on web, or local-only. */
   networkUrl: string;
   /** Force local keyboard/gamepad mode even when served (set by `?local=1`). */
@@ -48,6 +50,7 @@ export function defaultConfig(): HostConfig {
     renderScale: 1.0,
     quality: "high",
     timeOfDay: "day",
+    debug: false,
     networkUrl: "",
     forceLocal: false,
     trackId: "",
@@ -86,6 +89,7 @@ export function configFromLocation(): HostConfig {
   if (time !== null && isTimeOfDay(time)) {
     config.timeOfDay = time;
   }
+  config.debug = params.get("debug") === "1";
   const relay = params.get("relay");
   if (relay !== null && relay !== "") {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
