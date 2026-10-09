@@ -617,6 +617,19 @@ Running log of decisions and open issues. Update this at the end of every sessio
   900 → 1100, and the governor's per-step rotation is bounded (`maxSlipCorrectionDeg`) so straightening
   is fast but not a snap. **52 host tests**, all green.
 
+## 2026-10-09 — always-on FPS counter + fix 4-player frame drops
+
+- **D083** Two things after the user reported frame drops with 4 players. **(1) Always-on FPS
+  counter** — a `.hud-fps` badge in the top-right shows `FPS · frame ms · max`, turning red when
+  fps < 50 or max > 25 ms. `FrameMetrics`/`hudLines` now carry **p95 and max** frame time over a
+  90-frame window (the EMA fps alone hid the spikes). **(2) The drops were the composer's 4× MSAA
+  HDR target** (D076): at `quality=high`, 4 players, `race_track`, p95 was **33.3 ms** (one dropped
+  vsync every ~20 frames) while `quality=medium`/`low` (no composer) were rock-stable at p95 16.8.
+  The minimap/HUD was ruled out (disabling it changed nothing). Lowering the target to **2× MSAA**
+  fixed it: high 4-player now **p95 16.7 / max 16.8** on both `race_track` and `macau` dusk, with a
+  barely-perceptible AA difference; uncapped high 4-player is **~253 fps / 5.4 ms**. The env-map,
+  car and HUD changes are unaffected.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

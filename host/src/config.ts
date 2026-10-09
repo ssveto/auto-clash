@@ -56,7 +56,7 @@ export function defaultConfig(): HostConfig {
     trackId: "",
     trackPath: "",
     start: false,
-    camDistance: 6,
+    camDistance: 7,
     camHeight: 2.6,
     camFov: 72,
     camSpeedFov: 6,

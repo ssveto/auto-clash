@@ -16,7 +16,7 @@ import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
 import { Race } from "./race/race";
 import { ChaseCamera } from "./render/chase_camera";
-import { addEnvironment, disableWindowGlow } from "./render/environment";
+import { addEnvironment } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { playerState, RacingHud, type HudTrackPath } from "./ui/hud";
@@ -48,7 +48,6 @@ async function startGame(config: HostConfig): Promise<void> {
   if (config.trackId !== "") {
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
-    disableWindowGlow(track.scene);
     track.addColliders(world);
     spawnPoints = track.spawnPoints;
     trackName = track.name;
@@ -135,6 +134,8 @@ async function startGame(config: HostConfig): Promise<void> {
   let accumulator = 0;
   let fps = 0;
   const size = new THREE.Vector2();
+  const frameWindow: number[] = [];
+  const FRAME_WINDOW = 90;
 
   function frame(now: number): void {
     const dt = Math.min((now - last) / 1000, 0.1);
@@ -144,6 +145,13 @@ async function startGame(config: HostConfig): Promise<void> {
       const instant = 1 / dt;
       fps = fps === 0 ? instant : fps * 0.9 + instant * 0.1;
     }
+    frameWindow.push(dt * 1000);
+    if (frameWindow.length > FRAME_WINDOW) {
+      frameWindow.shift();
+    }
+    const sorted = [...frameWindow].sort((a, b) => a - b);
+    const frameP95Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0;
+    const frameMaxMs = sorted[sorted.length - 1] ?? 0;
 
     let steps = 0;
     while (accumulator >= fixed && steps < 5) {
@@ -184,6 +192,8 @@ async function startGame(config: HostConfig): Promise<void> {
       {
         fps,
         frameMs: dt * 1000,
+        frameP95Ms,
+        frameMaxMs,
         drawCalls: stats.drawCalls,
         triangles: stats.triangles,
         colliders: world.colliders.len(),

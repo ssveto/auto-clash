@@ -59,11 +59,14 @@ export class ViewportRenderer {
    *  (emissive lights, dusk windows, the sun) and tone-map on output. */
   private enableBloom(): void {
     const composer = new EffectComposer(this.renderer);
-    composer.renderTarget1.samples = 4;
-    composer.renderTarget2.samples = 4;
+    composer.renderTarget1.samples = 2;
+    composer.renderTarget2.samples = 2;
     this.multiView = new MultiViewPass();
     composer.addPass(this.multiView);
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.45, 0.85));
+    // Threshold sits above the buildings' baked window emissive (~0.84 luminance) so the windows
+    // read as lit glass rather than glowing; only genuinely bright pixels (car lights, ~1.6–2.4)
+    // bloom.
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.45, 1.05));
     composer.addPass(new OutputPass());
     this.composer = composer;
   }

@@ -5,6 +5,9 @@ import { screenCells } from "../render/renderer";
 export interface FrameMetrics {
   fps: number;
   frameMs: number;
+  /** p95 and max frame time over the recent window (ms) — surfaces dropped frames. */
+  frameP95Ms: number;
+  frameMaxMs: number;
   /** Draw calls submitted across all viewports this frame. */
   drawCalls: number;
   /** Triangles submitted across all viewports this frame. */
@@ -92,7 +95,7 @@ export function hudLines(
   race?: RaceView
 ): string[] {
   const lines = [
-    `FPS ${metrics.fps.toFixed(0).padStart(3)}   frame ${metrics.frameMs.toFixed(1)} ms`,
+    `FPS ${metrics.fps.toFixed(0).padStart(3)}   frame ${metrics.frameMs.toFixed(1)} ms   p95 ${metrics.frameP95Ms.toFixed(1)}   max ${metrics.frameMaxMs.toFixed(1)}`,
     `draws ${String(metrics.drawCalls).padStart(4)}   tris ${formatCount(metrics.triangles).padStart(6)}   colliders ${metrics.colliders}`,
   ];
   if (metrics.viewMs.length > 0) {
@@ -149,6 +152,7 @@ interface Panel {
 export class RacingHud {
   private readonly status: HTMLDivElement;
   private readonly stats: HTMLDivElement;
+  private readonly fps: HTMLDivElement;
   private readonly banner: HTMLDivElement;
   private readonly results: HTMLDivElement;
   private readonly panels: Panel[] = [];
@@ -169,11 +173,13 @@ export class RacingHud {
     this.status.className = "hud-status";
     this.stats = document.createElement("div");
     this.stats.className = "hud-stats";
+    this.fps = document.createElement("div");
+    this.fps.className = "hud-fps";
     this.banner = document.createElement("div");
     this.banner.className = "hud-countdown";
     this.results = document.createElement("div");
     this.results.className = "hud-results";
-    parent.append(this.status, this.stats, this.banner, this.results);
+    parent.append(this.status, this.stats, this.fps, this.banner, this.results);
 
     const cells = screenCells(options.playerCount);
     for (let i = 0; i < options.playerCount; i += 1) {
@@ -281,6 +287,8 @@ export class RacingHud {
     this.lastPanelUpdate = now;
 
     this.stats.textContent = hudLines(players, metrics, race).join("\n");
+    this.fps.textContent = `${metrics.fps.toFixed(0)} FPS · ${metrics.frameMs.toFixed(1)} ms · max ${metrics.frameMaxMs.toFixed(0)}`;
+    this.fps.classList.toggle("warn", metrics.fps < 50 || metrics.frameMaxMs > 25);
     for (let i = 0; i < this.panels.length; i += 1) {
       const panel = this.panels[i];
       const player = players[i];

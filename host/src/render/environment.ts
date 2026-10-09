@@ -125,23 +125,3 @@ export function addEnvironment(
     pmrem.dispose();
   }
 }
-
-/**
- * Kill the converter's baked building **window emissive** (D064) — the warm facade texture reads
- * as sunlight glinting off the windows, which the user asked to remove. The window map is
- * emissive-only, so zeroing the emissive turns the facades into plain tag-driven colours. Car
- * lights (no `emissiveMap`) are untouched.
- */
-export function disableWindowGlow(root: THREE.Object3D): void {
-  root.traverse((object) => {
-    const material = (object as THREE.Mesh).material;
-    if (material === undefined) return;
-    for (const entry of Array.isArray(material) ? material : [material]) {
-      const standard = entry as THREE.MeshStandardMaterial;
-      if (standard.emissiveMap !== null && standard.emissiveMap !== undefined) {
-        standard.emissive.setRGB(0, 0, 0);
-        standard.emissiveIntensity = 0;
-      }
-    }
-  });
-}

@@ -7,6 +7,8 @@ function metrics(overrides: Partial<FrameMetrics> = {}): FrameMetrics {
   return {
     fps: 60,
     frameMs: 16.7,
+    frameP95Ms: 17.1,
+    frameMaxMs: 33.4,
     drawCalls: 42,
     triangles: 185000,
     colliders: 3,
@@ -24,7 +26,7 @@ test("hudLines renders frame stats, view timings and player readouts", () => {
     metrics()
   );
   assert.equal(lines.length, 5);
-  assert.match(lines[0], /^FPS\s+60\s+frame 16\.7 ms$/);
+  assert.match(lines[0], /^FPS\s+60\s+frame 16\.7 ms\s+p95 17\.1\s+max 33\.4$/);
   assert.match(lines[1], /draws\s+42\s+tris\s+185k\s+colliders\s+3/);
   assert.equal(lines[2], "views 3.1 3.0 2.9 3.1 ms");
   assert.match(lines[3], /P1\s+120 km\/h\s+wheels 4\/4/);

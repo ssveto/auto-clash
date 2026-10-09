@@ -26,7 +26,7 @@ export class ChaseCamera {
   private readonly maxSpeed: number;
 
   constructor(options: ChaseCameraOptions = {}) {
-    this.distance = options.distance ?? 6;
+    this.distance = options.distance ?? 7;
     this.height = options.height ?? 2.6;
     this.lookHeight = options.lookHeight ?? 0.9;
     this.baseFov = options.baseFov ?? 72;

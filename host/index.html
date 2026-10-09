@@ -43,6 +43,24 @@
         top: 40px;
         font-size: 15px;
       }
+      .hud-fps {
+        position: fixed;
+        top: 10px;
+        right: 12px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: rgba(8, 12, 18, 0.6);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #cfe0ee;
+        font-size: 13px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      .hud-fps.warn {
+        color: #ff8f8f;
+        border-color: #ff8f8f66;
+      }
 
       .hud-panel {
         position: fixed;
