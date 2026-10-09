@@ -47,6 +47,8 @@ def write_glb(path: str, meshes: list[Mesh]) -> None:
         return len(buffer_views) - 1
 
     for mesh in meshes:
+        if not mesh.positions or not mesh.indices:
+            continue
         positions = mesh.positions
         normals = mesh.normals if mesh.normals else _flat_up_normals(positions)
         indices = mesh.indices

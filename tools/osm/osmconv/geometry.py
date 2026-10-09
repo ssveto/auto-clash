@@ -27,6 +27,11 @@ class Projection:
         z = -(lat - self.origin_lat) * METRES_PER_DEG_LAT
         return (x, z)
 
+    def to_latlon(self, x: float, z: float) -> tuple[float, float]:
+        lat = self.origin_lat - z / METRES_PER_DEG_LAT
+        lon = self.origin_lon + x / self.metres_per_deg_lon
+        return (lat, lon)
+
 
 def dedupe(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
     result: list[tuple[float, float]] = []

@@ -5,6 +5,7 @@ import json
 import os
 
 from .config import TrackConfig
+from .geojson import RoutePoint, load_route_points
 from .geometry import (
     Projection,
     buildings_mesh,
@@ -17,20 +18,16 @@ from .geometry import (
 )
 from .gltf import Mesh, write_glb
 from .osm import OsmData, load_osm
-from .route import auto_loop, chain_ways
+from .route import auto_loop, chain_ways, resolve_route
 
 
 def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
     data = load_osm(osm_path)
     projection = _projection(data, config)
-
-    if config.route_ways:
-        sequence = chain_ways(data, config.route_ways)
-    else:
-        sequence = auto_loop(data)
+    sequence, snapped, route_points = _resolve(data, projection, config)
     if not sequence:
         raise SystemExit(
-            "no route found; add `route_ways` (OSM way ids) to the config for a reliable loop"
+            "no route found; add `route_geojson` (points) or `route_ways` (way ids) to the config"
         )
 
     points = dedupe([projection.to_xy(*data.nodes[n]) for n in sequence if n in data.nodes])
@@ -38,6 +35,8 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         raise SystemExit("route has fewer than 2 valid points")
     if _dist(points[0], points[-1]) > 1.0:
         points.append(points[0])
+
+    gate_positions = _gate_positions(data, projection, snapped, route_points)
 
     road = road_mesh(points, config.road_width_m / 2)
     ground = ground_mesh(points)
@@ -60,16 +59,85 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         ],
     )
 
-    meta = _metadata(points, config)
+    meta = _metadata(points, config, gate_positions)
     with open(os.path.join(out_dir, "track.json"), "w", encoding="utf-8") as handle:
         json.dump(meta, handle, indent=2)
 
     return {
         "points": len(points),
+        "gates": len(meta["checkpoints"]),
         "length_m": round(polyline_length(points), 1),
         "buildings": len(buildings.indices) // 12 if buildings.indices else 0,
         "vertices": len(road.positions) // 3 + len(buildings.positions) // 3,
     }
+
+
+def preview_track(osm_path: str, config: TrackConfig, out_path: str) -> dict:
+    """Write the resolved centreline + snapped gates as GeoJSON for eyeballing (geojson.io)."""
+    data = load_osm(osm_path)
+    projection = _projection(data, config)
+    sequence, snapped, route_points = _resolve(data, projection, config)
+    points = dedupe([projection.to_xy(*data.nodes[n]) for n in sequence if n in data.nodes])
+
+    coordinates = []
+    for (x, z) in points:
+        lat, lon = projection.to_latlon(x, z)
+        coordinates.append([round(lon, 6), round(lat, 6)])
+
+    features: list[dict] = [
+        {
+            "type": "Feature",
+            "properties": {"kind": "route", "length_m": round(polyline_length(points), 1)},
+            "geometry": {"type": "LineString", "coordinates": coordinates},
+        }
+    ]
+    for index, node_id in enumerate(snapped):
+        lat, lon = data.nodes[node_id]
+        features.append(
+            {
+                "type": "Feature",
+                "properties": {"kind": "gate", "index": index},
+                "geometry": {"type": "Point", "coordinates": [round(lon, 6), round(lat, 6)]},
+            }
+        )
+
+    with open(out_path, "w", encoding="utf-8") as handle:
+        json.dump({"type": "FeatureCollection", "features": features}, handle, indent=2)
+    return {"points": len(points), "gates": len(snapped), "length_m": round(polyline_length(points), 1)}
+
+
+def _resolve(
+    data: OsmData, projection: Projection, config: TrackConfig
+) -> tuple[list[int], list[int], list[RoutePoint]]:
+    if config.route_geojson:
+        path = config.route_geojson
+        if not os.path.isabs(path) and config.base_dir:
+            candidate = os.path.join(config.base_dir, path)
+            if os.path.exists(candidate):
+                path = candidate
+        route_points = load_route_points(path)
+        via = [(point.lat, point.lon) for point in route_points]
+        sequence, snapped = resolve_route(data, projection, via)
+        return sequence, snapped, route_points
+    if config.route_ways:
+        return chain_ways(data, config.route_ways), [], []
+    return auto_loop(data), [], []
+
+
+def _gate_positions(
+    data: OsmData,
+    projection: Projection,
+    snapped: list[int],
+    route_points: list[RoutePoint],
+) -> list[tuple[float, float]] | None:
+    if not snapped or len(snapped) != len(route_points):
+        return None
+    positions = []
+    for node_id in snapped:
+        if node_id in data.nodes:
+            positions.append(projection.to_xy(*data.nodes[node_id]))
+    deduped = dedupe(positions)
+    return deduped if len(deduped) >= 2 else None
 
 
 def _projection(data: OsmData, config: TrackConfig) -> Projection:
@@ -85,36 +153,54 @@ def _projection(data: OsmData, config: TrackConfig) -> Projection:
     return Projection(0.0, 0.0)
 
 
-def _metadata(points: list[tuple[float, float]], config: TrackConfig) -> dict:
+def _metadata(
+    points: list[tuple[float, float]],
+    config: TrackConfig,
+    gate_positions: list[tuple[float, float]] | None,
+) -> dict:
     width = config.road_width_m
-    start = points[0]
-    direction = (points[1][0] - points[0][0], points[1][1] - points[0][1])
-    heading = yaw_deg(direction)
-    # Lateral (right) unit vector at the start line.
-    length = (direction[0] ** 2 + direction[1] ** 2) ** 0.5 or 1.0
-    right = (-direction[1] / length, direction[0] / length)
+
+    if gate_positions is not None and len(gate_positions) >= 2:
+        gates = gate_positions
+    else:
+        gates = resample(points, config.checkpoint_spacing_m)
+    if len(gates) < 2:
+        gates = [points[0], points[-1]] if _dist(points[0], points[-1]) > 1.0 else [points[0], points[1]]
+
+    # Gate forward = direction arriving from the previous gate (matches host/src/race/race.ts).
+    gate_yaws = []
+    for index in range(len(gates)):
+        previous = gates[(index - 1) % len(gates)]
+        gate_yaws.append(yaw_deg((gates[index][0] - previous[0], gates[index][1] - previous[1])))
+
+    start = gates[0]
+    spawn_direction = (gates[1][0] - gates[0][0], gates[1][1] - gates[0][1])
+    spawn_yaw = yaw_deg(spawn_direction)
+    length = (spawn_direction[0] ** 2 + spawn_direction[1] ** 2) ** 0.5 or 1.0
+    right = (-spawn_direction[1] / length, spawn_direction[0] / length)
 
     spawn_points = []
-    for i, offset in enumerate((-1.5, -0.5, 0.5, 1.5)):
+    for offset in (-1.5, -0.5, 0.5, 1.5):
         distance = offset * (width / 4.0)
         spawn_points.append(
             {
-                "pos": [round(start[0] + right[0] * distance, 2), 0.5, round(start[1] + right[1] * distance, 2)],
-                "yawDeg": round(heading, 1),
+                "pos": [
+                    round(start[0] + right[0] * distance, 2),
+                    0.5,
+                    round(start[1] + right[1] * distance, 2),
+                ],
+                "yawDeg": round(spawn_yaw, 1),
             }
         )
 
-    checkpoints = []
-    for point in resample(points, 150.0):
-        checkpoints.append(
-            {
-                "pos": [round(point[0], 2), 1.0, round(point[1], 2)],
-                "yawDeg": 0.0,
-                "width": width,
-            }
-        )
-    if len(checkpoints) < 2:
-        checkpoints.append({"pos": [round(points[-1][0], 2), 1.0, round(points[-1][1], 2)], "yawDeg": 0.0, "width": width})
+    checkpoints = [
+        {
+            "pos": [round(point[0], 2), 1.0, round(point[1], 2)],
+            "yawDeg": round(gate_yaws[index], 1),
+            "width": width,
+        }
+        for index, point in enumerate(gates)
+    ]
 
     ai_path = [
         {"pos": [round(point[0], 2), 0.0, round(point[1], 2)], "speedHint": 30.0}

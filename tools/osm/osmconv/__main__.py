@@ -6,7 +6,7 @@ import json
 import urllib.parse
 import urllib.request
 
-from .build import build_track
+from .build import build_track, preview_track
 from .config import TrackConfig
 from .osm import load_osm
 from .route import drivable_ways
@@ -51,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_cmd = sub.add_parser("inspect", help="Summarise an OSM extract")
     inspect_cmd.add_argument("--osm", required=True)
 
+    preview_cmd = sub.add_parser("preview", help="Write the resolved route as GeoJSON")
+    preview_cmd.add_argument("--osm", required=True)
+    preview_cmd.add_argument("--config", required=True, help="track config JSON")
+    preview_cmd.add_argument("--out", required=True, help="output .geojson path")
+
     return parser
 
 
@@ -72,6 +77,10 @@ def main(argv: list[str] | None = None) -> int:
             f"nodes={len(data.nodes)} ways={len(data.ways)} "
             f"drivable={len(drivable_ways(data))} buildings={buildings}"
         )
+    elif args.command == "preview":
+        config = TrackConfig.from_json(args.config)
+        stats = preview_track(args.osm, config, args.out)
+        print("preview", json.dumps(stats))
     return 0
 
 

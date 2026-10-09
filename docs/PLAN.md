@@ -42,7 +42,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 | `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (22) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
-| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (1) |
+| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (2) |
 | `game/` | Godot host, **archived** | Godot 4.7 GDScript | headless smoke |
 | `tools/nfs/` | NFS pipeline, **deferred** | Python | — |
 
@@ -58,6 +58,9 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 - OSM converter (stdlib) + host track loader. Verified on a real Banja Luka extract:
   auto-loop found a **2.5 km** loop with **926 buildings**; valid `col_road_01` /
   `col_off_ground` collision GLBs; served 200 through the relay.
+- **GeoJSON route resolver** (`tools/osm`): typed waypoints (spawn/checkpoint/finish) snap to
+  the road graph and connect via Dijkstra into a loop; `preview` writes GeoJSON; the typed
+  points become gates. A custom 5.3 km Banja Luka route verified through all 22 host tests.
 - Keyboard driving and direction signs fixed (`?local=1`); FPS HUD added.
 - Real-track **physics** verified headlessly in Node (`host/test/track.test.ts`, no GPU):
   `banja_luka` GLBs parse, every spawn point has ground beneath it, the car settles on its
@@ -91,7 +94,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 4. ~~Check `trimesh` collider build time~~ **done: ~7 ms, no worker (D041)**.
 
 **Phase D — more tracks + track select**
-5. Per-route configs in `tools/osm/configs/` (prefer explicit `route_ways` over `auto_loop`).
+5. ~~Per-route configs~~ **done: GeoJSON route spec (`route_geojson`) + `preview`, snap +
+   Dijkstra loop (D054)**.
 6. Track-select UI + loading screen; `host/content/<id>/` layout is already in place.
 7. Detail pass: road markings, building textures/landmark curation.
 
@@ -146,7 +150,8 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
 
 ## Open decisions
 
-- Route selection: `auto_loop` (convenient, heuristic) vs explicit `route_ways` (deliberate).
+- Route selection: **resolved** — `route_geojson` points (preferred); `route_ways` / `auto_loop`
+  are fallbacks.
 - Building detail/textures and landmark curation level.
 - Whether to move Rapier physics into a Web Worker.
 - Whether 4-up split stays the target or a 2-up/shared fallback is offered per machine.

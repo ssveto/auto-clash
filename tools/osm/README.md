@@ -7,13 +7,16 @@ Offline converter from OpenStreetMap data to the track content described in
 
 ```sh
 # 1. Download an extract (Overpass API). bbox = min_lat,min_lon,max_lat,max_lon
-python -m osmconv fetch --bbox 44.766,17.175,44.782,17.205 --out city.json
+python -m osmconv fetch --bbox 44.772,17.183,44.793,17.208 --out city.json
 
-# 2. See what's in it (and pick loop way ids)
+# 2. See what's in it
 python -m osmconv inspect --osm city.json
 
-# 3. Build content
-python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka
+# 3. Preview the resolved route (GeoJSON you can open in geojson.io)
+python -m osmconv preview --osm city.json --config configs/example.json --out preview.geojson
+
+# 4. Build content
+python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka_route
 ```
 
 Output (consumed by the host's `content/track_loader.ts`):
@@ -22,6 +25,26 @@ Output (consumed by the host's `content/track_loader.ts`):
 - `track_collision.glb` — `col_road_01` (road surface) + `col_off_ground`
 - `track.json` — `spawnPoints`, `checkpoints`, `aiPath`, `lapCount`
 
+## Choosing the route
+
+The preferred way is a **route GeoJSON** (`route_geojson` in the config): a `FeatureCollection`
+of `Point`s. Coordinates are `[lon, lat]` (GeoJSON order — the converter swaps internally).
+`properties.type` may be `spawn`, `checkpoint`, `finish_line` or `via`; `properties.index`
+sets traversal order. See `configs/banja_luka_route.geojson`.
+
+The converter snaps each point to the nearest drivable street and connects them with shortest
+paths (Dijkstra), closing the loop:
+
+- Put a point at **each turn / street change** you care about — the router picks *a* legal path
+  between points, not necessarily the streets you pictured.
+- The **`spawn`** point is the start/finish line; the other points become ordered gates
+  (`track.json` checkpoints). On a closed circuit the start/finish must be one line, so a
+  `finish_line` at a different spot is treated as the last gate, not a separate finish.
+- Run `preview` first and open the GeoJSON in <https://geojson.io> to check the loop.
+
+Alternatives when no route spec is given: `route_ways` (explicit OSM way ids, chained into a
+loop) or `auto_loop` (best-effort heuristic cycle).
+
 ## Config
 
 `configs/example.json` fields:
@@ -29,12 +52,15 @@ Output (consumed by the host's `content/track_loader.ts`):
 | Field | Meaning |
 |---|---|
 | `bbox` | fetch bounds; also the default projection origin |
-| `route_ways` | OSM way ids forming the loop. **Recommended**; without them the loop finder is best-effort |
+| `route_geojson` | route spec (points). **Preferred** |
+| `route_ways` | explicit OSM way ids; overrides `route_geojson` |
 | `origin_latlon` | local (0,0) origin; defaults to the bbox centre |
 | `road_width_m` | road ribbon width |
 | `building_radius_m` | only extrude buildings within this distance of the route |
 | `max_buildings` | cap on extruded buildings |
 | `default_levels` | fallback building height (`levels * 3 m`) when tags are missing |
+| `checkpoint_spacing_m` | gate spacing when the route spec has no typed checkpoints |
+| `lap_count` | `track.json` lap count |
 
 ## Tests
 

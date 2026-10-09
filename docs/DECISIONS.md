@@ -239,12 +239,27 @@ Running log of decisions and open issues. Update this at the end of every sessio
   (`hudLines`/`bannerText`, unit-tested). Verified live in the browser via `npm run bench`:
   banner `3→2→1→GO`, cars frozen until green, then `pos`/`lap` update while driving.
 
+## 2026-10-09 — Phase D: GeoJSON route spec
+
+- **D054** `tools/osm` gains a **route GeoJSON** spec (`route_geojson` in the config): a
+  FeatureCollection of Points with `properties.type` (`spawn`/`checkpoint`/`finish_line`/`via`)
+  and `index`. The converter snaps each point to the nearest drivable node and connects
+  consecutive points (closing the loop) with Dijkstra over an undirected metre-weighted road
+  graph (`route.py`: `build_graph`/`nearest_node`/`shortest_path`/`resolve_route`). Typed points
+  become the `track.json` gates (spawn = start/finish gate 0); a `finish_line` elsewhere is the
+  last gate, not a second finish. New `preview` command writes the resolved centreline + gates
+  as GeoJSON for <https://geojson.io>. `route_ways`/`auto_loop` remain fallbacks. Verified: a
+  custom 5.3 km Banja Luka route (8 typed points) resolves and passes all 22 host tests via
+  `TRACK_ID=banja_luka_route npm test`; synthetic test added (`tools/osm/tests/test_route.py`).
+- **D055** `host/test/track.test.ts` reads `TRACK_ID` (default `banja_luka`) so any generated
+  track can be validated headlessly with `TRACK_ID=<id> npm test`.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
   Chromium is now covered, D051).
 - Rapier vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044).
-- `auto_loop` is heuristic; supply `route_ways` for a deliberate circuit.
+- `auto_loop` is heuristic; prefer a `route_geojson` route spec for a deliberate circuit.
 - Buildings are untextured extruded footprints; landmark/detail curation is future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.

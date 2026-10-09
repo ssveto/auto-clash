@@ -18,10 +18,11 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   fallback (`/godot/`) and `/ws`.
 - `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
 - `tools/nfs/` — CLI subcommand stubs (deferred).
-- `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (implemented, stdlib-only). `fetch`
-  (Overpass), `build` (→ `track.glb`/`track_collision.glb`/`track.json`), `inspect`; synthetic
-  test via `python -m unittest discover -s tests`. Output goes to `host/content/<id>/`
-  (git-ignored) and is loaded by the host with `?track=<id>`.
+- `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (stdlib-only). `fetch` (Overpass),
+  `inspect`, `preview` (route GeoJSON), `build` (→ `track.glb`/`track_collision.glb`/
+  `track.json`). Preferred route spec is `route_geojson` (typed points; snap + Dijkstra);
+  `route_ways`/`auto_loop` are fallbacks. Tests: `python -m unittest discover -s tests`.
+  Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 **Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is verified in a browser

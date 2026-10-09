@@ -22,7 +22,8 @@ import { defaultTuning } from "../src/physics/vehicle_tuning";
 
 await RAPIER.init();
 
-const CONTENT = new URL("../content/banja_luka/", import.meta.url);
+const TRACK_ID = process.env.TRACK_ID ?? "banja_luka";
+const CONTENT = new URL(`../content/${TRACK_ID}/`, import.meta.url);
 const FIXED_DT = 1 / 60;
 
 function toArrayBuffer(buffer: Buffer): ArrayBuffer {
