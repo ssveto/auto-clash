@@ -2,8 +2,9 @@
 
 ## Current state (important)
 
-Phases 0–2 are done. The target is now **browser-first** (Phase 3A): the host runs the Godot
-web export in a browser and phones join as controllers. OSM city content (Phase 3C–E) is
+Phases 0–2 are done. The target is now **browser-first** (Phase 3A done): the host runs the
+Godot web export in a browser and phones join as controllers. Phase 3B (the web perf
+measurement rig) is implemented and awaiting a browser run. OSM city content (Phase 3C–E) is
 planned; the NFS pipeline is deferred.
 
 - `game/` — Godot 4.7.2: raycast vehicle, split-screen, placeholder arena, and a `NetClient`
@@ -27,6 +28,8 @@ Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" be
   layout, stack choices, and session rules. Read this first.
 - `docs/PROTOCOL.md` — binding contract for relay ⇄ host ⇄ controller messages.
 - `docs/CONTENT_FORMAT.md` — binding contract for car/track loading (`glb` + JSON sidecar).
+- `docs/DEPLOY.md` — browser-first LAN serving (relay serves `/`, `/game/`, `/ws`).
+- `docs/BENCH.md` — Phase 3B web performance measurement pass (the bench rig and thresholds).
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
 change the doc first, then the code. Never silently deviate. Breaking protocol changes bump

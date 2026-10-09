@@ -17,11 +17,6 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D006** NFS content is never committed or shipped. `game/content/nfs/` is git-ignored and
   the game must run on placeholder content alone.
 
-## Open issues
-
-- Godot is not installed in the dev environment, so `game/project.godot` is unverified.
-- Relay TLS (`wss://`) and the controller HTTPS/mkcert setup land in Phase 2.
-
 ## 2026-10-09 — Phase 1: Godot core (vehicle + split-screen)
 
 - **D007** Vehicle is a `RigidBody3D` with four raycast wheels (custom suspension, tire
@@ -39,46 +34,6 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D012** New `class_name` scripts need a project import scan before headless runs:
   `godot --headless --path game --import`. Phase 1 was verified with a headless smoke test:
   the car settles (4 wheels grounded) and reaches ~49 km/h under throttle.
-
-## 2026-10-09 — Plan revision: browser-first + OSM city
-
-- **D013** Target is **browser-first**: the host runs the Godot **web export** in a browser;
-  phones join as controllers (couch split-screen, phones send input only). The Compatibility
-  renderer is now the primary renderer and native desktop is the dev/fallback target. This
-  supersedes the priority half of D004 (the web-renderer requirement of D004 still stands).
-- **D014** One HTTPS origin serves everything: the relay serves the controller page at `/`,
-  the Godot web build at `/game/`, and the WebSocket at `/ws`. This avoids CORS and mixed
-  content (an `https://` page may only open `wss://`). LAN-only for now (mkcert);
-  moving to friends outside the LAN later changes only the hosting (tunnel or VPS), not the
-  architecture.
-- **D015** The web export uses the **non-threaded** template initially to avoid needing
-  `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy` headers. Revisit threads only
-  if the split-screen frame budget demands it.
-- **D016** On web, `network_url` is auto-derived from `window.location` (`wss://<host>/ws`)
-  so a served build hosts a room with no configuration. Empty `network_url` still means
-  local keyboard mode on native.
-- **D017** OSM becomes a standalone converter at `tools/osm/` producing `CONTENT_FORMAT.md`
-  content, parallel to `tools/nfs/`. The NFS asset pipeline is **deferred** — it does not
-  serve the browser-first city goal.
-- **D018** City scope is a **small familiar slice of Banja Luka**, flat ground (Y=0), and
-  minimal collision: a road ribbon as `col_road*` plus a boundary `col_wall`. Buildings are
-  mostly visual; full-city trimesh collision is out of scope.
-
-## 2026-10-09 — Phase 3A: browser export + serving (infrastructure)
-
-- Web export templates (4.7.2, non-threaded) installed; `game/export_presets.cfg` added
-  (Compatibility renderer, threads off). `godot --headless --export-release "Web" …` produces
-  ~39 MB in `game/export/web/` (git-ignored).
-- Relay now serves `/game/` (Godot build) alongside `/` and `/ws`; `.wasm` → `application/wasm`.
-  Verified through a live relay: `/game/`, `index.js`, `index.wasm`, `index.pck` all return 200.
-- `main.gd` derives `wss://<host>/ws` from `window.location` on web.
-- Not yet verified in a real browser (no runtime here): needs a manual host-browser + phone
-  check on the LAN.
-
-## Open issues (updated)
-
-- Compatibility-renderer performance with 4 split-screen `SubViewport`s on WebGL2 is unmeasured.
-- Browser runtime check of the exported build is still pending (host browser + one phone).
 
 ## 2026-10-09 — Phase 2: relay + phone controller
 
@@ -99,3 +54,58 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D018** Verified end-to-end headless: a Godot `NetClient` hosted a room through the real
   relay, a raw `WebSocketPeer` joined and sent input, and the host received it. The relay
   static server was verified with `curl` (200 for `/` and `/dist/main.js`).
+
+## 2026-10-09 — Plan revision: browser-first + OSM city
+
+- **D019** Target is **browser-first**: the host runs the Godot **web export** in a browser;
+  phones join as controllers (couch split-screen, phones send input only). The Compatibility
+  renderer is now the primary renderer and native desktop is the dev/fallback target. This
+  supersedes the priority half of D004 (the web-renderer requirement of D004 still stands).
+  Goal is **4-player** couch play.
+- **D020** One HTTPS origin serves everything: the relay serves the controller page at `/`,
+  the Godot web build at `/game/`, and the WebSocket at `/ws`. This avoids CORS and mixed
+  content (an `https://` page may only open `wss://`). LAN-only for now (mkcert); moving to
+  friends outside the LAN later changes only the hosting (tunnel or VPS), not the architecture.
+- **D021** The web export uses the **non-threaded** template initially to avoid needing
+  `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy` headers. Revisit threads only
+  if the split-screen frame budget demands it.
+- **D022** On web, `network_url` is auto-derived from `window.location` (`wss://<host>/ws`)
+  so a served build hosts a room with no configuration. Empty `network_url` still means
+  local keyboard mode on native.
+- **D023** OSM becomes a standalone converter at `tools/osm/` producing `CONTENT_FORMAT.md`
+  content, parallel to `tools/nfs/`. The NFS asset pipeline is **deferred** — it does not
+  serve the browser-first city goal.
+- **D024** City scope is a **small familiar slice of Banja Luka**, flat ground (Y=0), and
+  minimal collision: a road ribbon as `col_road*` plus a boundary `col_wall`. Buildings are
+  mostly visual; full-city trimesh collision is out of scope.
+
+## 2026-10-09 — Phase 3A: browser export + serving
+
+- **D025** Web export templates (4.7.2, non-threaded) installed; `game/export_presets.cfg`
+  added (Compatibility renderer, threads off). `godot --headless --export-release "Web" …`
+  produces ~39 MB in `game/export/web/` (git-ignored). `game/export/.gdignore` stops Godot
+  scanning its own export output.
+- **D026** The relay's static server is now a mount router (`relay/src/static.ts`): `/` →
+  controller, `/game/` → Godot build, `/ws` → sockets; `.wasm` served as `application/wasm`.
+  Verified through a live relay (`/game/`, `index.js`, `index.wasm`, `index.pck` all 200).
+  8 new router tests (19 total).
+
+## 2026-10-09 — Phase 3B: web performance measurement rig
+
+- **D027** The build carries a parameterised bench rig (`game/scripts/bench/`) driven by web
+  URL query params or native `--` args: `players`, `scale`, `stress`, `drive`, `perf`,
+  `bench`, `seed`. No recompiles per run; `BenchConfig` parses both sources.
+- **D028** `StressCity` is a deterministic proxy for the city slice (merged MultiMesh visuals
+  + box colliders) and `BenchAutoInput` drives the cars so cameras move; both are placeholders
+  to be swapped for the real `TrackLoader`/OSM output. The rig and protocol are in
+  `docs/BENCH.md`, including the decision thresholds (30 fps floor, 60 fps target at 4 players).
+- **D029** Godot's `JavaScriptBridge` singleton is present but non-functional on native, so
+  all JS access is guarded by `OS.has_feature("web")`; eval results are null-checked.
+
+## Open issues (current)
+
+- 4-player Compatibility performance on WebGL2 is **unmeasured**; run the `docs/BENCH.md`
+  matrix on the reference machine.
+- Browser runtime check of the exported build is still pending (host browser + one phone on
+  the LAN).
+- NFS asset pipeline is deferred.

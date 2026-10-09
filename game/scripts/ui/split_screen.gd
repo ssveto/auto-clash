@@ -5,9 +5,11 @@ extends Control
 
 var _containers: Array[SubViewportContainer] = []
 var _viewports: Array[SubViewport] = []
+var _render_scale := 1.0
 
 
-func setup(world: World3D, cameras: Array[Camera3D]) -> void:
+func setup(world: World3D, cameras: Array[Camera3D], render_scale := 1.0) -> void:
+	_render_scale = render_scale
 	clear()
 	for camera in cameras:
 		var container := SubViewportContainer.new()
@@ -19,12 +21,24 @@ func setup(world: World3D, cameras: Array[Camera3D]) -> void:
 		viewport.world_3d = world
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		viewport.handle_input_locally = false
+		viewport.scaling_3d_scale = _render_scale
 		container.add_child(viewport)
 		viewport.add_child(camera)
 
 		_containers.append(container)
 		_viewports.append(viewport)
 	_layout(cameras.size())
+
+
+## 3D render scale per viewport (0.25..2.0). This is the Phase 3B fill-rate knob.
+func set_render_scale(render_scale: float) -> void:
+	_render_scale = render_scale
+	for viewport in _viewports:
+		viewport.scaling_3d_scale = render_scale
+
+
+func render_scale() -> float:
+	return _render_scale
 
 
 func clear() -> void:

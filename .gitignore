@@ -7,7 +7,8 @@ dist/
 # Godot
 game/.godot/
 game/.import/
-game/export/
+# Web export output (game/export/.gdignore is tracked so Godot skips this tree).
+game/export/web/
 # NFS content is converted locally and never committed or shipped.
 game/content/nfs/
 

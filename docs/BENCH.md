@@ -1,0 +1,102 @@
+# Phase 3B — Web performance measurement pass
+
+Goal: decide whether the **Compatibility (WebGL2) web build** can hold a playable frame rate for
+**4-player split-screen** on the Banja Luka slice, and find the knobs that get it there — with
+numbers instead of guesses.
+
+## 1. What we are answering
+
+1. Can 4 viewports hold the floor of **30 fps** (target **60 fps**) on the reference machine?
+2. Is the frame **CPU-bound** or **GPU/fill-bound**? Lowering `scale` only helps if it is GPU-bound.
+3. What render scale is needed at 4 players?
+4. How much does scene complexity cost, and how much headroom is left?
+5. Load time and memory footprint.
+
+## 2. The rig
+
+The same build runs a matrix of settings from the web URL (or native `--` args) — no recompiles.
+See `game/scripts/bench/`.
+
+| Param | Range | Meaning |
+|---|---|---|
+| `players` | 1–4 | split-screen viewports |
+| `scale` | 0.25–2.0 | per-viewport 3D render scale (the fill-rate knob) |
+| `stress` | ≥ 0 | proxy city buildings spawned (0 = plain arena) |
+| `drive` | 0/1 | auto-drive the cars so cameras move through the scene |
+| `perf` | 0/1 | show the live metrics overlay |
+| `bench` | seconds | warm up 2 s, measure, then print one `BENCH …` line |
+| `seed` | int | deterministic stress layout |
+
+Example URLs (served by the relay, see `docs/DEPLOY.md`):
+
+```
+https://<lan-ip>:8443/game/?players=1&scale=1.0&stress=0&drive=1&bench=12
+https://<lan-ip>:8443/game/?players=4&scale=0.75&stress=600&drive=1&bench=12
+```
+
+Native sanity run (numbers are not representative, but validates the rig):
+
+```sh
+godot --headless --path game -- --players 4 --scale 0.75 --stress 600 --drive 1 --bench 12
+```
+
+## 3. The matrix
+
+Run each on the **reference machine** with the browser in fullscreen and nothing else heavy open.
+
+| # | players | scale | stress | drive | Purpose |
+|---|---|---|---|---|---|
+| A | 1 | 1.00 | 0 | 1 | baseline arena |
+| B | 1 | 1.00 | 600 | 1 | single-player city cost |
+| C | 2 | 1.00 | 600 | 1 | 2-player city |
+| D | 4 | 1.00 | 600 | 1 | **worst case** |
+| E | 4 | 0.75 | 600 | 1 | fill-rate relief |
+| F | 4 | 0.50 | 600 | 1 | fill-rate floor |
+| G | 4 | 0.75 | 1500 | 1 | density headroom |
+
+`stress=600` is a rough proxy for the small city slice; adjust once real OSM content exists.
+
+## 4. Reading the numbers
+
+Each run prints:
+
+```
+BENCH players=4 scale=0.75 stress=600 drive=1 seed=… bench_s=12 boot_ms=… fps_avg=…
+      frame_ms_avg=… frame_ms_p95=… frame_ms_max=… proc_ms=… phys_ms=… draw=… prim=…
+      objects=… mem_mb=… method=gl_compatibility web=1
+```
+
+The line is also written to `window.__bench` (open the browser console and type `__bench`).
+
+| Field | Meaning |
+|---|---|
+| `fps_avg` | average frames/second over the measurement window |
+| `frame_ms_avg` / `p95` / `max` | wall-clock frame time; **16.7 ms = 60 fps, 33.3 ms = 30 fps** |
+| `proc_ms` / `phys_ms` | script + physics CPU time |
+| `draw` / `prim` / `objects` | render draw calls, primitives, objects |
+| `mem_mb` | static memory |
+| `boot_ms` | wall-clock ms from page navigation to first frame |
+| `method` / `web` | renderer (`gl_compatibility` on web) and platform flag |
+
+**CPU vs GPU:** if `proc_ms + phys_ms` is far below `frame_ms`, the frame is GPU/fill-bound →
+lowering `scale` will help. If they are close, it is CPU-bound → reduce players or draw calls.
+
+## 5. Decision thresholds
+
+| 4-player result | Decision |
+|---|---|
+| ≥ 60 fps at `scale=1.0` | Ship as-is. |
+| 30–60 fps at `scale=1.0` | Ship with adaptive scale / default `scale≈0.75`. |
+| ≥ 30 fps only at `scale≤0.75` | Acceptable; make scale a settings option. |
+| < 30 fps even at `scale=0.5` | Cap at 2 players, or add a shared-camera mode for 4. |
+| `mem_mb` near the wasm ceiling | Chunk/stream content (see §6). |
+
+## 6. Scaling complexity later
+
+- `stress` is only a proxy. When the real `TrackLoader` + OSM content land, run the **same rig**
+  against the real track — the bench config does not change.
+- At 4 players the world is submitted **4×** per frame, so LOD, occlusion culling and merged
+  chunks matter more than raw triangle count. Add new knobs (chunk count, LOD distance) as the
+  content grows.
+- Record the reference machine (CPU/GPU/RAM/browser) alongside the numbers; results are only
+  comparable on the same hardware.

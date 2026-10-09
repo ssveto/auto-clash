@@ -23,10 +23,21 @@ var _net: NetClient
 var _source_by_slot: Array[PhoneInputSource] = []
 var _source_by_player := {}
 
+var _bench: BenchConfig
+var _bench_hud: BenchHud
+var _stress_city: StressCity
+
 
 func _ready() -> void:
-	network_url = _resolve_network_url()
-	_network_mode = network_url != ""
+	_bench = BenchConfig.parse()
+	if _bench.has_settings():
+		# Bench runs standalone (local, no relay) so measurements are not perturbed by networking.
+		if _bench.players > 0:
+			player_count = clampi(_bench.players, 1, MAX_PLAYERS)
+		_network_mode = false
+	else:
+		network_url = _resolve_network_url()
+		_network_mode = network_url != ""
 
 	_world = Node3D.new()
 	_world.name = "World"
@@ -36,6 +47,12 @@ func _ready() -> void:
 	arena.name = "TestArena"
 	_world.add_child(arena)
 	arena.build()
+
+	if _bench.stress_buildings > 0:
+		_stress_city = StressCity.new()
+		_stress_city.name = "StressCity"
+		_world.add_child(_stress_city)
+		_stress_city.build(_bench.stress_buildings, _bench.seed)
 
 	_router = InputRouter.new()
 	_router.name = "InputRouter"
@@ -64,12 +81,18 @@ func _ready() -> void:
 	_split.name = "SplitScreen"
 	add_child(_split)
 	_split.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_split.setup(_world.get_world_3d(), cameras)
+	_split.setup(_world.get_world_3d(), cameras, _bench.render_scale)
 
 	_hud = DebugHud.new()
 	_hud.name = "DebugHud"
 	add_child(_hud)
 	_hud.setup(_vehicles, _inputs)
+
+	if _bench.perf_overlay or _bench.bench_seconds > 0.0:
+		_bench_hud = BenchHud.new()
+		_bench_hud.name = "BenchHud"
+		add_child(_bench_hud)
+		_bench_hud.setup(_bench)
 
 	if _network_mode:
 		_start_network()
@@ -81,7 +104,7 @@ func _ready() -> void:
 func _resolve_network_url() -> String:
 	if network_url != "":
 		return network_url
-	if not Engine.has_singleton("JavaScriptBridge"):
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
 		return ""
 	var js := Engine.get_singleton("JavaScriptBridge")
 	var host := str(js.eval("window.location.host", true))
@@ -93,6 +116,9 @@ func _resolve_network_url() -> String:
 
 
 func _make_source(index: int) -> InputSource:
+	if _bench != null and _bench.auto_drive and not _network_mode:
+		# Slight per-car phase offset so the four cameras do not move in lockstep.
+		return BenchAutoInput.new(float(index) * 1.7, 0.85)
 	if _network_mode:
 		var phone := PhoneInputSource.new()
 		_source_by_slot.append(phone)
