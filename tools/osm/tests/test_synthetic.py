@@ -170,6 +170,41 @@ class TestSyntheticBuild(unittest.TestCase):
             roof_prim = gltf["meshes"][nodes["building_roofs"]["mesh"]]["primitives"][0]
             self.assertNotIn("emissiveTexture", gltf["materials"][roof_prim["material"]])
 
+    def test_build_from_a_circuit_relation(self) -> None:
+        payload, way_ids = _synthetic()
+        payload["elements"].append(
+            {
+                "type": "relation",
+                "id": 900,
+                "tags": {"type": "circuit", "name": "Synthetic Circuit"},
+                "members": [
+                    {"type": "way", "ref": way_id, "role": ""} for way_id in way_ids
+                ],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            osm_path = os.path.join(tmp, "city.json")
+            with open(osm_path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            out_dir = os.path.join(tmp, "out")
+            config = TrackConfig(name="Relation", route_relation=900, road_width_m=8.0)
+            stats = build_track(osm_path, config, out_dir)
+            self.assertGreater(stats["length_m"], 100)
+            with open(os.path.join(out_dir, "track.json"), encoding="utf-8") as handle:
+                meta = json.load(handle)
+            self.assertTrue(meta["aiPath"]["closed"])
+            self.assertEqual(len(meta["checkpoints"]), 4)
+
+    def test_route_relation_missing_from_extract_is_an_error(self) -> None:
+        payload, _ = _synthetic()
+        with tempfile.TemporaryDirectory() as tmp:
+            osm_path = os.path.join(tmp, "city.json")
+            with open(osm_path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            config = TrackConfig(name="Missing", route_relation=123, road_width_m=8.0)
+            with self.assertRaises(SystemExit):
+                build_track(osm_path, config, os.path.join(tmp, "out"))
+
     def test_textures_can_be_disabled(self) -> None:
         payload, way_ids = _synthetic()
         with tempfile.TemporaryDirectory() as tmp:

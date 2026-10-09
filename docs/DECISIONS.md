@@ -630,6 +630,27 @@ Running log of decisions and open issues. Update this at the end of every sessio
   barely-perceptible AA difference; uncapped high 4-player is **~253 fps / 5.4 ms**. The env-map,
   car and HUD changes are unaffected.
 
+## 2026-10-09 — real circuit geometry (relations) + corner-density tooling
+
+- **D084** Circuits are now built from their OSM `type=circuit` **relation**, not a bbox raceway
+  guess. New `osmconv fetch --relation <id>` pulls a relation and every member way/node (an exact,
+  complete extract); configs set `route_relation` (relations are parsed in `osm` as a first-class
+  ordered member list). This removes the **fabricated start/finish straights** the raceway-loop had
+  spliced across gaps — Suzuka needed a 534 m chord that passed 2 m from the track, Imola 361 m
+  across the infield, Interlagos 303 m. `raceway_loop` also now closes a gap through a **real
+  drivable road path** when one exists (`close_via: roads`), falling back to a chord otherwise (and
+  warning when it is > 400 m, so an incomplete extract is obvious). Suzuka / Interlagos / Imola /
+  Brands Hatch **GP** / Monaco / Macau all build from relations now (Brands uses the GP relation
+  explicitly, not the Indy loop). Built lengths now match reality: Suzuka 5.81, Interlagos 4.31,
+  Imola 4.93, Brands 3.90, Monaco 3.32, Macau 6.10 km.
+- **D085** Track "fun" tooling + a first pass at making corners bite. `osmconv report --dir
+  host/content` prints corners, **corners/km**, longest straight, tightest-5% radius and total turn
+  per track (optionally gating on `--min-corners-per-km` / `--max-straight`). The permanent circuits
+  were **narrowed** (`road_width_m` 12–14 → 9–10) and **de-smoothed** (`smooth_iterations` 2 → 1) so
+  corners stay sharp. Diagnosis of "the tracks feel straight": the corners are **broad** (tightest
+  5% ≈ 30–50 m) and long straights dominate — not a lack of them (Suzuka turns ~2,300°). Corner-dense
+  circuits are being added next.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
@@ -642,7 +663,10 @@ Running log of decisions and open issues. Update this at the end of every sessio
   richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
-- Track select is in (`/game/` menu, D062); **ten tracks** load — `race_track`, `invalides`,
-  `linas`, `laguna_seca` plus the six real circuits (D070). A **car select** and more cities remain.
+- Track select is in (`/game/` menu, D062); **fifteen tracks** load — the city layouts plus eleven
+  real circuits from OSM relations (D084/D085). A **car select** and more cities remain.
+- "The circuits feel straight": corners are broad (permanent circuits), which is partly the OSM
+  raceway mapping density and partly the fast car (D072). Track-side fixes are in (narrowed,
+  de-smoothed, tighter circuits added); the remaining lever is **car-side** (grip/speed) — deferred.
 - The permanent-circuit laps are flat (elevation ignored, D043); Suzuka's crossover and Monaco's
   climb/tunnel lose their vertical character. Worth revisiting if/when elevation lands.

@@ -208,8 +208,72 @@ def _join(
     x, z = projection.to_xy(*data.nodes[a])
     ex, ez = projection.to_xy(*data.nodes[b])
     lengths[key] = math.hypot(x - ex, z - ez)
-    adjacency[a].add(b)
-    adjacency[b].add(a)
+    adjacency.setdefault(a, set()).add(b)
+    adjacency.setdefault(b, set()).add(a)
+
+
+def _add_path(
+    data: OsmData,
+    projection: Projection,
+    adjacency: dict[int, set[int]],
+    lengths: dict[tuple[int, int], float],
+    path: list[int],
+) -> None:
+    for a, b in zip(path, path[1:]):
+        if a == b:
+            continue
+        _join(data, projection, adjacency, lengths, a, b)
+
+
+def _close_gap(
+    data: OsmData,
+    projection: Projection,
+    adjacency: dict[int, set[int]],
+    lengths: dict[tuple[int, int], float],
+    a: int,
+    b: int,
+    graph: dict[int, list[tuple[int, float]]] | None,
+    report: dict | None,
+) -> None:
+    """Close a start/finish gap, preferring a real drivable road path over a straight chord.
+
+    OSM often leaves the two ends of a circuit unconnected. A straight chord across a long gap adds
+    a fabricated straight (and can cut across the layout); routing the gap through the surrounding
+    drivable roads avoids that whenever a short road path exists. Falls back to the chord and
+    records it, so `build` can warn about an incomplete extract."""
+    ax, az = projection.to_xy(*data.nodes[a])
+    bx, bz = projection.to_xy(*data.nodes[b])
+    straight = math.hypot(ax - bx, az - bz)
+    path: list[int] | None = None
+    path_length = 0.0
+    if graph is not None and straight > 1.0:
+        candidate = shortest_path(graph, a, b)
+        if candidate is not None and len(candidate) >= 2:
+            length = 0.0
+            adds_new_edge = False
+            for u, v in zip(candidate, candidate[1:]):
+                key = (u, v) if u < v else (v, u)
+                if key not in lengths:
+                    adds_new_edge = True
+                ux, uz = projection.to_xy(*data.nodes[u])
+                vx, vz = projection.to_xy(*data.nodes[v])
+                length += math.hypot(ux - vx, uz - vz)
+            # Only use a road path that is a genuine alternative bridge (not the circuit retraced)
+            # and reasonably direct; otherwise a straight chord is the honest answer.
+            if adds_new_edge and length <= max(2.0 * straight, straight + 120.0):
+                path = candidate
+                path_length = length
+    if path is not None:
+        _add_path(data, projection, adjacency, lengths, path)
+        if report is not None:
+            report["close_gap_m"] = round(straight, 1)
+            report["close_via"] = "roads"
+            report["close_path_m"] = round(path_length, 1)
+    else:
+        _join(data, projection, adjacency, lengths, a, b)
+        if report is not None:
+            report["close_gap_m"] = round(straight, 1)
+            report["close_via"] = "straight"
 
 
 def _largest_component(
@@ -302,6 +366,7 @@ def raceway_loop(
     only: set[str] | None = None,
     snap_m: float = 0.0,
     max_join_nodes: int = 14,
+    report: dict | None = None,
 ) -> list[int]:
     """The racing loop of a permanent circuit as an ordered closed trail of node ids.
 
@@ -372,8 +437,9 @@ def raceway_loop(
     lengths = {k: v for k, v in lengths.items() if k[0] in component and k[1] in component}
 
     ends = [node for node in adjacency if len(adjacency[node]) == 1]
+    graph = build_graph(data, projection) if ends else None
     if len(ends) == 2:
-        _join(data, projection, adjacency, lengths, ends[0], ends[1])
+        _close_gap(data, projection, adjacency, lengths, ends[0], ends[1], graph, report)
     elif len(ends) > 2:
         positions = [projection.to_xy(*data.nodes[node]) for node in ends]
         spread = max(
@@ -381,7 +447,7 @@ def raceway_loop(
         )
         if spread <= 60.0:
             for a, b in zip(ends, ends[1:]):
-                _join(data, projection, adjacency, lengths, a, b)
+                _close_gap(data, projection, adjacency, lengths, a, b, graph, report)
         else:
             return []
 

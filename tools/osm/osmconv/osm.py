@@ -22,9 +22,39 @@ class Way:
 
 
 @dataclass
+class Relation:
+    """An OSM relation, keeping only the ordered members we need (type, ref, role)."""
+
+    id: int
+    tags: dict[str, str] = field(default_factory=dict)
+    members: list[tuple[str, int, str]] = field(default_factory=list)
+
+    # Roles that are not part of the racing line (pit lane, timing stubs, ...). Circuit relations
+    # use "" for the lap, but some (e.g. Marina Bay) use "forward"/"backward".
+    NON_CIRCUIT_ROLES = frozenset(
+        {"pitlane", "pit_lane", "pit", "start", "finish", "start-finish", "parking"}
+    )
+
+    def way_ids(self, roles: tuple[str, ...] | None = None) -> list[int]:
+        """Ordered member way ids of the racing line.
+
+        With `roles`, only those roles are kept. By default every member way whose role is not a
+        known non-circuit role (pit lane, start/finish stub, ...) is included, so "" and
+        "forward"/"backward" both work."""
+        if roles is not None:
+            return [ref for kind, ref, role in self.members if kind == "way" and role in roles]
+        return [
+            ref
+            for kind, ref, role in self.members
+            if kind == "way" and role.lower() not in self.NON_CIRCUIT_ROLES
+        ]
+
+
+@dataclass
 class OsmData:
     nodes: dict[int, tuple[float, float]] = field(default_factory=dict)  # id -> (lat, lon)
     ways: dict[int, Way] = field(default_factory=dict)
+    relations: dict[int, Relation] = field(default_factory=dict)
 
 
 def parse_overpass_json(path: str) -> OsmData:
@@ -40,6 +70,16 @@ def parse_overpass_json(path: str) -> OsmData:
                 id=int(element["id"]),
                 nodes=[int(n) for n in element.get("nodes", [])],
                 tags={str(k): str(v) for k, v in (element.get("tags") or {}).items()},
+            )
+        elif kind == "relation":
+            data.relations[int(element["id"])] = Relation(
+                id=int(element["id"]),
+                tags={str(k): str(v) for k, v in (element.get("tags") or {}).items()},
+                members=[
+                    (str(member.get("type", "")), int(member["ref"]), str(member.get("role", "")))
+                    for member in element.get("members", [])
+                    if "ref" in member
+                ],
             )
     return data
 

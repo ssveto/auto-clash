@@ -36,7 +36,13 @@ ROAD_Y = 0.05
 def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
     data = load_osm(osm_path)
     projection = _projection(data, config)
-    sequence, snapped, route_points = _resolve(data, projection, config)
+    report: dict = {}
+    sequence, snapped, route_points = _resolve(data, projection, config, report)
+    if report.get("close_via") == "straight" and report.get("close_gap_m", 0.0) > 400.0:
+        print(
+            f"warning: closed a {report['close_gap_m']:.0f} m straight start/finish gap "
+            "(no drivable road path) - the extract may be incomplete; prefer a circuit relation"
+        )
     if not sequence:
         raise SystemExit(
             "no route found; add `route_geojson` (points) or `route_ways` (way ids) to the config"
@@ -149,6 +155,7 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
         "buildings": len(buildings.indices) // 36 if buildings.indices else 0,
         "textures": len(textures),
         "vertices": sum(len(mesh.positions) // 3 for mesh in visual),
+        **report,
     }
 
 
@@ -187,7 +194,10 @@ def preview_track(osm_path: str, config: TrackConfig, out_path: str) -> dict:
 
 
 def _resolve(
-    data: OsmData, projection: Projection, config: TrackConfig
+    data: OsmData,
+    projection: Projection,
+    config: TrackConfig,
+    report: dict | None = None,
 ) -> tuple[list[int], list[int], list[RoutePoint]]:
     if config.route_geojson:
         path = config.route_geojson
@@ -199,15 +209,27 @@ def _resolve(
         via = [(point.lat, point.lon) for point in route_points]
         sequence, snapped = resolve_route(data, projection, via)
         return sequence, snapped, route_points
+    if config.route_relation is not None:
+        relation = data.relations.get(config.route_relation)
+        if relation is None:
+            raise SystemExit(
+                f"relation {config.route_relation} is not in the extract; "
+                f"fetch it with `osmconv fetch --relation {config.route_relation}`"
+            )
+        way_ids = relation.way_ids()
+        sequence = raceway_loop(data, projection, way_ids=way_ids, report=report)
+        if not sequence:
+            sequence = chain_ways(data, way_ids)
+        return sequence, [], []
     if config.route_ways:
         # Explicit ways: find the circuit loop through them (robust to pit chords / figure-8s /
         # a split start-finish). Fall back to a plain chain if no loop can be formed.
-        sequence = raceway_loop(data, projection, way_ids=config.route_ways)
+        sequence = raceway_loop(data, projection, way_ids=config.route_ways, report=report)
         if not sequence:
             sequence = chain_ways(data, config.route_ways)
         return sequence, [], []
     if config.route_raceway:
-        return raceway_loop(data, projection, only={"raceway"}), [], []
+        return raceway_loop(data, projection, only={"raceway"}, report=report), [], []
     return auto_loop(data), [], []
 
 

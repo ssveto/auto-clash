@@ -34,26 +34,37 @@ elevation.
 | Track | Where | Built length | Method |
 |---|---|---|---|
 | `race_track` (Race Track Circuit) | Banja Luka | 2.5 km | trace |
-| `invalides` (Circuit des Invalides) | Paris | 1.84 km | trace |
+| `invalides` (Circuit des Invalides) | Paris | 1.8 km | trace |
 | `linas` (Autodrome de Linas-Montlhéry) | France | 2.55 km oval | explicit ways |
 | `laguna_seca` | USA | 3.60 km | raceway loop |
-| **`suzuka`** | Japan | 5.96 km | raceway loop (figure-8) |
-| **`monaco`** (Circuit de Monaco) | Monaco | 3.32 km | relation ways (trace) |
-| **`brands_hatch`** (Brands Hatch GP) | UK | 3.90 km | raceway loop |
-| **`interlagos`** (Autódromo José Carlos Pace) | Brazil | 4.27 km | raceway loop |
-| **`imola`** (Autodromo Enzo e Dino Ferrari) | Italy | 4.77 km | raceway loop |
-| **`macau`** (Circuito da Guia) | Macau | 6.10 km | relation ways (trace) |
+| `suzuka` | Japan | 5.81 km | circuit relation |
+| `monaco` (Circuit de Monaco) | Monaco | 3.32 km | circuit relation |
+| `brands_hatch` (Brands Hatch **GP**) | UK | 3.90 km | circuit relation |
+| `interlagos` (Autódromo José Carlos Pace) | Brazil | 4.31 km | circuit relation |
+| `imola` (Autodromo Enzo e Dino Ferrari) | Italy | 4.93 km | circuit relation |
+| `macau` (Circuito da Guia) | Macau | 6.10 km | circuit relation |
+| `hungaroring` | Hungary | 4.37 km | circuit relation |
+| `zandvoort` (Circuit Zandvoort) | Netherlands | 4.26 km | circuit relation |
+| `estoril` (Circuito do Estoril) | Portugal | 4.19 km | circuit relation |
+| `singapore` (Marina Bay Street Circuit) | Singapore | 4.95 km | circuit relation |
+| `pau` (Circuit de Pau-Ville) | France | 2.78 km | circuit relation |
 
 `paris_cite` (a `genroute` loop through central Paris) was **deleted** — 28 "corners" that were
 mostly shallow, so it drove as a long straight. We now prefer fewer, corner-dense circuits.
 
-**Method note (D070).** `route_raceway` no longer uses the area heuristic (`longest_cycle`); it uses
-the **raceway-loop** resolver, which finds the largest connected **closed trail** (Eulerian
-subgraph) — robust to pit-lane chords, a split start/finish and figure-of-eights. `route_ways`
-(Monaco/Macau, from the OSM `type=circuit` relation) routes through the same resolver, so the
-"explicit ways" list only has to name the circuit's ways; ordering, reversal and pit spurs are
-handled. Both were needed because multi-layout/fragmented venues (`route_raceway` old) and naive
-way chaining gave partial or doubled laps.
+**Method note (D070/D084).** `route_raceway` uses the **raceway-loop** resolver (largest connected
+**closed trail** / Eulerian subgraph) — robust to pit-lane chords, a split start/finish and
+figure-of-eights. For a real circuit we now use the OSM **`type=circuit` relation** (`route_relation`
++ `fetch --relation`) instead of a bbox raceway guess: it is complete (no gaps to splice with a
+**fabricated straight** — Suzuka previously needed a 534 m chord that passed 2 m from the track) and
+picks the right layout (Brands Hatch **GP**, not the Indy loop). `raceway_loop` also prefers a real
+**drivable road path** to close a gap, warning if it must fall back to a long chord.
+
+**Twistiness (D085).** `osmconv report` prints corners/km, longest straight and tightest radius.
+Measured: street circuits are tightest (`invalides` 5.5, `monaco` 3.9, `pau` 3.2 corners/km;
+tightest ~10–26 m radius), permanent circuits broader (2.3–3.1; tightest 33–59 m) — their corner
+tightness is limited by the OSM raceway mapping density, so the permanent circuits were also
+**narrowed to 9–10 m** and **de-smoothed** (`smooth_iterations` 2 → 1).
 
 ## Permanent circuits (worldwide)
 
@@ -88,10 +99,12 @@ way chaining gave partial or doubled laps.
 | **Motegi / Fuji / Okayama** | Japan | 4.8 / 4.6 / 3.7 km | ★★★☆☆ | explicit ways | Good variety |
 | **Shanghai** | China | 5.45 km | ★★★☆☆ | explicit ways | Spiral turn 1 |
 
-## Street circuits (trace the layout)
+## Street circuits
 
-Street circuits aren't `highway=raceway`; they're public roads, so they need a traced
-`route_geojson` (like `invalides`). Their layouts are usually published as maps.
+Street circuits aren't `highway=raceway`; they're public roads. Most are mapped as a
+`type=circuit` relation, so build them with `route_relation` + `fetch --relation` (Monaco, Macau,
+Singapore and Pau are built this way). Only fall back to a hand-traced `route_geojson` (like
+`invalides`) when no relation exists.
 
 | Circuit | Where | Length | Fun | Notes |
 |---|---|---|---|---|
@@ -109,19 +122,20 @@ Street circuits aren't `highway=raceway`; they're public roads, so they need a t
 
 ## Recommended next batch (fun-first)
 
-The corner-dense batch is **built** (Suzuka, Monaco, Brands Hatch, Interlagos, Imola, Macau — D070).
-Next, still fun-first:
+The corner-dense batch is **built** — Suzuka, Monaco, Brands Hatch, Interlagos, Imola, Macau (D070)
+plus Hungaroring, Zandvoort, Estoril, Singapore and Pau (D084/D085). Next, still fun-first and
+**braking-heavy** (prefer street walls or tight permanent layouts):
 
-1. **Mount Panorama (Bathurst)** — a public-road circuit; `trace` (probe aleady fetched).
-2. **Pau** — old-school French street circuit, all walls; `trace`.
-3. **Zandvoort** — Tarzan + banked Hugenholtz; `route_raceway`.
-4. **Watkins Glen** — fast esses, the Boot; `route_raceway`.
-5. **Spa-Francorchamps** — Eau Rouge (elevation lost); `route_raceway`.
-6. **Monza** — the GP loop, not the oval; `route_raceway`.
+1. **Mount Panorama (Bathurst)** — public road; `route_relation` if mapped, else trace.
+2. **Norisring** — 2.3 km, the Dutzendteich hairpin; `route_relation`/trace.
+3. **Long Beach** — classic US street race; `route_relation`/trace.
+4. **Baku City** — castle section (long straight, but 90° corners); `route_relation`.
+5. **St. Petersburg / Adelaide** — tight street layouts; `route_relation`.
+6. **Watkins Glen** — fast esses + the Boot; `route_relation`.
 
-For permanent circuits you just pick the venue bbox and set `route_raceway: true` (the resolver
-finds the lap); for street circuits, either trace the published map (`osmconv preview` to check
-length/gates) or take the `type=circuit` relation's member ways as `route_ways`.
+Build method: `python -m osmconv fetch --relation <id>` then set `route_relation` in the config (and
+a `buildings_geojson` from Overture). Only trace (`route_geojson`) when a venue has no relation.
+Then check it with `osmconv report` (corners/km, longest straight) before shipping.
 
 ## Attribution
 

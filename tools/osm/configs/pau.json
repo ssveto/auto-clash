@@ -1,0 +1,18 @@
+{
+  "name": "Circuit de Pau-Ville",
+  "bbox": [43.288, -0.365, 43.298, -0.350],
+  "origin_latlon": [43.29300, -0.35750],
+  "route_relation": 9954713,
+  "buildings_geojson": "../data/pau_buildings.geojson",
+  "road_width_m": 8.0,
+  "building_radius_m": 40.0,
+  "max_buildings": 1200,
+  "default_levels": 5,
+  "lap_count": 4,
+  "smooth_iterations": 1,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.16,
+  "default_roof_shape": "mansard"
+}

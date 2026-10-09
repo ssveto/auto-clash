@@ -34,6 +34,9 @@ class TrackConfig:
     route_geojson: str | None = None
     # Explicit OSM way ids forming the loop. Overrides route_geojson when set.
     route_ways: list[int] = field(default_factory=list)
+    # OSM relation id (e.g. a `type=circuit` racing line) whose member ways are the circuit. The
+    # extract must contain the relation (`osmconv fetch --relation <id>`). Overrides route_ways.
+    route_relation: int | None = None
     # Auto-detect the largest `highway=raceway` cycle (permanent circuits: Spa, Suzuka, ...).
     route_raceway: bool = False
     # Local projection origin (lat, lon). Defaults to the bbox centre.
@@ -92,6 +95,7 @@ class TrackConfig:
             bbox=tuple(bbox) if bbox else None,
             route_geojson=str(route_geojson) if route_geojson else None,
             route_ways=[int(w) for w in raw.get("route_ways", [])],
+            route_relation=(int(raw["route_relation"]) if raw.get("route_relation") else None),
             route_raceway=bool(raw.get("route_raceway", False)),
             origin_latlon=tuple(origin) if origin else None,
             road_width_m=float(raw.get("road_width_m", 8.0)),

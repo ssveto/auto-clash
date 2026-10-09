@@ -225,9 +225,36 @@ class TestRacewayLoop(unittest.TestCase):
         # Three sides of a square form an open arc; the resolver joins the two ends.
         points = {1: (0.0, 0.0), 2: (100.0, 0.0), 3: (100.0, 100.0), 4: (0.0, 100.0)}
         ways = [(10, [1, 2]), (11, [2, 3]), (12, [3, 4])]
-        loop = raceway_loop(self._data(points, ways), Projection(self.lat0, self.lon0))
+        report: dict = {}
+        loop = raceway_loop(
+            self._data(points, ways), Projection(self.lat0, self.lon0), report=report
+        )
         self.assertEqual(set(loop), {1, 2, 3, 4})
         self.assertEqual(loop[0], loop[-1])
+        # The only connection is the arc itself, so the gap is closed with a straight chord.
+        self.assertEqual(report.get("close_via"), "straight")
+        self.assertAlmostEqual(report.get("close_gap_m", 0.0), 100.0, delta=2.0)
+
+    def test_road_bridge_closes_the_gap_instead_of_a_chord(self) -> None:
+        # A raceway arc 1-2-3 whose ends are bridged by a short service road 1-4-3. The resolver
+        # must follow the road instead of drawing a straight chord across the infield.
+        import math
+
+        data = OsmData()
+        m_lon = 111_320.0 * math.cos(math.radians(self.lat0))
+        for node_id, (x, z) in {1: (0.0, 0.0), 2: (100.0, 0.0), 3: (100.0, 100.0), 4: (50.0, 60.0)}.items():
+            data.nodes[node_id] = (self.lat0 - z / 111_320.0, self.lon0 + x / m_lon)
+        data.ways[10] = Way(10, [1, 2], {"highway": "raceway"})
+        data.ways[11] = Way(11, [2, 3], {"highway": "raceway"})
+        data.ways[20] = Way(20, [1, 4], {"highway": "service"})
+        data.ways[21] = Way(21, [4, 3], {"highway": "service"})
+        report: dict = {}
+        loop = raceway_loop(
+            data, Projection(self.lat0, self.lon0), only={"raceway"}, report=report
+        )
+        self.assertEqual(set(loop), {1, 2, 3, 4})
+        self.assertEqual(loop[0], loop[-1])
+        self.assertEqual(report.get("close_via"), "roads")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,18 @@
+{
+  "name": "Hungaroring",
+  "bbox": [47.576, 19.243, 47.587, 19.260],
+  "origin_latlon": [47.58240, 19.25080],
+  "route_relation": 284557,
+  "buildings_geojson": "../data/hungaroring_buildings.geojson",
+  "road_width_m": 9.0,
+  "building_radius_m": 150.0,
+  "max_buildings": 300,
+  "default_levels": 2,
+  "lap_count": 4,
+  "smooth_iterations": 1,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.12,
+  "default_roof_shape": "gable"
+}

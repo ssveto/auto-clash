@@ -30,7 +30,14 @@ python -m osmconv build --osm city.json --config configs/race_track.json --out .
 
 # 5. Refresh the host menu's track list (CONTENT_FORMAT.md §2 manifest)
 python -m osmconv manifest --dir ../../host/content
+
+# 6. Corner-density metrics (corners/km, longest straight, tightest radius)
+python -m osmconv report --dir ../../host/content
 ```
+
+Real circuits are built from an OSM `type=circuit` relation instead — see
+[Circuit relations](#circuit-relations-preferred-for-real-circuits):
+`python -m osmconv fetch --relation <id> --out data/x_circuit.json`.
 
 Output (consumed by the host's `content/track_loader.ts`):
 
@@ -74,14 +81,28 @@ them with shortest paths (Dijkstra), closing the loop:
   `finish_line` at a different spot is treated as the last gate, not a separate finish.
 - Run `preview` first and open the GeoJSON in <https://geojson.io> to check the loop.
 
+### Circuit relations (preferred for real circuits)
+
+For a mapped circuit, point the config at its OSM **`type=circuit` relation** with `route_relation`
+and fetch that relation (an exact, complete extract — no bbox clipping, no start/finish gap):
+
+```sh
+python -m osmconv fetch --relation 284570 --out data/suzuka_circuit.json   # Suzuka
+python -m osmconv build --osm data/suzuka_circuit.json \
+    --config configs/suzuka.json --out ../../host/content/suzuka
+```
+
+This is how every real circuit is built (Suzuka, Monaco, Brands Hatch GP, Interlagos, Imola, Macau,
+Singapore, Pau, Hungaroring, Zandvoort, Estoril). The relation's member ways (role `""`, or
+`forward`/`backward`; pit/start/finish stubs excluded) are fed to the **raceway-loop** resolver.
+
 Alternatives when no route spec is given: `route_ways` (explicit OSM way ids) or `route_raceway`
-(auto-detect a permanent circuit) — both now resolve through the **raceway-loop** algorithm rather
-than a naive chain. It builds the largest connected **closed trail** (Eulerian subgraph): it joins
-a split start/finish, peels dead-end spurs to the 2-core, removes a minimum **T-join** (the
-pit-lane chord) and runs Hierholzer. That handles pit lanes, multi-layout venues and
-figure-of-eights (Suzuka) that a single-loop heuristic cannot; `way_ids` can name the circuit's
-ways explicitly (e.g. the members of an OSM `type=circuit` relation) and the resolver orders,
-reverses and de-spurs them. `auto_loop` remains a last-resort heuristic.
+(auto-detect a permanent circuit) — both resolve through the same **raceway-loop** algorithm. It
+builds the largest connected **closed trail** (Eulerian subgraph): it joins a split start/finish
+(preferring a real **drivable road path** over a straight chord — `build` warns when it must splice
+a long straight), peels dead-end spurs to the 2-core, removes a minimum **T-join** (the pit-lane
+chord) and runs Hierholzer. That handles pit lanes, multi-layout venues and figure-of-eights
+(Suzuka) that a single-loop heuristic cannot. `auto_loop` remains a last-resort heuristic.
 
 ### Generating a route (optional)
 
@@ -102,13 +123,23 @@ length; `--center` picks the neighbourhood.
 ### Curated circuits
 
 `configs/invalides.json` (the Formula E **Circuit des Invalides** — a hand-traced route GeoJSON
-around Les Invalides), `configs/linas.json` (the **Autodrome de Linas-Montlhéry** —
-`route_ways` pointing at the closed OSM `highway=raceway` oval), `configs/laguna_seca.json`,
-`configs/suzuka.json`, `configs/brands_hatch.json`, `configs/interlagos.json` and
-`configs/imola.json` (`route_raceway` finds the main loop) and `configs/monaco.json` /
-`configs/macau.json` (`route_ways` = the OSM `type=circuit` relation's member ways) build real
-circuits. Fetch/build commands are in `docs/PLAN.md`; the wider wish-list is in
+around Les Invalides) and `configs/linas.json` (the **Autodrome de Linas-Montlhéry** — the closed
+OSM `highway=raceway` oval) predate relations. Every other real circuit uses `route_relation`:
+`suzuka`, `monaco`, `brands_hatch` (the **GP** relation, not the Indy loop), `interlagos`, `imola`,
+`macau`, `singapore`, `pau`, `hungaroring`, `zandvoort`, `estoril`. `configs/laguna_seca.json`
+still uses `route_raceway`. Fetch/build commands are in `docs/PLAN.md`; the wish-list is in
 [`docs/TRACKS.md`](../../docs/TRACKS.md).
+
+### Measuring how twisty a track is
+
+`osmconv report` reads the built `track.json` centrelines and prints corner count, **corners/km**,
+longest straight, tightest-5% radius and total turn — use it to reject tracks that are too
+straight (optionally gate with `--min-corners-per-km` / `--max-straight`):
+
+```sh
+python -m osmconv report --dir ../../host/content
+python -m osmconv report --dir ../../host/content --min-corners-per-km 2.5 --max-straight 500
+```
 
 ## Config
 
@@ -118,6 +149,7 @@ circuits. Fetch/build commands are in `docs/PLAN.md`; the wider wish-list is in
 |---|---|
 | `bbox` | fetch bounds; also the default projection origin |
 | `route_geojson` | route spec (typed points or a traced LineString). **Preferred** |
+| `route_relation` | OSM `type=circuit` relation id whose member ways are the racing line (preferred) |
 | `route_ways` | explicit OSM way ids; the raceway-loop resolver orders them into a circuit |
 | `route_raceway` | find the main `highway=raceway` loop (permanent circuits, incl. figure-8s) |
 | `origin_latlon` | local (0,0) origin; defaults to the bbox centre |

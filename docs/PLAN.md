@@ -113,18 +113,17 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
   manifest degrades to the arena. `?start=1` skips the menu (bench).
-- **Current content: ten tracks** — five city/curated layouts (`race_track` 2.5 km,
-  `invalides` 1.84 km ePrix, `linas` 2.55 km oval, `laguna_seca` 3.60 km, plus the traced
-  Banja-Luka `race_track`) and **six real circuits** added for their corner density (D070):
-  **`suzuka`** (5.96 km, the figure-of-eight), **`monaco`** (3.32 km street circuit),
-  **`brands_hatch`** (3.90 km GP), **`interlagos`** (4.27 km), **`imola`** (4.77 km) and
-  **`macau`** (6.10 km, the tightest street circuit). The permanent circuits resolve through the
-  new **raceway-loop** algorithm (D070) — a closed-trail search robust to pit chords, a split
-  start/finish and figure-of-eights; `monaco`/`macau` use the OSM `type=circuit` relation's
-  explicit ways. Tracks without many corners were rejected ([`docs/TRACKS.md`](TRACKS.md));
-  `paris_cite` was **deleted** (too few meaningful corners for its size). The converter also
-  learned a **building–road clearance** filter (D071) so nothing is ever extruded onto the racing
-  line (fixes the blocker at Laguna Seca's start).
+- **Current content: fifteen tracks.** City/curated: `race_track` 2.5 km, `invalides` 1.8 km ePrix,
+  `linas` 2.55 km oval, `laguna_seca` 3.60 km. **Real circuits from their OSM `type=circuit`
+  relation** (D084): `suzuka` 5.81, `monaco` 3.32, `brands_hatch` 3.90 (GP), `interlagos` 4.31,
+  `imola` 4.93, `macau` 6.10, plus the corner-dense additions `hungaroring` 4.37, `zandvoort` 4.26,
+  `estoril` 4.19, `singapore` 4.95 and `pau` 2.78 (D085). The relation gives the exact racing line —
+  no **fabricated start/finish straights** (Suzuka previously needed a 534 m chord that passed 2 m
+  from the track) and the right layout (Brands **GP**, not Indy). The **raceway-loop** resolver
+  (D070) still backs `route_raceway`/`route_ways`, now closing gaps through real roads first.
+  `paris_cite` was **deleted** (too few meaningful corners). Every circuit is **narrowed (9–10 m) and de-smoothed** (D085) so corners bite; `osmconv report` measures corners/km,
+  longest straight and tightest radius so straight tracks can be rejected. A **building–road
+  clearance** filter (D071) keeps footprints off the racing line.
 - **Stylized building materials** (`tools/osm`): buildings are flat tag-driven colours
   (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
   window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps
@@ -195,31 +194,21 @@ python -m osmconv fetch --bbox 44.7660,17.1860,44.7735,17.1940 --out city.json
 python -m osmconv build --osm city.json --config configs/race_track.json --out ../../host/content/race_track
 python -m osmconv manifest --dir ../../host/content
 
-# Real circuits (D070). Permanent circuits: an Overpass extract + Overture buildings; the config
-# sets `route_raceway: true` and the new raceway-loop resolver finds the lap. Street circuits
-# (Monaco/Macau) build from the OSM `type=circuit` relation's explicit ways (`route_ways`).
+# Real circuits (D084). Each is built from its OSM `type=circuit` relation (an exact, gap-free
+# extract) with `route_relation` in the config + Overture buildings. Relation ids:
+#   suzuka 284570 · monaco 148194 · brands_hatch(GP) 7218462 · interlagos 6781071 · imola 9291096
+#   macau 8877949 · hungaroring 284557 · zandvoort 13545573 · estoril 11266675 · singapore 421263
+#   pau 9954713   (laguna_seca has no relation — it stays on route_raceway)
 python3 -m venv /tmp/ov && /tmp/ov/bin/pip install overturemaps       # one-off, isolated
-# Suzuka / Brands Hatch: roads+buildings straight from Overpass (full extract)
-python -m osmconv fetch --bbox 34.8349,136.5203,34.8594,136.5559 --out data/suzuka_full.json
-python -m osmconv build --osm data/suzuka_full.json --config configs/suzuka.json --out ../../host/content/suzuka
-python -m osmconv fetch --bbox 51.3363,0.2357,51.3808,0.2823 --out data/brands_hatch_full.json
-python -m osmconv build --osm data/brands_hatch_full.json --config configs/brands_hatch.json --out ../../host/content/brands_hatch
-# Interlagos / Imola: light roads-only extract + Overture buildings
-python -m osmconv fetch --bbox -23.7135,-46.7118,-23.6649,-46.6823 --roads-only --out data/interlagos_roads.json
-/tmp/ov/bin/overturemaps download --bbox=-46.7118,-23.7135,-46.6823,-23.6649 -f geojson \
-    --type=building -o data/interlagos_buildings.geojson
-python -m osmconv build --osm data/interlagos_roads.json --config configs/interlagos.json --out ../../host/content/interlagos
-python -m osmconv fetch --bbox 44.3044,11.6924,44.3521,11.7373 --roads-only --out data/imola_roads.json
-/tmp/ov/bin/overturemaps download --bbox=11.6924,44.3044,11.7373,44.3521 -f geojson \
-    --type=building -o data/imola_buildings.geojson
-python -m osmconv build --osm data/imola_roads.json --config configs/imola.json --out ../../host/content/imola
-# Monaco (OSM roads+buildings) and Macau (OSM roads + Overture buildings); way ids live in the configs
-python -m osmconv fetch --bbox 43.7300,7.4150,43.7420,7.4350 --out data/monaco_full.json
-python -m osmconv build --osm data/monaco_full.json --config configs/monaco.json --out ../../host/content/monaco
-/tmp/ov/bin/overturemaps download --bbox=113.5350,22.1850,113.5600,22.2050 -f geojson \
-    --type=building -o data/macau_buildings.geojson
-python -m osmconv build --osm data/macau_roads.json --config configs/macau.json --out ../../host/content/macau
+# Example (Suzuka): relation extract + Overture buildings + build
+python -m osmconv fetch --relation 284570 --out data/suzuka_circuit.json
+/tmp/ov/bin/overturemaps download --bbox=136.5203,34.8349,136.5559,34.8594 -f geojson \
+    --type=building -o data/suzuka_buildings.geojson
+python -m osmconv build --osm data/suzuka_circuit.json \
+    --config configs/suzuka.json --out ../../host/content/suzuka
+# (repeat for each id above; bboxes + relation ids live in the configs)
 python -m osmconv manifest --dir ../../host/content
+python -m osmconv report --dir ../../host/content   # corners/km, longest straight, tightest radius
 
 # Curated circuits: Invalides (hand-traced street circuit) and Linas-Montlhery (OSM raceway oval)
 python -m osmconv fetch --bbox 48.8500,2.3050,48.8610,2.3200 --roads-only --out data/invalides_roads.json
@@ -252,10 +241,16 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
   `?camDist`/`?camHeight`/`?camFov`/`?camSpeedFov`.
 - The menu's track list comes from `content/manifest.json` (`osmconv manifest --dir host/content`);
   missing/invalid entries are skipped, never a crash.
-- **Permanent circuits use the raceway-loop resolver** (`route.raceway_loop`, D070), not a plain
-  way chain: it closes a split start/finish, peels spurs to the 2-core, removes a min **T-join**
-  (pit chords) and returns the largest connected **closed trail** (so figure-of-eights like Suzuka
-  work). `route_ways` routes through it too, so explicit relation ways (Monaco/Macau) build cleanly.
+- **Real circuits build from their OSM `type=circuit` relation** (`route_relation` +
+  `osmconv fetch --relation <id>`, D084) — an exact, gap-free extract. Don't fall back to a bbox
+  raceway guess unless there is no relation: it splices **fabricated start/finish straights**
+  (Suzuka needed a 534 m chord) and can pick the wrong layout.
+- **The raceway-loop resolver** (`route.raceway_loop`, D070) backs `route_raceway`/`route_ways`:
+  closes a split start/finish (through real roads first, D084), peels spurs to the 2-core, removes a
+  min **T-join** (pit chords) and returns the largest connected **closed trail** (figure-of-eights).
+- **Judge twistiness with `osmconv report`** (D085): corners/km, longest straight, tightest radius.
+  Street circuits are tightest (~10–26 m radius); permanent-circuit corner tightness is limited by
+  OSM mapping density, so keep `road_width_m` 9–10 and `smooth_iterations` 1 there.
 - **Buildings are kept off the racing line** (`building_road_clearance_m`, D071): a footprint that
   covers the road (or comes within road-half + margin) is dropped, so no OSM/Overture building is
   extruded over the start straight.

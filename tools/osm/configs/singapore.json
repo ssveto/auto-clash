@@ -1,0 +1,18 @@
+{
+  "name": "Marina Bay Street Circuit",
+  "bbox": [1.284, 103.853, 1.298, 103.872],
+  "origin_latlon": [1.29100, 103.86250],
+  "route_relation": 421263,
+  "buildings_geojson": "../data/singapore_buildings.geojson",
+  "road_width_m": 9.0,
+  "building_radius_m": 45.0,
+  "max_buildings": 1500,
+  "default_levels": 8,
+  "lap_count": 3,
+  "smooth_iterations": 1,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.16,
+  "default_roof_shape": "flat"
+}

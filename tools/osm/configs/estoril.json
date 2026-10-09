@@ -1,0 +1,18 @@
+{
+  "name": "Circuito do Estoril",
+  "bbox": [38.748, -9.395, 38.758, -9.378],
+  "origin_latlon": [38.75250, -9.38650],
+  "route_relation": 11266675,
+  "buildings_geojson": "../data/estoril_buildings.geojson",
+  "road_width_m": 10.0,
+  "building_radius_m": 150.0,
+  "max_buildings": 300,
+  "default_levels": 2,
+  "lap_count": 4,
+  "smooth_iterations": 1,
+  "textures": true,
+  "facade_tile_m": 3.0,
+  "roofs": true,
+  "roof_height_frac": 0.12,
+  "default_roof_shape": "gable"
+}
