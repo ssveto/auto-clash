@@ -205,15 +205,31 @@ Running log of decisions and open issues. Update this at the end of every sessio
   (`host/test/hud.test.ts`) without a DOM. This is prep for the Phase C item 2 browser bench —
   one run now yields frame rate *and* the draw/triangle/collider budget.
 
+## 2026-10-09 — Phase C: browser verification (the gate closes)
+
+- **D049** The "there is no headless GPU here" assumption was **wrong** (it came from §7 of the
+  old docs and was never tested). The box is an Intel **Core i5-6500** + **HD Graphics 530**,
+  Mesa 26.2.4, 8 GB, Chromium 153 — i.e. the **target hardware class** — with working hardware
+  WebGL2. Headless Chromium reaches the real iGPU only with `--use-angle=vulkan`; plain
+  headless (and `--use-angle=gl`) falls back to **SwiftShader** (software). `host/scripts/
+  browser_bench.mjs` (`npm run bench`) wraps launch + HUD scrape + optional drive + screenshot,
+  and prints the **unmasked GL renderer** so software runs are self-evident.
+- **D050** **Measured, browser, reference machine:** the `banja_luka` track **renders** (road,
+  extruded buildings, ground, sky, car on the road). 1-player = 60 fps (draws 8, tris 4.3k) and
+  **4-player = 60 fps** at `scale=1.0` (draws 70–92, tris 19–20k, `views` ≈ 0.1–0.4 ms each;
+  whole city is merged to ~4k tris). Frames sit on the 16.7 ms vsync boundary → **ship as-is**
+  per the §5 thresholds, with headroom. Full matrix in `docs/BENCH.md` §7.
+- **D051** Network path verified in-browser: the host created a room; a second headless page
+  loaded the controller, joined as **p1/slot 0**, and holding **GAS** drove host **P1 to
+  74 km/h** (phone → relay → host). Docs corrected: `AGENTS.md`, `PLAN.md` and `BENCH.md`
+  replaced the stale "no headless GPU / needs a real browser" claims with the bench method.
+
 ## Open issues (current)
 
-- Host **rendering** of the city track is still unverified in a browser — no headless GPU
-  here. Physics (spawn/fall-through/drive), handling envelope, typecheck, tests, converter test
-  and static serving all pass.
-- Rapier vehicle **feel** (subjective) still needs an in-browser pass; the envelope is now
-  locked in headlessly.
+- Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
+  Chromium is now covered, D051).
+- Rapier vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044).
 - `auto_loop` is heuristic; supply `route_ways` for a deliberate circuit.
 - Buildings are untextured extruded footprints; landmark/detail curation is future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
-- 4-player frame rate on a real city track is **unmeasured** — run the browser bench next.
 - Multiple tracks + track select are future work.

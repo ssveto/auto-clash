@@ -67,24 +67,23 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   top ≈ 198 km/h, radius@50 ≈ 9 m, brake 100→5 ≈ 31 m, roll ≈ 2°, and a ~18° handbrake slide.
 - **Bench HUD**: draws / triangles / live colliders / per-view render ms, accumulated across
   all scissored viewports (`renderer.stats()` + `hudLines()`), so the browser bench is one run.
+- **Browser-verified** (headless Chromium, hardware GL — the box has a target-class Intel HD 530):
+  the `banja_luka` track **renders** (road, buildings, ground, sky, car); **4-player city holds
+  60 fps** at `scale=1.0`; network mode creates a room, and a controller page **joined and drove
+  host P1** via GAS. Method + numbers: `docs/BENCH.md` §7, `host/scripts/browser_bench.mjs`.
 
-**Unverified — needs a real browser (the current gate):**
+**Still unverified:**
 
-- Host **rendering** of the city track (`?track=banja_luka`) in a browser.
-- 4-player city frame rate (physics/spawn/drive are covered headlessly).
-- Rapier vehicle **handling feel** (envelope is locked in and verified headlessly; subjective
-  feel still needs an in-browser pass).
-- Phone end-to-end over TLS on real iOS/Android devices.
+- Phone end-to-end on **real iOS/Android hardware** over TLS (desktop Chromium is now covered).
+- Rapier handling **subjective feel** (the envelope is measured; a human still needs to drive it).
 
 ## Roadmap
 
-**Phase C — verify + tune the city host**
-1. ~~Browser-verify spawn/no fall-through/snagging~~ **physics half done headlessly (D041)**;
-   remaining: confirm the track *renders* correctly in a browser (`?track=banja_luka&local=1`).
-2. Bench 4-player city FPS (`?players=1` vs `?players=4`); the HUD now reports
-   draws/tris/colliders and per-view render ms (**D047/D048**), so one run gives the budget.
-3. ~~Rapier handling tuning pass~~ **envelope tuned + verified headlessly (D044–D046)**;
-   subjective feel still wants a browser pass.
+**Phase C — verify + tune the city host** — **done**
+1. ~~Browser-verify the city track renders + spawn/no fall-through/snagging~~ **done (D041, D049)**.
+2. ~~Bench 4-player city FPS~~ **done: 60 fps on the reference iGPU (D049, BENCH.md §7)**.
+3. ~~Rapier handling tuning pass~~ **envelope tuned + verified (D044–D046)**; subjective feel
+   still wants a human pass.
 4. ~~Check `trimesh` collider build time~~ **done: ~7 ms, no worker (D041)**.
 
 **Phase D — more tracks + track select**
@@ -133,7 +132,10 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
 - Godot (archived) needs `godot --headless --path game --import` before headless runs, or new
   `class_name` scripts are invisible.
 - Generated content is git-ignored: `host/content/` and `game/content/nfs/`.
-- There is **no headless GPU** here; rendering only verifies in a real browser.
+- **Rendering is testable headlessly**: this box has a target-class Intel HD 530 + hardware
+  WebGL2. Chromium headless must use `--use-angle=vulkan` (plain headless falls back to
+  SwiftShader → software FPS). `host/scripts/browser_bench.mjs` / `npm run bench` wrap this;
+  it prints the real GL renderer string so software runs are obvious. See `docs/BENCH.md` §7.
 - WebGL2 is the floor; do not assume WebGPU (Skylake iGPU).
 
 ## Open decisions

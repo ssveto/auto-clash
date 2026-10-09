@@ -24,9 +24,9 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
   (git-ignored) and is loaded by the host with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
-**Status, roadmap and next steps live in `docs/PLAN.md`.** The current gate is a browser
-check of the city track (track *physics* — spawn/fall-through/drive — is now verified headlessly
-in Node), then a 4-player perf + handling tuning pass.
+**Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is now verified in a
+browser (renders, and 4-player holds **60 fps** on the reference iGPU — see `docs/BENCH.md` §7);
+next up is Phase D (more tracks + select) and Phase E (gameplay).
 
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
 
@@ -62,10 +62,15 @@ cd host
 npm run typecheck
 npm test          # vehicle + banja_luka track + handling envelope + HUD (14 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
+npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" --drive 5000
 ```
 
-WebGL rendering and split-screen layout need a real browser: serve via the relay and open
-`/game/`. There is no headless GPU here, so rendering bugs only show up in the browser.
+**Rendering *is* testable headlessly here.** The box has an Intel HD 530 (target-class iGPU) and
+working hardware WebGL2, so `host/scripts/browser_bench.mjs` (via `npm run bench`) launches
+Chromium headless, loads the host, optionally drives P1/P2, and prints the HUD budget plus the
+actual GL renderer. **Use the hardware flags it passes** (`--use-angle=vulkan`); plain headless
+falls back to SwiftShader and gives software FPS. Confirm the printed `renderer` names your GPU.
+Open `/game/` in a real browser for hands-on feel; the bench covers render + perf + layout.
 
 ### Host gotchas
 

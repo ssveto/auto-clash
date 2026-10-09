@@ -8,6 +8,7 @@
     "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js --sourcemap",
     "watch": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js --sourcemap --watch",
     "typecheck": "tsc --noEmit",
+    "bench": "node scripts/browser_bench.mjs",
     "test": "rm -rf dist-tests && esbuild test/*.test.ts --bundle --format=esm --platform=node --outdir=dist-tests && node --test dist-tests/"
   },
   "dependencies": {

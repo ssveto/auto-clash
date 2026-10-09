@@ -1,9 +1,9 @@
 # Phase 3B — Web performance measurement pass
 
-> **Scope note:** this rig belongs to the **archived Godot build** (`game/`, served at
-> `/godot/`). The primary host is now three.js (`host/`), which has its own FPS/frame-time HUD
-> and the `?players` / `?scale` / `?track` URL params. The **thresholds below still apply to
-> both hosts**; the recorded matrix in §4 was measured on the Godot build.
+> **Scope note:** §1–6 describe the rig built for the **archived Godot build** (`game/`, served
+> at `/godot/`). The primary host is now three.js (`host/`); **§7 documents the current host
+> bench and its measured results.** The thresholds below still apply to both hosts; the recorded
+> matrix in §4 was measured on the Godot build.
 
 Goal: decide whether the **Compatibility (WebGL2) web build** can hold a playable frame rate for
 **4-player split-screen** on the Banja Luka slice, and find the knobs that get it there — with
@@ -105,3 +105,47 @@ lowering `scale` will help. If they are close, it is CPU-bound → reduce player
   content grows.
 - Record the reference machine (CPU/GPU/RAM/browser) alongside the numbers; results are only
   comparable on the same hardware.
+
+## 7. three.js host bench (current)
+
+The `host/` HUD already reports the budget live — **FPS / frame ms**, `draws` (accumulated
+across every scissored viewport), `tris`, `colliders`, and per-view `renderer.render()` CPU
+time (`views … ms`). `host/scripts/browser_bench.mjs` drives it headlessly and prints those
+numbers, plus the **actual GL renderer string** so you can tell hardware from software.
+
+### Running it
+
+```sh
+cd host && npm run build
+# serve host at :8443 (relay; see docs/DEPLOY.md), then:
+npm run bench -- \
+  --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" \
+  --drive 5000 --out /tmp/city4.png
+```
+
+It launches Chromium headless with **hardware WebGL** (`--use-angle=vulkan`), waits, holds
+`W`/`ArrowUp` so P1/P2 move, and prints `sample N: {…}` lines. **Check `renderer`**: if it says
+`SwiftShader` the number is software and not the real frame rate. On this machine
+`--use-angle=vulkan` is what gets the real iGPU (ANGLE/GL and the default headless GL both fall
+back to SwiftShader).
+
+### Measured — reference machine
+
+Intel **Core i5-6500** (Skylake), **Intel HD Graphics 530**, 8 GB RAM, Mesa 26.2.4,
+**Chromium 153**, Arch Linux — i.e. the target hardware class.
+
+| # | URL | FPS | frame ms | draws | tris | views (CPU ms) |
+|---|---|---|---|---|---|---|
+| P1 (A) | `?track=banja_luka&local=1&players=1` | **60** | 16.7 | 8 | 4.3k | 0.1 |
+| P4 (D) | `?track=banja_luka&local=1&players=4` | **60** | 16.6–16.8 | 70–92 | 19–20k | 0.1–0.4 each |
+
+The whole city is merged to ~4k triangles (road 282, buildings 3704, ground 2); at 4 views the
+camera frusta submit ~19k. `colliders` is 6 (2 track trimeshes + 4 cars).
+
+**Verdict:** 4-player city holds **60 fps at `scale=1.0`** on the reference iGPU → **ship as-is**
+(§5). The frame sits at the **16.7 ms vsync boundary** with ~0.2 ms/view CPU submission, so
+there is real headroom; these are vsync-capped numbers, not a GPU ceiling.
+
+Network path (same machine, headless): host created a room, a second browser page loaded the
+controller, joined as `p1/slot 0`, and holding **GAS** drove host **P1 to 74 km/h** — the full
+phone → relay → host loop works in a browser.
