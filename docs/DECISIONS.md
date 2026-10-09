@@ -434,6 +434,19 @@ Running log of decisions and open issues. Update this at the end of every sessio
   headless bench — **60 fps** 4-player (Invalides 60k tris, Linas 71k tris). Caveat: elevation is
   ignored (D043), so Linas' banking and any hills are flat.
 
+## 2026-10-09 — Phase D: raceway auto-detect + circuit wish-list
+
+- **D069** Added `route_raceway`: build a permanent circuit from OSM `highway=raceway` by
+  auto-detecting the main loop (`route.longest_cycle`). It merges raceway nodes within 8 m (OSM
+  often leaves adjacent segments unconnected) and picks the edge-removal cycle enclosing the
+  largest **area** (pit lanes/kart tracks enclose little). Built **`laguna_seca`** (3.35 km vs the
+  real 3.60 km; 60 fps 4-player, 79k tris). **Caveat:** reliable only for single-layout circuits —
+  multi-layout venues (Monza's oval + GP, Brands' Indy + GP) or fragmented ones (Spa, Suzuka,
+  Interlagos) need `route_ways` or a trace. Also added **`docs/TRACKS.md`**, a catalogue of ~35
+  famous circuits with a fun rating and the build method for each, and fixed `host/test/track.test.ts`
+  to find the building collider by name (`col_wall*`) instead of "the largest mesh" — a sparse
+  circuit has a bigger road mesh than its buildings.
+
 ## Open issues (current)
 
 - Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop

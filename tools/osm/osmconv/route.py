@@ -44,12 +44,16 @@ def drivable_ways(data: OsmData) -> dict[int, list[int]]:
 
 
 def build_graph(
-    data: OsmData, projection: Projection
+    data: OsmData, projection: Projection, only: set[str] | None = None
 ) -> dict[int, list[tuple[int, float]]]:
-    """Undirected weighted graph (metres) over drivable road nodes."""
+    """Undirected weighted graph (metres) over drivable road nodes.
+
+    `only` restricts to certain `highway` values (e.g. `{"raceway"}`)."""
     adjacency: dict[int, list[tuple[int, float]]] = {}
     for way in data.ways.values():
         if way.highway not in DRIVABLE or len(way.nodes) < 2:
+            continue
+        if only is not None and way.highway not in only:
             continue
         for a, b in zip(way.nodes, way.nodes[1:]):
             if a not in data.nodes or b not in data.nodes:
@@ -60,6 +64,135 @@ def build_graph(
             adjacency.setdefault(a, []).append((b, weight))
             adjacency.setdefault(b, []).append((a, weight))
     return adjacency
+
+
+def longest_cycle(
+    data: OsmData,
+    projection: Projection,
+    only: set[str] | None = None,
+    snap_m: float = 8.0,
+    max_edges: int = 8000,
+) -> list[int]:
+    """The main loop of a permanent circuit, found by removing each edge in turn and taking the
+    shortest path between its endpoints; the candidate enclosing the largest **area** is the circuit
+    (pit lanes, kart tracks and service roads enclose little).
+
+    `only={"raceway"}` restricts to racetrack ways. Nodes within `snap_m` are merged first, because
+    OSM often leaves adjacent circuit segments unconnected (they share a location, not a node)."""
+    ways = [
+        way
+        for way in data.ways.values()
+        if way.highway in DRIVABLE
+        and (only is None or way.highway in only)
+        and len(way.nodes) >= 2
+    ]
+    node_ids = {node for way in ways for node in way.nodes if node in data.nodes}
+    if not node_ids:
+        return []
+
+    parent: dict[int, int] = {node: node for node in node_ids}
+
+    def find(node: int) -> int:
+        root = node
+        while parent[root] != root:
+            root = parent[root]
+        while parent[node] != root:
+            parent[node], node = root, parent[node]
+        return root
+
+    xy = {node: projection.to_xy(*data.nodes[node]) for node in node_ids}
+    cell = max(snap_m, 1.0)
+    grid: dict[tuple[int, int], list[int]] = {}
+    for node in node_ids:
+        x, z = xy[node]
+        grid.setdefault((int(x // cell), int(z // cell)), []).append(node)
+    for (cx, cz), bucket in grid.items():
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                other = grid.get((cx + dx, cz + dz))
+                if other is None:
+                    continue
+                for a in bucket:
+                    for b in other:
+                        if a < b and math.hypot(xy[a][0] - xy[b][0], xy[a][1] - xy[b][1]) <= snap_m:
+                            ra, rb = find(a), find(b)
+                            if ra != rb:
+                                parent[ra] = rb
+
+    adjacency: dict[int, list[tuple[int, float]]] = {}
+    for way in ways:
+        sequence = [find(node) for node in way.nodes if node in data.nodes]
+        merged: list[int] = []
+        for node in sequence:
+            if not merged or merged[-1] != node:
+                merged.append(node)
+        for a, b in zip(merged, merged[1:]):
+            if a == b:
+                continue
+            ax, az = xy[a]
+            bx, bz = xy[b]
+            weight = math.hypot(ax - bx, az - bz)
+            adjacency.setdefault(a, []).append((b, weight))
+            adjacency.setdefault(b, []).append((a, weight))
+
+    edges: dict[tuple[int, int], float] = {}
+    for node, neighbours in adjacency.items():
+        for neighbour, weight in neighbours:
+            key = (node, neighbour) if node < neighbour else (neighbour, node)
+            edges[key] = weight
+    if not edges or len(edges) > max_edges:
+        return []
+
+    best: list[int] = []
+    best_area = -1.0
+    for (a, b) in edges:
+        path = _shortest_path_avoiding(adjacency, a, b, a, b)
+        if path is None:
+            continue
+        area = _polygon_area([xy[node] for node in path])
+        if area > best_area:
+            best_area = area
+            best = path
+    return best
+
+
+def _polygon_area(points: list[tuple[float, float]]) -> float:
+    total = 0.0
+    for (x1, z1), (x2, z2) in zip(points, points[1:] + points[:1]):
+        total += x1 * z2 - x2 * z1
+    return abs(total) * 0.5
+
+
+def _shortest_path_avoiding(
+    adjacency: dict[int, list[tuple[int, float]]], start: int, goal: int, ea: int, eb: int
+) -> list[int] | None:
+    """Dijkstra from `start` to `goal` that may not traverse the edge `ea`-`eb`."""
+    distances: dict[int, float] = {start: 0.0}
+    previous: dict[int, int] = {}
+    queue: list[tuple[float, int]] = [(0.0, start)]
+    visited: set[int] = set()
+    while queue:
+        distance, node = heapq.heappop(queue)
+        if node in visited:
+            continue
+        visited.add(node)
+        if node == goal:
+            break
+        for neighbour, weight in adjacency.get(node, []):
+            if (node == ea and neighbour == eb) or (node == eb and neighbour == ea):
+                continue
+            candidate = distance + weight
+            if candidate < distances.get(neighbour, float("inf")):
+                distances[neighbour] = candidate
+                previous[neighbour] = node
+                heapq.heappush(queue, (candidate, neighbour))
+    if goal not in distances:
+        return None
+    path = [goal]
+    while path[-1] != start:
+        path.append(previous[path[-1]])
+    path.reverse()
+    return path
 
 
 def nearest_node(
@@ -206,12 +339,20 @@ def chain_ways(data: OsmData, way_ids: list[int]) -> list[int]:
     return sequence
 
 
-def auto_loop(data: OsmData, min_nodes: int = 12, max_expansions: int = 200_000) -> list[int]:
+def auto_loop(
+    data: OsmData,
+    min_nodes: int = 12,
+    max_expansions: int = 200_000,
+    only: set[str] | None = None,
+) -> list[int]:
     """Best-effort: find a reasonably large cycle in the drivable graph.
 
-    Heuristic bounded DFS. For a reliable loop, pass a route spec instead.
+    `only` restricts the search to certain `highway` values (e.g. `{"raceway"}` to find a permanent
+    circuit). Heuristic bounded DFS. For a reliable loop, pass a route spec instead.
     """
     ways = drivable_ways(data)
+    if only is not None:
+        ways = {way_id: nodes for way_id, nodes in ways.items() if data.ways[way_id].highway in only}
     adjacency: dict[int, list[int]] = {}
     for nodes in ways.values():
         for a, b in zip(nodes, nodes[1:]):

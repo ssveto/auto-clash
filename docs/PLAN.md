@@ -92,13 +92,14 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   now opens a start screen — track (from `content/manifest.json`), player count, network vs local
   mode, render scale — then boots in place. Manifest parsing is Node-tested; invalid/missing
   manifest degrades to the arena. `?start=1` skips the menu (bench).
-- **Current content: four tracks** — `race_track` ("Race Track Circuit", 2.5 km, traced GeoJSON,
+- **Current content: five tracks** — `race_track` ("Race Track Circuit", 2.5 km, traced GeoJSON,
   313 buildings); **`paris_cite`** ("Cité & Latin Quarter", 3.3 km, **28 sharp corners**, 1338
   buildings); **`invalides`** (the Formula E **Circuit des Invalides**, 1.84 km / 14 gates, clockwise
-  around Les Invalides); and **`linas`** (the **Autodrome de Linas-Montlhéry** 2.55 km banked oval,
-  built directly from OSM `highway=raceway`). The converter learned **LineString route specs**
-  (`is_closed_loop`), snaps to the **largest connected** drivable component, and (D067) can
-  **generate** a twisty loop; curated circuits are hand-traced or `route_ways`.
+  around Les Invalides); **`linas`** (the **Autodrome de Linas-Montlhéry** 2.55 km banked oval,
+  built from OSM `highway=raceway`); and **`laguna_seca`** (3.35 km, `route_raceway` auto-detect).
+  The converter learned **LineString route specs** (`is_closed_loop`), snaps to the **largest
+  connected** drivable component, can **generate** a twisty loop (D067), and can **auto-detect a
+  raceway circuit** (D069). A wish-list of famous circuits is in [`docs/TRACKS.md`](TRACKS.md).
 - **Stylized building materials** (`tools/osm`): buildings are flat tag-driven colours
   (`building_walls`/`building_roofs`, `COLOR_0`) with a small **procedurally generated emissive
   window texture** embedded in the GLB (`TEXCOORD_0` + `images`/`textures`, stdlib PNG). Keeps

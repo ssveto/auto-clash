@@ -14,6 +14,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   buildTrack,
   extractCollisionMeshes,
+  type CollisionMesh,
   type TrackMetadata,
 } from "../src/content/track_loader";
 import { createPlayerInput } from "../src/input/player_input";
@@ -55,6 +56,12 @@ function spawnVehicle(world: RAPIER.World, index: number): Vehicle {
   return new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
 }
 
+/** The building collider (`col_wall*`) — not the largest mesh, since a sparse circuit can have a
+ *  bigger road mesh than its buildings. */
+function buildingCollider(meshes: CollisionMesh[]): CollisionMesh | undefined {
+  return meshes.find((mesh) => mesh.name.startsWith("col_wall"));
+}
+
 test(`${TRACK_ID} metadata and collision GLB parse`, () => {
   assert.equal(meta.format, 1);
   assert.ok(track.name.length > 0, "track name");
@@ -82,10 +89,8 @@ test("collision GLB builds Rapier trimeshes", () => {
 
 test("building collision geometry is queryable by physics", () => {
   const meshes = extractCollisionMeshes(collisionScene);
-  // The buildings mesh has by far the most triangles.
-  const buildings = meshes.reduce((best, mesh) =>
-    mesh.indices.length > best.indices.length ? mesh : best
-  );
+  const buildings = buildingCollider(meshes);
+  assert.ok(buildings, "no building (col_wall*) collider in the track");
   const world = makeTrackWorld();
   world.step(); // populate the query pipeline
 
@@ -111,9 +116,8 @@ test("building collision geometry is queryable by physics", () => {
 
 test("a moving body is blocked by a building wall", () => {
   const meshes = extractCollisionMeshes(collisionScene);
-  const buildings = meshes.reduce((best, mesh) =>
-    mesh.indices.length > best.indices.length ? mesh : best
-  );
+  const buildings = buildingCollider(meshes);
+  assert.ok(buildings, "no building (col_wall*) collider in the track");
   const positions = buildings.positions;
   const indices = buildings.indices;
   const vertex = (i: number): THREE.Vector3 =>

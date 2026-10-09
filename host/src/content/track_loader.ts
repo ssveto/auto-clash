@@ -33,6 +33,7 @@ export interface LoadedTrack {
 }
 
 export interface CollisionMesh {
+  name: string;
   positions: Float32Array;
   indices: Uint32Array;
 }
@@ -68,7 +69,7 @@ export function extractCollisionMeshes(root: THREE.Object3D): CollisionMesh[] {
         indices[i] = i;
       }
     }
-    collisionMeshes.push({ positions: vertices, indices });
+    collisionMeshes.push({ name: mesh.name, positions: vertices, indices });
   });
   return collisionMeshes;
 }

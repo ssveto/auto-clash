@@ -27,7 +27,7 @@ from .geometry import (
 from .gltf import Mesh, Texture, write_glb
 from .osm import OsmData, load_osm
 from .overture import load_buildings
-from .route import DRIVABLE, auto_loop, chain_ways, resolve_route
+from .route import DRIVABLE, auto_loop, chain_ways, longest_cycle, resolve_route
 from .textures import facade_png
 
 ROAD_Y = 0.05
@@ -197,6 +197,8 @@ def _resolve(
         return sequence, snapped, route_points
     if config.route_ways:
         return chain_ways(data, config.route_ways), [], []
+    if config.route_raceway:
+        return longest_cycle(data, projection, only={"raceway"}), [], []
     return auto_loop(data), [], []
 
 

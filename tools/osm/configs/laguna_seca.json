@@ -1,0 +1,17 @@
+{
+  "name": "Laguna Seca",
+  "bbox": [36.577, -121.762, 36.591, -121.743],
+  "origin_latlon": [36.58420, -121.75360],
+  "route_raceway": true,
+  "buildings_geojson": "../data/laguna_seca_buildings.geojson",
+  "road_width_m": 12.0,
+  "building_radius_m": 150.0,
+  "max_buildings": 300,
+  "default_levels": 2,
+  "lap_count": 5,
+  "smooth_iterations": 2,
+  "textures": true,
+  "roofs": true,
+  "roof_height_frac": 0.15,
+  "default_roof_shape": "gable"
+}

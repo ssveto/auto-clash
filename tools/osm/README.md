@@ -96,9 +96,11 @@ length; `--center` picks the neighbourhood.
 ### Curated circuits
 
 `configs/invalides.json` (the Formula E **Circuit des Invalides** — a hand-traced route GeoJSON
-around Les Invalides) and `configs/linas.json` (the **Autodrome de Linas-Montlhéry** —
-`route_ways` pointing at the closed OSM `highway=raceway` oval) build real layouts. Fetch/build
-commands are in `docs/PLAN.md`.
+around Les Invalides), `configs/linas.json` (the **Autodrome de Linas-Montlhéry** —
+`route_ways` pointing at the closed OSM `highway=raceway` oval) and `configs/laguna_seca.json`
+(**Laguna Seca** — `route_raceway` auto-detects the loop) build real layouts. Fetch/build commands
+are in `docs/PLAN.md`; the wider wish-list of famous circuits is in
+[`docs/TRACKS.md`](../../docs/TRACKS.md).
 
 ## Config
 
@@ -109,6 +111,7 @@ commands are in `docs/PLAN.md`.
 | `bbox` | fetch bounds; also the default projection origin |
 | `route_geojson` | route spec (typed points or a traced LineString). **Preferred** |
 | `route_ways` | explicit OSM way ids; overrides `route_geojson` |
+| `route_raceway` | auto-detect the largest `highway=raceway` loop (single-layout permanent circuits) |
 | `origin_latlon` | local (0,0) origin; defaults to the bbox centre |
 | `road_width_m` | road ribbon width |
 | `building_radius_m` | only extrude buildings within this distance of the route |

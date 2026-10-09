@@ -8,7 +8,9 @@ import unittest
 
 from osmconv.build import build_track, preview_track
 from osmconv.config import TrackConfig
-from osmconv.route import largest_component
+from osmconv.geometry import Projection
+from osmconv.osm import OsmData, Way
+from osmconv.route import largest_component, longest_cycle
 
 
 def _grid() -> tuple[dict, float, float, float]:
@@ -159,6 +161,31 @@ class TestGeoJsonRoute(unittest.TestCase):
             91: [(90, 1.0)],
         }
         self.assertEqual(largest_component(adjacency), {1, 2, 3})
+
+
+class TestLongestCycle(unittest.TestCase):
+    def test_picks_the_main_ring_over_a_pit_loop(self) -> None:
+        data = OsmData()
+        lat0, lon0, s = 45.0, 9.0, 0.001
+        data.nodes.update(
+            {
+                1: (lat0, lon0),
+                2: (lat0, lon0 + s),
+                3: (lat0 + s, lon0 + s),
+                4: (lat0 + s, lon0),
+                # a small "pit" loop off the start/finish edge (1-2)
+                5: (lat0 + 0.0002, lon0 + 0.0002),
+                6: (lat0 + 0.0002, lon0 + 0.0003),
+            }
+        )
+        for way_id, (a, b) in enumerate([(1, 2), (2, 3), (3, 4), (4, 1)], start=10):
+            data.ways[way_id] = Way(way_id, [a, b], {"highway": "raceway"})
+        for way_id, (a, b) in enumerate([(1, 5), (5, 6), (6, 2)], start=20):
+            data.ways[way_id] = Way(way_id, [a, b], {"highway": "raceway"})
+
+        cycle = longest_cycle(data, Projection(lat0, lon0), only={"raceway"})
+        # The big square encloses more area than the pit loop, so it wins.
+        self.assertEqual(set(cycle), {1, 2, 3, 4})
 
 
 if __name__ == "__main__":
