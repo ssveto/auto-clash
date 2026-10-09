@@ -21,3 +21,21 @@ Running log of decisions and open issues. Update this at the end of every sessio
 
 - Godot is not installed in the dev environment, so `game/project.godot` is unverified.
 - Relay TLS (`wss://`) and the controller HTTPS/mkcert setup land in Phase 2.
+
+## 2026-10-09 — Phase 1: Godot core (vehicle + split-screen)
+
+- **D007** Vehicle is a `RigidBody3D` with four raycast wheels (custom suspension, tire
+  friction with a friction-circle cap and handbrake grip loss). Deliberately not
+  `VehicleBody3D`, per the plan.
+- **D008** Vehicles read only a `PlayerInput` resource. `InputRouter` + `InputSource`
+  subclasses (keyboard/gamepad) fill it; the phone source will be another subclass in
+  Phase 2 with no vehicle changes.
+- **D009** Local keyboard layouts use raw key polling (WASD and arrows) rather than InputMap
+  actions, so the bindings are self-contained and remappable from one table.
+- **D010** Split-screen uses one shared `World3D`; each `SubViewport` points `world_3d` at
+  the root world and holds its own `ChaseCamera`. Layout adapts for 1–4 players.
+- **D011** The installed and verified Godot is **4.7.2** (`/usr/bin/godot`); the plan's
+  "4.3+" still holds. `project.godot` was rewritten by the editor to `config/features` 4.7.
+- **D012** New `class_name` scripts need a project import scan before headless runs:
+  `godot --headless --path game --import`. Phase 1 was verified with a headless smoke test:
+  the car settles (4 wheels grounded) and reaches ~49 km/h under throttle.

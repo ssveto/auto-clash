@@ -2,10 +2,15 @@
 
 ## Current state (important)
 
-This is a **plan-first, greenfield repo**: only `docs/` exists. There is no code, no
-`package.json`, no Godot project, no README, and this directory is **not a git repo yet**.
-Do not assume scaffolding, scripts, or CI exist. If you add a component, scaffold it fully
-per the plan below rather than inventing a different layout.
+Phases 0–1 are done; Phase 2+ not started.
+
+- `game/` — Godot 4.7.2 project with a working raycast vehicle, split-screen and a
+  placeholder arena. This is the most complete component.
+- `relay/` and `controller/` — **skeletons only**. No rooms, validation or networking yet.
+- `tools/nfs/` — CLI subcommand stubs only (Phase 3).
+- Git repo initialised on branch `main`. Commit after each passing sub-task.
+
+Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
 
 ## Sources of truth
 
@@ -18,10 +23,24 @@ per the plan below rather than inventing a different layout.
 change the doc first, then the code. Never silently deviate. Breaking protocol changes bump
 `"v"`; additive changes keep `"v":1`.
 
-## Planned layout (not created yet)
+## Layout (actual)
 
-`/docs` · `/relay` (Node 20 + TS + `ws`) · `/controller` (static TS page, esbuild) ·
-`/game` (Godot 4, GDScript) · `/tools/nfs` (Python asset converter).
+`/docs` · `/relay` (Node + TS + `ws`, skeleton) · `/controller` (TS + esbuild, skeleton) ·
+`/game` (Godot 4.7, implemented) · `/tools/nfs` (Python CLI stubs).
+
+## Verifying Godot changes
+
+Godot is at `/usr/bin/godot`. New `class_name` scripts are not visible to headless runs
+until the project rescans, so always import first:
+
+```sh
+godot --headless --path game --import      # rescan class_name cache
+godot --headless --path game --quit-after 240   # run main scene ~4s, surfaces errors
+```
+
+Headless has no rendering but runs the full physics simulation, so script/runtime errors and
+physics blow-ups are caught. Interactive testing (camera, input, split-screen layout) still
+needs the editor (`game/project.godot`, F5). `game/.godot/` is generated and git-ignored.
 
 ## Hard constraints (each fix cost a session in the plan — don't regress)
 
@@ -55,6 +74,5 @@ Check the license of any parser you reference (e.g. OpenNFS) before copying code
 ## Session conventions (from the plan)
 
 - Work **one sub-task per session**; keep changes scoped to one component folder.
-- Update `docs/DECISIONS.md` at the end of a session (referenced by the plan; create it if
-  missing) and commit after each passing sub-task. Revert rather than patch if a session
-  goes sideways.
+- Update `docs/DECISIONS.md` at the end of a session and commit after each passing sub-task.
+  Revert rather than patch if a session goes sideways.

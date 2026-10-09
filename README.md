@@ -46,8 +46,20 @@ npm run typecheck
 Godot host:
 
 ```sh
-# Open game/project.godot in the Godot 4.3+ editor, then run the project.
+# Open game/project.godot in the Godot 4.7+ editor, then press F5 to run.
+# Headless smoke check (no window), after any new class_name script:
+godot --headless --path game --import
+godot --headless --path game --quit-after 240
 ```
+
+### Phase 1 controls (two local keyboard layouts)
+
+| Player | Steer | Throttle | Brake / reverse | Handbrake | Nitro |
+|---|---|---|---|---|---|
+| P1 (`WASD`) | A / D | W | S | Space | Left Shift |
+| P2 (`Arrows`) | Left / Right | Up | Down | `.` | `/` |
+
+Players 3 and 4 fall back to gamepads 0 and 1 (left stick, triggers, A/B/X/Y).
 
 Optional NFS converter:
 
