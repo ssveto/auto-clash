@@ -87,6 +87,15 @@ export class Vehicle {
       // Steering angle sign is inverted with our -Z forward (see engine comment above).
       this.controller.setWheelSteering(i, isFront ? -this.steer : 0);
 
+      // Handbrake drops the rear tires' grip so the back steps out — the arcade "drift".
+      const drifting = input.handbrake && !isFront;
+      const grip = drifting ? this.tuning.handbrakeFrictionScale : 1;
+      this.controller.setWheelFrictionSlip(i, this.tuning.frictionSlip * grip);
+      this.controller.setWheelSideFrictionStiffness(
+        i,
+        this.tuning.sideFrictionStiffness * grip
+      );
+
       let engine = 0;
       let brake = 0;
       // Rapier's vehicle controller treats the forward axis as +Z; our car's forward is -Z,

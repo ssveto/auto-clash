@@ -178,14 +178,30 @@ Running log of decisions and open issues. Update this at the end of every sessio
   elevation, so the road and the safety ground plane are coplanar. Spawn/no-fall-through is
   therefore verified against a flat track; terrain relief will need `tools/osm` support.
 
+## 2026-10-09 — Phase C: handling tuning pass
+
+- **D044** `host/test/handling.test.ts` measures the handling envelope headlessly (large ground
+  plane) and asserts it: 0–100 km/h, top speed, turn radius at 50 km/h, max roll in a hard
+  turn, braking distance, and a handbrake slide. Current values:
+  **0–100 ≈ 4.6 s, top ≈ 198 km/h, radius@50 ≈ 9 m, brake 100→5 ≈ 31 m, roll ≈ 2°**.
+- **D045** Tuning changes: `engineForce` 2600 → **3600** (0–100 from 6.4 s to 4.6 s; top speed
+  is capped by `maxSpeed` so it is unchanged). Added `handbrakeFrictionScale` (0.4): the
+  handbrake now drops rear-tire grip in `vehicle.ts`, producing a controlled **~18° slide**
+  instead of the old ~1° (verified not to spin out or lift a wheel). Note `handbrakeForce`
+  turned out to be negligible next to the grip change — the slide is grip-driven.
+- **D046** The tuning comment no longer claims to mirror the archived Godot resource; the host
+  is primary and has diverged. Final "feel" still needs a browser; these are envelope/lock-in
+  checks, not subjective ones.
+
 ## Open issues (current)
 
 - Host **rendering** of the city track is still unverified in a browser — no headless GPU
-  here. Physics (spawn/fall-through/drive), typecheck, tests, converter test and static serving
-  all pass.
+  here. Physics (spawn/fall-through/drive), handling envelope, typecheck, tests, converter test
+  and static serving all pass.
+- Rapier vehicle **feel** (subjective) still needs an in-browser pass; the envelope is now
+  locked in headlessly.
 - `auto_loop` is heuristic; supply `route_ways` for a deliberate circuit.
 - Buildings are untextured extruded footprints; landmark/detail curation is future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
 - 4-player frame rate on a real city track is **unmeasured** — run the browser bench next.
-- Rapier vehicle handling still needs an in-browser tuning pass.
 - Multiple tracks + track select are future work.

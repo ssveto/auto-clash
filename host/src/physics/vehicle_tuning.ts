@@ -1,4 +1,5 @@
-/** All handling numbers in one place. Mirrors the Godot VehicleTuning resource. */
+/** All handling numbers in one place. Host-tuned (Phase C); the archived Godot project carried a
+ *  parallel `VehicleTuning`, but the host is now the primary target and these have diverged. */
 export interface Vec3 {
   x: number;
   y: number;
@@ -29,6 +30,8 @@ export interface VehicleTuning {
   reverseForce: number;
   brakeForce: number;
   handbrakeForce: number;
+  /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
+  handbrakeFrictionScale: number;
   nitroMultiplier: number;
   maxSpeed: number;
   reverseThreshold: number;
@@ -60,10 +63,11 @@ export function defaultTuning(): VehicleTuning {
     frictionSlip: 2.6,
     sideFrictionStiffness: 1.0,
 
-    engineForce: 2600,
+    engineForce: 3600,
     reverseForce: 1400,
     brakeForce: 90,
     handbrakeForce: 60,
+    handbrakeFrictionScale: 0.4,
     nitroMultiplier: 1.6,
     maxSpeed: 55,
     reverseThreshold: 0.5,

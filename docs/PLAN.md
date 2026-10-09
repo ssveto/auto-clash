@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (8) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (11) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (1) |
@@ -63,12 +63,15 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   `banja_luka` GLBs parse, every spawn point has ground beneath it, the car settles on its
   wheels at all spawns and drives off without falling through. Collider build measured at
   **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
+- **Handling envelope** measured + locked in (`host/test/handling.test.ts`): 0–100 ≈ 4.6 s,
+  top ≈ 198 km/h, radius@50 ≈ 9 m, brake 100→5 ≈ 31 m, roll ≈ 2°, and a ~18° handbrake slide.
 
 **Unverified — needs a real browser (the current gate):**
 
 - Host **rendering** of the city track (`?track=banja_luka`) in a browser.
 - 4-player city frame rate (physics/spawn/drive are covered headlessly).
-- Rapier vehicle **handling feel** (arcade tuning, drift, anti-flip).
+- Rapier vehicle **handling feel** (envelope is locked in and verified headlessly; subjective
+  feel still needs an in-browser pass).
 - Phone end-to-end over TLS on real iOS/Android devices.
 
 ## Roadmap
@@ -77,7 +80,8 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 1. ~~Browser-verify spawn/no fall-through/snagging~~ **physics half done headlessly (D041)**;
    remaining: confirm the track *renders* correctly in a browser (`?track=banja_luka&local=1`).
 2. Bench 4-player city FPS (`?players=1` vs `?players=4`); add metrics to the HUD if needed.
-3. Rapier handling tuning pass (`host/src/physics/vehicle_tuning.ts`).
+3. ~~Rapier handling tuning pass~~ **envelope tuned + verified headlessly (D044–D046)**;
+   subjective feel still wants a browser pass.
 4. ~~Check `trimesh` collider build time~~ **done: ~7 ms, no worker (D041)**.
 
 **Phase D — more tracks + track select**

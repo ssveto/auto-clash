@@ -60,7 +60,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle settles/accelerates + real banja_luka track physics (8 tests)
+npm test          # vehicle + real banja_luka track + handling envelope (11 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 ```
 
