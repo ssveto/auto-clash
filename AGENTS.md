@@ -25,7 +25,8 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 **Status, roadmap and next steps live in `docs/PLAN.md`.** The current gate is a browser
-check of the city track, then a 4-player perf + handling tuning pass.
+check of the city track (track *physics* — spawn/fall-through/drive — is now verified headlessly
+in Node), then a 4-player perf + handling tuning pass.
 
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
 
@@ -59,7 +60,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # Rapier vehicle: settles on wheels, accelerates under throttle
+npm test          # vehicle settles/accelerates + real banja_luka track physics (8 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 ```
 

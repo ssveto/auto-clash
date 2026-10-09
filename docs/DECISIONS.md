@@ -158,13 +158,34 @@ Running log of decisions and open issues. Update this at the end of every sessio
   in `host/content/` (git-ignored) and is served at `/game/content/`.
 - **D039** `.glb` is served as `model/gltf-binary`.
 
+## 2026-10-09 — Phase C: headless verification of the real track
+
+- **D040** `content/track_loader.ts` exposes two synchronous, engine-neutral seams —
+  `extractCollisionMeshes(root)` (glTF → world-space trimesh data) and `buildTrack(meta,
+  visual, meshes)` — so the collision path can run in Node as well as the browser.
+  `loadTrack(id)` is now just fetch + `GLTFLoader` + `buildTrack`.
+- **D041** `host/test/track.test.ts` (Node, no GPU) verifies the real `banja_luka` track:
+  `track.json` and both GLBs parse; the collision GLB builds one Rapier trimesh per mesh;
+  a downward ray finds ground under **every** spawn point; the car settles on its wheels at
+  every spawn; and it drives off the spawn under throttle without falling through. Measured
+  collider build: **2 trimeshes / 284 triangles → ~7 ms**, so building colliders on the main
+  thread is a non-issue and a physics Web Worker is **not** justified for this reason.
+- **D042** The test logs per-mesh triangle counts (informational) and the host `npm test`
+  script now bundles every `test/*.test.ts` (`rm -rf dist-tests && esbuild … --outdir`), so
+  suite count is 8. Rendering and 4-player frame rate still require a real browser.
+- **D043** Observation from the collision mesh: `col_road_01` (282 tris) and `col_off_ground`
+  (2 tris, a large quad) are both flat at **y = 0** — the converter currently ignores
+  elevation, so the road and the safety ground plane are coplanar. Spawn/no-fall-through is
+  therefore verified against a flat track; terrain relief will need `tools/osm` support.
+
 ## Open issues (current)
 
-- Host **track rendering (and the new loader) is unverified in a browser** — no headless GPU
-  here. Typecheck, physics tests, the converter test and static serving all pass.
+- Host **rendering** of the city track is still unverified in a browser — no headless GPU
+  here. Physics (spawn/fall-through/drive), typecheck, tests, converter test and static serving
+  all pass.
 - `auto_loop` is heuristic; supply `route_ways` for a deliberate circuit.
 - Buildings are untextured extruded footprints; landmark/detail curation is future work.
-- Rapier `trimesh` collider build time and 4-player frame rate on a real city track are
-  **unmeasured** — run the bench next.
+- The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
+- 4-player frame rate on a real city track is **unmeasured** — run the browser bench next.
 - Rapier vehicle handling still needs an in-browser tuning pass.
 - Multiple tracks + track select are future work.

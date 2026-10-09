@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (3) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (8) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (1) |
@@ -59,21 +59,26 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   auto-loop found a **2.5 km** loop with **926 buildings**; valid `col_road_01` /
   `col_off_ground` collision GLBs; served 200 through the relay.
 - Keyboard driving and direction signs fixed (`?local=1`); FPS HUD added.
+- Real-track **physics** verified headlessly in Node (`host/test/track.test.ts`, no GPU):
+  `banja_luka` GLBs parse, every spawn point has ground beneath it, the car settles on its
+  wheels at all spawns and drives off without falling through. Collider build measured at
+  **~7 ms** for 2 trimeshes / 284 triangles (main thread is fine; no physics worker needed).
 
 **Unverified — needs a real browser (the current gate):**
 
-- Host rendering and the **city track** (`?track=banja_luka`) in a browser.
-- 4-player city frame rate; Rapier `trimesh` collider build time.
+- Host **rendering** of the city track (`?track=banja_luka`) in a browser.
+- 4-player city frame rate (physics/spawn/drive are covered headlessly).
 - Rapier vehicle **handling feel** (arcade tuning, drift, anti-flip).
 - Phone end-to-end over TLS on real iOS/Android devices.
 
 ## Roadmap
 
 **Phase C — verify + tune the city host**
-1. Browser-verify `?track=banja_luka&local=1`: spawn on the road, no fall-through/snagging.
+1. ~~Browser-verify spawn/no fall-through/snagging~~ **physics half done headlessly (D041)**;
+   remaining: confirm the track *renders* correctly in a browser (`?track=banja_luka&local=1`).
 2. Bench 4-player city FPS (`?players=1` vs `?players=4`); add metrics to the HUD if needed.
 3. Rapier handling tuning pass (`host/src/physics/vehicle_tuning.ts`).
-4. Check `trimesh` collider build time; consider a worker if the main thread is bound.
+4. ~~Check `trimesh` collider build time~~ **done: ~7 ms, no worker (D041)**.
 
 **Phase D — more tracks + track select**
 5. Per-route configs in `tools/osm/configs/` (prefer explicit `route_ways` over `auto_loop`).

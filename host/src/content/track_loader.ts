@@ -24,32 +24,19 @@ export interface LoadedTrack {
   addColliders(world: RAPIER.World): void;
 }
 
-interface CollisionMesh {
+export interface CollisionMesh {
   positions: Float32Array;
   indices: Uint32Array;
 }
 
 /**
- * Load a CONTENT_FORMAT track from `content/<id>/` (served under `/game/content/<id>/`).
- * The visual `track.glb` becomes the scene; `track_collision.glb` becomes Rapier trimeshes.
+ * Flatten a parsed collision glTF into world-space trimesh data (one entry per mesh).
+ * Pure with respect to Rapier/three, so it can run in Node as well as the browser.
  */
-export async function loadTrack(id: string): Promise<LoadedTrack> {
-  const base = `content/${id}`;
-  const response = await fetch(`${base}/track.json`);
-  if (!response.ok) {
-    throw new Error(`track.json not found for "${id}" (${response.status})`);
-  }
-  const meta = (await response.json()) as TrackMetadata;
-
-  const loader = new GLTFLoader();
-  const [visual, collision] = await Promise.all([
-    loader.loadAsync(`${base}/track.glb`),
-    loader.loadAsync(`${base}/track_collision.glb`),
-  ]);
-
+export function extractCollisionMeshes(root: THREE.Object3D): CollisionMesh[] {
   const collisionMeshes: CollisionMesh[] = [];
-  collision.scene.updateMatrixWorld(true);
-  collision.scene.traverse((object) => {
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
     if (!(object as THREE.Mesh).isMesh) {
       return;
     }
@@ -75,14 +62,25 @@ export async function loadTrack(id: string): Promise<LoadedTrack> {
     }
     collisionMeshes.push({ positions: vertices, indices });
   });
+  return collisionMeshes;
+}
 
+/**
+ * Assemble a `LoadedTrack` from already-parsed glTF scenes. Synchronous seam shared by the
+ * browser loader and the headless track test (`host/test/track.test.ts`).
+ */
+export function buildTrack(
+  meta: TrackMetadata,
+  visual: THREE.Object3D,
+  collisionMeshes: CollisionMesh[]
+): LoadedTrack {
   return {
     name: meta.name,
     spawnPoints: meta.spawnPoints.map((spawn) => ({
       position: { x: spawn.pos[0], y: spawn.pos[1], z: spawn.pos[2] },
       yawDeg: spawn.yawDeg,
     })),
-    scene: visual.scene,
+    scene: visual,
     addColliders(world: RAPIER.World): void {
       for (const mesh of collisionMeshes) {
         const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
@@ -90,4 +88,25 @@ export async function loadTrack(id: string): Promise<LoadedTrack> {
       }
     },
   };
+}
+
+/**
+ * Load a CONTENT_FORMAT track from `content/<id>/` (served under `/game/content/<id>/`).
+ * The visual `track.glb` becomes the scene; `track_collision.glb` becomes Rapier trimeshes.
+ */
+export async function loadTrack(id: string): Promise<LoadedTrack> {
+  const base = `content/${id}`;
+  const response = await fetch(`${base}/track.json`);
+  if (!response.ok) {
+    throw new Error(`track.json not found for "${id}" (${response.status})`);
+  }
+  const meta = (await response.json()) as TrackMetadata;
+
+  const loader = new GLTFLoader();
+  const [visual, collision] = await Promise.all([
+    loader.loadAsync(`${base}/track.glb`),
+    loader.loadAsync(`${base}/track_collision.glb`),
+  ]);
+
+  return buildTrack(meta, visual.scene, extractCollisionMeshes(collision.scene));
 }
