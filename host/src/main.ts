@@ -81,7 +81,14 @@ async function main(): Promise<void> {
     scene.add(view.group);
     vehicles.push(vehicle);
     views.push(view);
-    cameras.push(new ChaseCamera());
+    cameras.push(
+      new ChaseCamera({
+        distance: config.camDistance,
+        height: config.camHeight,
+        baseFov: config.camFov,
+        speedFov: config.camSpeedFov,
+      })
+    );
   }
 
   const hud = new Hud(document.body);

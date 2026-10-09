@@ -11,6 +11,11 @@ export interface HostConfig {
   forceLocal: boolean;
   /** CONTENT_FORMAT track id to load from `content/<id>/` (set by `?track=<id>`). */
   trackId: string;
+  /** Chase camera: distance behind, height above, base FOV, and FOV added at top speed. */
+  camDistance: number;
+  camHeight: number;
+  camFov: number;
+  camSpeedFov: number;
 }
 
 export function defaultConfig(): HostConfig {
@@ -21,6 +26,10 @@ export function defaultConfig(): HostConfig {
     networkUrl: "",
     forceLocal: false,
     trackId: "",
+    camDistance: 6,
+    camHeight: 2.6,
+    camFov: 72,
+    camSpeedFov: 6,
   };
 }
 
@@ -48,7 +57,21 @@ export function configFromLocation(): HostConfig {
     config.networkUrl = relay.startsWith("ws") ? relay : `${scheme}://${relay}/ws`;
   }
   config.trackId = params.get("track") ?? "";
+  config.camDistance = positive(params.get("camDist"), config.camDistance);
+  config.camHeight = positive(params.get("camHeight"), config.camHeight);
+  config.camFov = positive(params.get("camFov"), config.camFov);
+  config.camSpeedFov = nonNegative(params.get("camSpeedFov"), config.camSpeedFov);
   return config;
+}
+
+function positive(value: string | null, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function nonNegative(value: string | null, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
 /** The relay URL to host a room on, or "" for local-only mode. */

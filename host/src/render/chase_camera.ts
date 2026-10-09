@@ -2,20 +2,37 @@ import * as THREE from "three";
 
 import type { Vehicle } from "../physics/vehicle";
 
-/** Smooth third-person chase camera with speed-based FOV. One per player view. */
+export interface ChaseCameraOptions {
+  distance?: number;
+  height?: number;
+  lookHeight?: number;
+  baseFov?: number;
+  speedFov?: number;
+  maxSpeed?: number;
+}
+
+/**
+ * Third-person chase camera with a **fixed** offset (no positional lag, so the car never
+ * drifts away and shrinks at speed). FOV eases gently with speed. One per player view.
+ */
 export class ChaseCamera {
   readonly camera: THREE.PerspectiveCamera;
-  private initialised = false;
 
-  constructor(
-    private readonly distance = 8,
-    private readonly height = 3.2,
-    private readonly lookHeight = 0.7,
-    private readonly baseFov = 72,
-    private readonly speedFov = 18,
-    private readonly maxSpeed = 55
-  ) {
-    this.camera = new THREE.PerspectiveCamera(baseFov, 1, 0.3, 1500);
+  private readonly distance: number;
+  private readonly height: number;
+  private readonly lookHeight: number;
+  private readonly baseFov: number;
+  private readonly speedFov: number;
+  private readonly maxSpeed: number;
+
+  constructor(options: ChaseCameraOptions = {}) {
+    this.distance = options.distance ?? 6;
+    this.height = options.height ?? 2.6;
+    this.lookHeight = options.lookHeight ?? 0.9;
+    this.baseFov = options.baseFov ?? 72;
+    this.speedFov = options.speedFov ?? 6;
+    this.maxSpeed = options.maxSpeed ?? 55;
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.3, 1500);
   }
 
   update(vehicle: Vehicle, dt: number): void {
@@ -24,17 +41,12 @@ export class ChaseCamera {
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion);
     const position = vehicle.position();
     const target = new THREE.Vector3(position.x, position.y, position.z);
-    const desired = target
-      .clone()
-      .add(forward.clone().multiplyScalar(-this.distance))
-      .add(new THREE.Vector3(0, this.height, 0));
 
-    if (!this.initialised) {
-      this.camera.position.copy(desired);
-      this.initialised = true;
-    } else {
-      this.camera.position.lerp(desired, clamp(dt * 6, 0, 1));
-    }
+    // Fixed offset behind the car (forward is -Z): no smoothing, so the distance is constant.
+    this.camera.position
+      .copy(target)
+      .addScaledVector(forward, -this.distance)
+      .add(new THREE.Vector3(0, this.height, 0));
     this.camera.lookAt(target.x, target.y + this.lookHeight, target.z);
 
     const speed = vehicle.speedMs();
