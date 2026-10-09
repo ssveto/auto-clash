@@ -6,6 +6,17 @@
  */
 export const PROTOCOL_VERSION = 1 as const;
 
+// Limits and rules shared by the relay, mirrored from docs/PROTOCOL.md.
+export const MAX_MESSAGE_BYTES = 1024;
+export const MAX_PLAYERS = 4;
+export const SLOT_COUNT = 4;
+export const RECONNECT_WINDOW_MS = 30_000;
+export const RATE_LIMIT_PER_SECOND = 120;
+export const RATE_LIMIT_MAX_OFFENCES = 3;
+export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const ROOM_CODE_LENGTH = 5;
+export const NAME_MAX_LENGTH = 16;
+
 export interface BaseMessage {
   v: typeof PROTOCOL_VERSION;
   type: string;

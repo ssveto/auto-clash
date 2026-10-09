@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "watch": "tsc -w -p tsconfig.json",
-    "test": "node --test"
+    "test": "npm run build && node --test dist/"
   },
   "dependencies": {
     "ws": "^8.18.0"

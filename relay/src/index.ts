@@ -1,20 +1,37 @@
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 
 import { PROTOCOL_VERSION } from "./protocol.js";
+import { RoomManager, type Connection } from "./room.js";
 
 const PORT = Number(process.env.PORT ?? 8080);
 
-// Phase 0 skeleton: accept connections only. Room management, validation, rate limiting
-// and HTTPS/wss land in Phase 2. See docs/PROTOCOL.md.
+const manager = new RoomManager();
 const wss = new WebSocketServer({ port: PORT });
 
 wss.on("listening", () => {
   console.log(`relay listening on ws://localhost:${PORT} (protocol v${PROTOCOL_VERSION})`);
 });
 
-wss.on("connection", (socket) => {
-  socket.on("message", () => {
-    // Phase 2: validate against protocol.ts and route by room and playerId.
+wss.on("connection", (socket: WebSocket) => {
+  const connection: Connection = {
+    send(payload: string): void {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(payload);
+      }
+    },
+    close(): void {
+      socket.close();
+    },
+  };
+
+  socket.on("message", (data) => {
+    manager.handleMessage(connection, data as Buffer);
+  });
+  socket.on("close", () => {
+    manager.handleDisconnect(connection);
+  });
+  socket.on("error", () => {
+    manager.handleDisconnect(connection);
   });
 });
 
