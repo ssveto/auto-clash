@@ -1,0 +1,11 @@
+{
+  "name": "Banja Luka Slice",
+  "bbox": [44.7660, 17.1750, 44.7820, 17.2050],
+  "route_ways": [],
+  "origin_latlon": [44.7740, 17.1900],
+  "road_width_m": 8.0,
+  "building_radius_m": 70.0,
+  "max_buildings": 1200,
+  "default_levels": 3,
+  "lap_count": 3
+}

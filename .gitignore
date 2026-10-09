@@ -12,6 +12,8 @@ game/.import/
 game/export/web/
 # NFS content is converted locally and never committed or shipped.
 game/content/nfs/
+# OSM-converted track content is generated locally (see tools/osm).
+host/content/
 
 # Python
 __pycache__/

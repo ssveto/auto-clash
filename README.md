@@ -17,7 +17,7 @@ them. An offline Python tool (planned) turns OpenStreetMap data into city routes
 | `relay/` | WebSocket relay + static server | Node 20+, TypeScript, `ws` |
 | `controller/` | Phone web controller | TypeScript, esbuild |
 | `game/` | Godot host (archived reference) | Godot 4.7+, typed GDScript |
-| `tools/osm/` | OSM → content converter (planned) | Python 3.11+ |
+| `tools/osm/` | OSM → city track converter | Python 3.11+ (stdlib only) |
 | `tools/nfs/` | NFS asset converter (deferred) | Python 3.11+ |
 
 ## Prerequisites
@@ -71,8 +71,8 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain `npm
 
 The served host is **network mode by default** (it hosts a room and waits for phones). Host
 URL params need no rebuild: `?local=1` forces local keyboard/gamepad mode, `?players=1..4`,
-`?scale=0..2` (per-view render scale), `?relay=host:port`. For a quick local test without
-phones: `http://localhost:8443/game/?local=1`.
+`?scale=0..2` (per-view render scale), `?track=<id>` loads `content/<id>/`, `?relay=host:port`.
+For a quick local test without phones: `http://localhost:8443/game/?local=1`.
 
 HTTPS/wss is required for phone motion sensors — see [`docs/HTTPS.md`](docs/HTTPS.md).
 
@@ -84,6 +84,18 @@ HTTPS/wss is required for phone motion sensors — see [`docs/HTTPS.md`](docs/HT
 | P2 (`Arrows`) | Left / Right | Up | Down | `.` | `/` |
 
 Players 3 and 4 fall back to gamepads 0 and 1.
+
+### City tracks (OSM)
+
+```sh
+cd tools/osm
+python -m osmconv fetch --bbox 44.770,17.180,44.778,17.192 --out city.json
+python -m osmconv inspect --osm city.json
+python -m osmconv build --osm city.json --config configs/example.json --out ../../host/content/banja_luka
+```
+
+Then open `https://<lan-ip>:8443/game/?track=banja_luka` (add `&local=1` to drive with the
+keyboard). See [`tools/osm/README.md`](tools/osm/README.md).
 
 ## Contracts
 

@@ -126,11 +126,29 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **D035** `tools/osm/` remains the planned engine-neutral OSM → `CONTENT_FORMAT` converter;
   the host will consume it via `content/track_loader.ts` (Phase B).
 
+## 2026-10-09 — Phase B: OSM converter + host track loader
+
+- **D036** `tools/osm/` is a **stdlib-only** Python CLI (no pip/venv): `fetch` (Overpass → JSON),
+  `inspect`, `build` (→ `track.glb` + `track_collision.glb` + `track.json`). It parses Overpass
+  JSON / OSM XML, chains explicit `route_ways` into a loop (auto-loop is best-effort), projects
+  to metres with **north = -Z**, builds a mitred road ribbon, and extrudes building footprints
+  (ear-clipping, height from tags). A minimal hand-written GLB writer avoids third-party deps.
+- **D037** Verified against a real Banja Luka extract (~1.2 MB, 768 buildings): auto-loop found
+  a **2.5 km** loop; output has `col_road_01` + `col_off_ground` collision nodes and a valid
+  `track.glb`. A synthetic unit test (`tools/osm/tests`) runs offline.
+- **D038** Host `content/track_loader.ts` loads `content/<id>/` via `GLTFLoader`; the visual
+  scene is added as-is and `track_collision.glb` meshes become Rapier `trimesh` colliders.
+  Selected with `?track=<id>`; otherwise the procedural arena is used. Generated content lives
+  in `host/content/` (git-ignored) and is served at `/game/content/`.
+- **D039** `.glb` is served as `model/gltf-binary`.
+
 ## Open issues (current)
 
-- Host **WebGL rendering and split-screen layout are unverified in a browser** — there is no
-  headless GPU here. Typecheck, the Rapier physics tests and static serving pass; a browser
-  run of `https://<lan-ip>:8443/game/` is the next checkpoint.
-- Rapier vehicle **handling needs a tuning pass** (arcade feel, drift, anti-flip) in-browser.
-- OSM converter (`tools/osm/`) not started; placeholder arena is procedural for now.
+- Host **track rendering (and the new loader) is unverified in a browser** — no headless GPU
+  here. Typecheck, physics tests, the converter test and static serving all pass.
+- `auto_loop` is heuristic; supply `route_ways` for a deliberate circuit.
+- Buildings are untextured extruded footprints; landmark/detail curation is future work.
+- Rapier `trimesh` collider build time and 4-player frame rate on a real city track are
+  **unmeasured** — run the bench next.
+- Rapier vehicle handling still needs an in-browser tuning pass.
 - Multiple tracks + track select are future work.

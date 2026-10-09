@@ -1,0 +1,93 @@
+import RAPIER from "@dimforge/rapier3d-compat";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+/** Track metadata from CONTENT_FORMAT.md `track.json`. */
+export interface TrackMetadata {
+  format: number;
+  name: string;
+  lapCount: number;
+  spawnPoints: Array<{ pos: [number, number, number]; yawDeg: number }>;
+  checkpoints: Array<{ pos: [number, number, number]; yawDeg: number; width: number }>;
+  aiPath: { closed: boolean; points: Array<{ pos: [number, number, number] }> };
+}
+
+export interface SpawnPoint {
+  position: { x: number; y: number; z: number };
+  yawDeg: number;
+}
+
+export interface LoadedTrack {
+  name: string;
+  spawnPoints: SpawnPoint[];
+  scene: THREE.Object3D;
+  addColliders(world: RAPIER.World): void;
+}
+
+interface CollisionMesh {
+  positions: Float32Array;
+  indices: Uint32Array;
+}
+
+/**
+ * Load a CONTENT_FORMAT track from `content/<id>/` (served under `/game/content/<id>/`).
+ * The visual `track.glb` becomes the scene; `track_collision.glb` becomes Rapier trimeshes.
+ */
+export async function loadTrack(id: string): Promise<LoadedTrack> {
+  const base = `content/${id}`;
+  const response = await fetch(`${base}/track.json`);
+  if (!response.ok) {
+    throw new Error(`track.json not found for "${id}" (${response.status})`);
+  }
+  const meta = (await response.json()) as TrackMetadata;
+
+  const loader = new GLTFLoader();
+  const [visual, collision] = await Promise.all([
+    loader.loadAsync(`${base}/track.glb`),
+    loader.loadAsync(`${base}/track_collision.glb`),
+  ]);
+
+  const collisionMeshes: CollisionMesh[] = [];
+  collision.scene.updateMatrixWorld(true);
+  collision.scene.traverse((object) => {
+    if (!(object as THREE.Mesh).isMesh) {
+      return;
+    }
+    const mesh = object as THREE.Mesh;
+    const geometry = mesh.geometry as THREE.BufferGeometry;
+    const position = geometry.getAttribute("position");
+    const vertices = new Float32Array(position.count * 3);
+    const vertex = new THREE.Vector3();
+    for (let i = 0; i < position.count; i += 1) {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      vertices[i * 3] = vertex.x;
+      vertices[i * 3 + 1] = vertex.y;
+      vertices[i * 3 + 2] = vertex.z;
+    }
+    let indices: Uint32Array;
+    if (geometry.index !== null) {
+      indices = new Uint32Array(geometry.index.array);
+    } else {
+      indices = new Uint32Array(position.count);
+      for (let i = 0; i < position.count; i += 1) {
+        indices[i] = i;
+      }
+    }
+    collisionMeshes.push({ positions: vertices, indices });
+  });
+
+  return {
+    name: meta.name,
+    spawnPoints: meta.spawnPoints.map((spawn) => ({
+      position: { x: spawn.pos[0], y: spawn.pos[1], z: spawn.pos[2] },
+      yawDeg: spawn.yawDeg,
+    })),
+    scene: visual.scene,
+    addColliders(world: RAPIER.World): void {
+      for (const mesh of collisionMeshes) {
+        const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+        world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices), body);
+      }
+    },
+  };
+}

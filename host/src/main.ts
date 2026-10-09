@@ -2,7 +2,8 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 
 import { configFromLocation, resolveNetworkUrl } from "./config";
-import { buildArena, SPAWN_POINTS } from "./content/arena";
+import { addEnvironment, buildArena, SPAWN_POINTS } from "./content/arena";
+import { loadTrack, type SpawnPoint } from "./content/track_loader";
 import { GamepadSource } from "./input/gamepad_source";
 import { InputRouter } from "./input/input_router";
 import { KeyboardSource } from "./input/keyboard_source";
@@ -25,7 +26,19 @@ async function main(): Promise<void> {
   const scene = new THREE.Scene();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / config.physicsHz;
-  buildArena(scene, world);
+
+  let spawnPoints: SpawnPoint[] = SPAWN_POINTS.map((position) => ({ position, yawDeg: 0 }));
+  let trackName = "";
+  if (config.trackId !== "") {
+    addEnvironment(scene);
+    const track = await loadTrack(config.trackId);
+    scene.add(track.scene);
+    track.addColliders(world);
+    spawnPoints = track.spawnPoints;
+    trackName = track.name;
+  } else {
+    buildArena(scene, world);
+  }
 
   const router = new InputRouter();
   const networkUrl = resolveNetworkUrl(config);
@@ -52,8 +65,8 @@ async function main(): Promise<void> {
     }
     router.addPlayer(source);
 
-    const spawn = SPAWN_POINTS[i % SPAWN_POINTS.length];
-    const vehicle = new Vehicle(world, defaultTuning(), spawn);
+    const spawn = spawnPoints[i % spawnPoints.length];
+    const vehicle = new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
     const view = new VehicleView(vehicle, defaultTuning());
     scene.add(view.group);
     vehicles.push(vehicle);
@@ -64,6 +77,8 @@ async function main(): Promise<void> {
   const hud = new Hud(document.body);
   if (networkMode) {
     startNetwork(networkUrl, hud, phoneBySlot, phoneByPlayer);
+  } else if (trackName !== "") {
+    hud.setStatus(`track: ${trackName}   [WASD] P1   [ARROWS] P2`);
   } else {
     hud.setStatus("[WASD] P1   [ARROWS] P2   gamepads P3/P4");
   }

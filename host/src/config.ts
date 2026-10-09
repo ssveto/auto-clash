@@ -9,6 +9,8 @@ export interface HostConfig {
   networkUrl: string;
   /** Force local keyboard/gamepad mode even when served (set by `?local=1`). */
   forceLocal: boolean;
+  /** CONTENT_FORMAT track id to load from `content/<id>/` (set by `?track=<id>`). */
+  trackId: string;
 }
 
 export function defaultConfig(): HostConfig {
@@ -18,6 +20,7 @@ export function defaultConfig(): HostConfig {
     renderScale: 1.0,
     networkUrl: "",
     forceLocal: false,
+    trackId: "",
   };
 }
 
@@ -44,6 +47,7 @@ export function configFromLocation(): HostConfig {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     config.networkUrl = relay.startsWith("ws") ? relay : `${scheme}://${relay}/ws`;
   }
+  config.trackId = params.get("track") ?? "";
   return config;
 }
 

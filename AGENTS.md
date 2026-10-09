@@ -3,9 +3,9 @@
 ## Current state (important)
 
 Phases 0–2 are done. **Phase 3 pivot: the browser host is being migrated from the Godot web
-export to a three.js + Rapier app in `host/`** (Phase A skeleton landed: renderer, vehicle,
-input/net/HUD ports, arena). Godot is archived as a reference/fallback and still served at
-`/godot/`. OSM city content (Phase 3C–E) is next; the NFS pipeline is deferred.
+export to a three.js + Rapier app in `host/`** (renderer, vehicle, input/net/HUD, arena, and
+an OSM track loader landed). Godot is archived as a reference/fallback and still served at
+`/godot/`. The OSM converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
 
 - `host/` — **primary host** (NEW): three.js renderer (N scissored viewports, one chase camera
   per player) + Rapier raycast vehicle; ports of the input/router/net/HUD from Godot. Bundled
@@ -18,7 +18,10 @@ input/net/HUD ports, arena). Godot is archived as a reference/fallback and still
   fallback (`/godot/`) and `/ws`.
 - `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
 - `tools/nfs/` — CLI subcommand stubs (deferred).
-- `tools/osm/` — planned OSM → `CONTENT_FORMAT.md` converter (Phase 3C+).
+- `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (implemented, stdlib-only). `fetch`
+  (Overpass), `build` (→ `track.glb`/`track_collision.glb`/`track.json`), `inspect`; synthetic
+  test via `python -m unittest discover -s tests`. Output goes to `host/content/<id>/`
+  (git-ignored) and is loaded by the host with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
@@ -56,6 +59,15 @@ npm run build     # esbuild bundle -> host/dist/main.js
 
 WebGL rendering and split-screen layout need a real browser: serve via the relay and open
 `/game/`. There is no headless GPU here, so rendering bugs only show up in the browser.
+
+## Verifying the OSM converter
+
+`tools/osm` is stdlib-only Python (no pip/venv). Its test is synthetic (no network):
+
+```sh
+cd tools/osm && python -m unittest discover -s tests
+python -m osmconv inspect --osm city.json          # node/way/building counts
+```
 
 ## Verifying Godot changes (archived)
 

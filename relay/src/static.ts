@@ -19,6 +19,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".png": "image/png",
   ".ico": "image/x-icon",
   ".wasm": "application/wasm",
+  ".glb": "model/gltf-binary",
   ".pck": "application/octet-stream",
   ".data": "application/octet-stream",
   ".woff2": "font/woff2",
