@@ -39,7 +39,7 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (22) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (27) |
 | `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
 | `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (2) |
@@ -78,6 +78,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   direction/width, next-gate ordering), lap counting, live standings, countdown → racing →
   finished, finish order. Wired into the host: cars freeze on the grid during the countdown,
   HUD shows `pos x/y lap x/y` and a big `3/2/1/GO` banner (verified live in the browser).
+- **Building collision**: the OSM converter now emits buildings as a `col_wall_buildings` trimesh
+  barrier (cars no longer drive through them); both tracks rebuilt. **Handling fix**: brake/reverse
+  now use signed forward speed (reverse was broken — stalled at ~0.3 m/s), plus rolling resistance
+  so releasing the throttle slows the car. Details + numbers: D054/D055.
 
 **Still unverified:**
 

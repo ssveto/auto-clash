@@ -32,8 +32,13 @@ export interface VehicleTuning {
   handbrakeForce: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
   handbrakeFrictionScale: number;
+  /** Gentle braking applied to all wheels when coasting (no throttle, no brake). */
+  coastBrake: number;
   nitroMultiplier: number;
   maxSpeed: number;
+  /** Top speed while reversing (m/s). */
+  reverseMaxSpeed: number;
+  /** Forward speed below which holding brake engages reverse. */
   reverseThreshold: number;
 
   maxSteerDeg: number;
@@ -64,12 +69,14 @@ export function defaultTuning(): VehicleTuning {
     sideFrictionStiffness: 1.0,
 
     engineForce: 3600,
-    reverseForce: 1400,
+    reverseForce: 2200,
     brakeForce: 90,
     handbrakeForce: 60,
     handbrakeFrictionScale: 0.4,
+    coastBrake: 6,
     nitroMultiplier: 1.6,
     maxSpeed: 55,
+    reverseMaxSpeed: 12,
     reverseThreshold: 0.5,
 
     maxSteerDeg: 32,

@@ -59,7 +59,11 @@ test("banja_luka metadata and collision GLB parse", () => {
   assert.equal(meta.format, 1);
   assert.ok(track.name.length > 0, "track name");
   assert.ok(track.spawnPoints.length >= 4, `spawnPoints=${track.spawnPoints.length}`);
-  assert.ok(extractCollisionMeshes(collisionScene).length >= 1, "at least one collision mesh");
+  // road + off-ground + buildings (col_wall*)
+  assert.ok(
+    extractCollisionMeshes(collisionScene).length >= 3,
+    "expected road + ground + building collision meshes"
+  );
 });
 
 test("collision GLB builds Rapier trimeshes", () => {
@@ -74,6 +78,93 @@ test("collision GLB builds Rapier trimeshes", () => {
     `[track] collision meshes=${meshes.length} triangles=${triangles} ` +
       `trimesh build=${buildMs.toFixed(1)} ms`
   );
+});
+
+test("building collision geometry is queryable by physics", () => {
+  const meshes = extractCollisionMeshes(collisionScene);
+  // The buildings mesh has by far the most triangles.
+  const buildings = meshes.reduce((best, mesh) =>
+    mesh.indices.length > best.indices.length ? mesh : best
+  );
+  const world = makeTrackWorld();
+  world.step(); // populate the query pipeline
+
+  const vertex = (i: number): THREE.Vector3 =>
+    new THREE.Vector3(
+      buildings.positions[i * 3],
+      buildings.positions[i * 3 + 1],
+      buildings.positions[i * 3 + 2]
+    );
+  const a = vertex(buildings.indices[0]);
+  const b = vertex(buildings.indices[1]);
+  const c = vertex(buildings.indices[2]);
+  const normal = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+  const centroid = a.clone().add(b).add(c).multiplyScalar(1 / 3);
+  const origin = centroid.clone().addScaledVector(normal, 2);
+  const ray = new RAPIER.Ray(
+    { x: origin.x, y: origin.y, z: origin.z },
+    { x: -normal.x, y: -normal.y, z: -normal.z }
+  );
+  const hit = world.castRay(ray, 4, true);
+  assert.ok(hit, "a ray aimed at a building triangle did not hit the collision mesh");
+});
+
+test("a moving body is blocked by a building wall", () => {
+  const meshes = extractCollisionMeshes(collisionScene);
+  const buildings = meshes.reduce((best, mesh) =>
+    mesh.indices.length > best.indices.length ? mesh : best
+  );
+  const positions = buildings.positions;
+  const indices = buildings.indices;
+  const vertex = (i: number): THREE.Vector3 =>
+    new THREE.Vector3(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+
+  const vertexCount = positions.length / 3;
+  const centre = new THREE.Vector3();
+  for (let i = 0; i < vertexCount; i += 1) {
+    centre.add(vertex(i));
+  }
+  centre.multiplyScalar(1 / vertexCount);
+
+  // Find a vertical wall triangle and its outward horizontal normal.
+  let wall: { point: THREE.Vector3; normal: THREE.Vector3 } | null = null;
+  for (let t = 0; t + 2 < indices.length && wall === null; t += 3) {
+    const a = vertex(indices[t]);
+    const b = vertex(indices[t + 1]);
+    const c = vertex(indices[t + 2]);
+    const span = Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y);
+    if (span < 1.5) continue; // sides are vertical; caps are flat
+    const normal = new THREE.Vector3()
+      .subVectors(b, a)
+      .cross(new THREE.Vector3().subVectors(c, a))
+      .normalize();
+    if (Math.abs(normal.y) > 0.5) continue; // want a vertical wall, not a roof
+    const point = a.clone().add(b).add(c).multiplyScalar(1 / 3);
+    const outward = new THREE.Vector3(point.x - centre.x, 0, point.z - centre.z).normalize();
+    if (normal.dot(outward) < 0.5) continue;
+    wall = { point, normal };
+  }
+  assert.ok(wall, "no vertical building wall triangle found");
+
+  // Zero-gravity world with only the buildings collider: fire a ball at the wall.
+  const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  world.timestep = FIXED_DT;
+  const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(RAPIER.ColliderDesc.trimesh(positions, indices), fixed);
+  const start = wall.point.clone().addScaledVector(wall.normal, 4);
+  const ball = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(start.x, start.y, start.z)
+      .setCcdEnabled(true)
+  );
+  world.createCollider(RAPIER.ColliderDesc.ball(0.5), ball);
+  ball.setLinvel({ x: -wall.normal.x * 12, y: 0, z: -wall.normal.z * 12 }, true);
+  for (let i = 0; i < 120; i += 1) {
+    world.step();
+  }
+  const p = ball.translation();
+  const signed = (p.x - wall.point.x) * wall.normal.x + (p.z - wall.point.z) * wall.normal.z;
+  assert.ok(signed > -1, `ball passed through the building wall (signed=${signed.toFixed(2)})`);
 });
 
 test("every spawn point sits on the collision mesh", () => {

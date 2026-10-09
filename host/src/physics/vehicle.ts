@@ -76,6 +76,7 @@ export class Vehicle {
 
   update(dt: number, input: PlayerInput): void {
     const speed = this.speedMs();
+    const forward = this.forwardSpeed();
     const limit =
       degToRad(this.tuning.maxSteerDeg) *
       clamp(1 - speed / this.tuning.steerSpeedLimit, this.tuning.minSteerFactor, 1);
@@ -99,18 +100,23 @@ export class Vehicle {
       let engine = 0;
       let brake = 0;
       // Rapier's vehicle controller treats the forward axis as +Z; our car's forward is -Z,
-      // so throttle drives negative engine force and reverse is positive.
-      if (input.throttle > 0 && speed < this.tuning.maxSpeed) {
+      // so throttle drives negative engine force and reverse is positive. Use the *signed*
+      // forward speed so that once reversing, holding brake keeps reversing instead of
+      // fighting itself (the old magnitude check re-braked the moment reverse started).
+      if (input.throttle > 0 && forward < this.tuning.maxSpeed) {
         engine =
           -this.tuning.engineForce *
           input.throttle *
           (input.nitro ? this.tuning.nitroMultiplier : 1);
       } else if (input.brake > 0) {
-        if (speed > this.tuning.reverseThreshold) {
+        if (forward > this.tuning.reverseThreshold) {
           brake = this.tuning.brakeForce * input.brake;
-        } else {
+        } else if (forward > -this.tuning.reverseMaxSpeed) {
           engine = this.tuning.reverseForce * input.brake;
         }
+      } else if (input.throttle === 0 && !input.handbrake) {
+        // Coasting: gentle rolling resistance so releasing the throttle slows the car.
+        brake = this.tuning.coastBrake;
       }
       if (!this.powered[i]) {
         engine = 0;
@@ -123,6 +129,19 @@ export class Vehicle {
     }
 
     this.controller.updateVehicle(dt);
+  }
+
+  /** Signed speed along the car's forward axis (m/s); positive = moving forward. */
+  forwardSpeed(): number {
+    const velocity = this.body.linvel();
+    const r = this.body.rotation();
+    // Rotate local forward (0, 0, -1) by the body quaternion, flatten to the XZ plane.
+    const fx = -2 * (r.w * r.y + r.x * r.z);
+    const fz = -1 + 2 * (r.x * r.x + r.y * r.y);
+    const length = Math.hypot(fx, fz);
+    const ux = length > 1e-4 ? fx / length : 0;
+    const uz = length > 1e-4 ? fz / length : -1;
+    return velocity.x * ux + velocity.z * uz;
   }
 
   speedMs(): number {

@@ -84,7 +84,9 @@ Collision-only geometry, simplified. Node names control behaviour:
 | `col_off` | static trimesh, off-road (grip 0.5) | `col_off_grass` |
 | `col_wall` | static trimesh, barrier | `col_wall_left` |
 
-Nodes without these prefixes are ignored. No materials needed.
+Nodes without these prefixes are ignored. No materials needed. Converters should emit **buildings**
+as `col_wall*` barriers (closed extruded solids) so the car collides with them; the OSM converter
+writes `col_wall_buildings`.
 
 ### `track.json`
 

@@ -164,6 +164,52 @@ test("anti-flip: hard high-speed turn stays upright and grounded", () => {
   assert.ok(vehicle.groundedWheels() >= 1, "left the ground in a hard turn");
 });
 
+test("releasing the throttle slows the car (rolling resistance)", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  drive(vehicle, world, input, 60 * 4);
+  const before = vehicle.speedKmh();
+  input.throttle = 0;
+  drive(vehicle, world, input, 60 * 2);
+  const after = vehicle.speedKmh();
+  console.log(`[handling] coast 2s: ${before.toFixed(0)} -> ${after.toFixed(0)} km/h`);
+  assert.ok(after < before - 5, `no engine braking: ${before.toFixed(0)} -> ${after.toFixed(0)} km/h`);
+});
+
+test("holding brake from rest reverses to a useful speed without stalling", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.brake = 1;
+  drive(vehicle, world, input, 60 * 2);
+  assert.ok(
+    vehicle.forwardSpeed() < -3,
+    `reverse too slow after 2s: ${vehicle.forwardSpeed().toFixed(1)} m/s`
+  );
+  drive(vehicle, world, input, 60 * 2);
+  assert.ok(
+    vehicle.forwardSpeed() < -6,
+    `reverse stalled: ${vehicle.forwardSpeed().toFixed(1)} m/s`
+  );
+});
+
+test("braking from speed rolls into reverse without oscillating at zero", () => {
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  drive(vehicle, world, input, 60 * 4);
+  assert.ok(vehicle.forwardSpeed() > 5, "did not get up to speed");
+  input.throttle = 0;
+  input.brake = 1;
+  let reversed = false;
+  for (let i = 0; i < 60 * 5 && !reversed; i += 1) {
+    vehicle.update(DT, input);
+    world.step();
+    if (vehicle.forwardSpeed() < -2) reversed = true;
+  }
+  assert.ok(reversed, "never engaged reverse after braking to a stop");
+});
+
 test("handbrake produces a controllable slide (no spin-out, stays grounded)", () => {
   const { world, vehicle } = makeVehicle();
   const input = createPlayerInput();

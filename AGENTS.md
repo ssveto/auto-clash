@@ -21,8 +21,10 @@ an OSM track loader landed). Godot is archived as a reference/fallback and still
 - `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (stdlib-only). `fetch` (Overpass),
   `inspect`, `preview` (route GeoJSON), `build` (→ `track.glb`/`track_collision.glb`/
   `track.json`). Preferred route spec is `route_geojson` (typed points; snap + Dijkstra);
-  `route_ways`/`auto_loop` are fallbacks. Tests: `python -m unittest discover -s tests`.
-  Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`.
+  `route_ways`/`auto_loop` are fallbacks. Collision output includes `col_road_01`,
+  `col_off_ground` and `col_wall_buildings` (building barriers). Tests:
+  `python -m unittest discover -s tests`. Output goes to `host/content/<id>/` (git-ignored)
+  and loads with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 **Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is verified in a browser
@@ -62,7 +64,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + HUD + race rules (22 tests)
+npm test          # vehicle + track + handling + HUD + race rules (27 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=banja_luka&local=1&players=4" --drive 5000
 ```
@@ -80,6 +82,9 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`, `?relay=host:port`.
 - Rapier's vehicle forward axis is **+Z** while our car forward is **−Z**, so engine force and
   steering are negated in `src/physics/vehicle.ts` (regression-tested — don't flip it back).
+- Brake-vs-reverse must use **signed** forward speed (`forwardSpeed()`), not speed magnitude, or
+  reverse stalls the instant it starts rolling back. Coasting applies `coastBrake` (rolling
+  resistance) — without it the car never slows when you release the throttle (D054).
 - `@dimforge/rapier3d-compat` inlines its wasm → the bundle is ~5.5 MB.
 - `host/content/` is git-ignored; tracks come from `tools/osm`.
 

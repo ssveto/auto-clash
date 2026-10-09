@@ -225,7 +225,6 @@ Running log of decisions and open issues. Update this at the end of every sessio
   replaced the stale "no headless GPU / needs a real browser" claims with the bench method.
 
 ## 2026-10-09 — Phase E: race rules core
-
 - **D052** `host/src/race/race.ts` implements the race as a **pure, engine-agnostic module**
   (no Rapier/three): it consumes car positions each fixed step and produces countdown → racing
   → finished, per-player laps/next checkpoint, live standings and finish order. Checkpoints
@@ -253,6 +252,25 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `TRACK_ID=banja_luka_route npm test`; synthetic test added (`tools/osm/tests/test_route.py`).
 - **D055** `host/test/track.test.ts` reads `TRACK_ID` (default `banja_luka`) so any generated
   track can be validated headlessly with `TRACK_ID=<id> npm test`.
+
+## 2026-10-09 — Phase E: handling fixes + building collision
+
+- **D054** The `vehicle.ts` throttle/brake/reverse switch used **speed magnitude**, so the moment
+  the car started rolling back it re-applied the brake — reverse oscillated at ~0.3 m/s and never
+  engaged, and holding brake after stopping felt uncontrollable. It now uses **signed forward
+  speed** (`forwardSpeed()`, local −Z projected on XZ): brake while moving forward, reverse once
+  past `reverseThreshold`, and continuous reverse up to a new `reverseMaxSpeed` (12 m/s). Added
+  `coastBrake` so releasing the throttle actually slows the car (it previously coasted forever).
+  Measured: coast 100→66 km/h in 8 s; reverse reaches 43 km/h; brake 100→2 km/h in 31 m. Tests in
+  `host/test/handling.test.ts` (coast, reverse from rest, brake→reverse).
+- **D055** **Building collision** was missing — the converter only emitted `col_road_01` +
+  `col_off_ground`, so cars drove through buildings. `tools/osm/osmconv/build.py` now also writes
+  the (closed) extruded buildings as a `col_wall_buildings` trimesh barrier (CONTENT_FORMAT
+  §4 `col_wall`); the host already trimeshes every collision mesh. Rebuilt `banja_luka` (3704
+  building tris) and `banja_luka_route` (7486) from the cached OSM extracts. Verified: OSM
+  synthetic test asserts the node; host tests assert 3 collision meshes, a ray hits a building
+  triangle, and a moving ball is **blocked** by a wall; browser bench shows `colliders 4`
+  (road+ground+buildings+car) at 60 fps. Collider build ~19 ms for banja_luka → still no worker.
 
 ## Open issues (current)
 

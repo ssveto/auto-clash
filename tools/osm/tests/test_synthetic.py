@@ -3,11 +3,20 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import tempfile
 import unittest
 
 from osmconv.build import build_track
 from osmconv.config import TrackConfig
+
+
+def _glb_node_names(path: str) -> list[str]:
+    with open(path, "rb") as handle:
+        data = handle.read()
+    length, _ = struct.unpack("<II", data[12:20])
+    gltf = json.loads(data[20 : 20 + length])
+    return [node.get("name") for node in gltf.get("nodes", [])]
 
 
 def _synthetic() -> tuple[dict, list[int]]:
@@ -73,6 +82,11 @@ class TestSyntheticBuild(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(out_dir, "track_collision.glb")))
             with open(os.path.join(out_dir, "track.glb"), "rb") as handle:
                 self.assertEqual(handle.read(4), b"glTF")
+
+            # Buildings must ship a collision barrier (col_wall*) so the car can't drive through.
+            collision_nodes = _glb_node_names(os.path.join(out_dir, "track_collision.glb"))
+            self.assertIn("col_road_01", collision_nodes)
+            self.assertIn("col_wall_buildings", collision_nodes)
 
             with open(os.path.join(out_dir, "track.json"), encoding="utf-8") as handle:
                 meta = json.load(handle)

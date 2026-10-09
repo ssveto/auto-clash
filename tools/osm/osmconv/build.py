@@ -51,13 +51,23 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
 
     os.makedirs(out_dir, exist_ok=True)
     write_glb(os.path.join(out_dir, "track.glb"), [road, buildings, ground])
-    write_glb(
-        os.path.join(out_dir, "track_collision.glb"),
-        [
-            Mesh("col_road_01", road.positions, road.indices, road.normals, road.color),
-            Mesh("col_off_ground", ground.positions, ground.indices, ground.normals, ground.color),
-        ],
-    )
+    collision = [
+        Mesh("col_road_01", road.positions, road.indices, road.normals, road.color),
+        Mesh("col_off_ground", ground.positions, ground.indices, ground.normals, ground.color),
+    ]
+    if buildings.indices:
+        # Buildings are closed extruded solids, so they make solid barriers (CONTENT_FORMAT
+        # `col_wall`): the car collides with them instead of driving through.
+        collision.append(
+            Mesh(
+                "col_wall_buildings",
+                buildings.positions,
+                buildings.indices,
+                buildings.normals,
+                buildings.color,
+            )
+        )
+    write_glb(os.path.join(out_dir, "track_collision.glb"), collision)
 
     meta = _metadata(points, config, gate_positions)
     with open(os.path.join(out_dir, "track.json"), "w", encoding="utf-8") as handle:
