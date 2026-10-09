@@ -228,3 +228,73 @@ test("brake+turn induces a controllable drift that recovers", () => {
   assert.ok(driftSlip < 60, `brake+turn spun out: ${driftSlip.toFixed(0)}deg`);
   assert.ok(recovered < 25, `drift did not recover: ${recovered.toFixed(0)}deg`);
 });
+
+/** Slip while travelling forwards (spin metric); ignores the reversing/parked tail. */
+function spinSlipDeg(vehicle: Vehicle): number {
+  if (vehicle.forwardSpeed() < 2) return 0;
+  return slipAngleDeg(vehicle);
+}
+
+test("the car cannot spin out (slip is hard-capped by the governor)", () => {
+  type Driver = (input: ReturnType<typeof createPlayerInput>, i: number) => void;
+  const scenarios: Array<{ label: string; driver: Driver }> = [
+    {
+      label: "brake+turn",
+      driver: (input) => {
+        input.throttle = 0;
+        input.brake = 1;
+        input.steer = 1;
+      },
+    },
+    {
+      label: "handbrake+turn",
+      driver: (input) => {
+        input.throttle = 0;
+        input.handbrake = true;
+        input.steer = 1;
+      },
+    },
+    {
+      label: "throttle+turn",
+      driver: (input) => {
+        input.throttle = 1;
+        input.steer = 1;
+      },
+    },
+    {
+      label: "brake+handbrake+turn",
+      driver: (input) => {
+        input.brake = 1;
+        input.handbrake = true;
+        input.steer = 1;
+      },
+    },
+    {
+      label: "slalom",
+      driver: (input, i) => {
+        input.throttle = 1;
+        input.steer = Math.floor(i / 24) % 2 === 0 ? 1 : -1;
+      },
+    },
+  ];
+  const cap = defaultTuning().maxSlipDeg;
+  for (const scenario of scenarios) {
+    const { world, vehicle } = makeVehicle();
+    const input = createPlayerInput();
+    input.throttle = 1;
+    for (let i = 0; i < 60 * 20 && vehicle.speedKmh() < 120; i += 1) {
+      vehicle.update(DT, input);
+      world.step();
+    }
+    let maxSlip = 0;
+    for (let i = 0; i < 60 * 4; i += 1) {
+      scenario.driver(input, i);
+      vehicle.update(DT, input);
+      world.step();
+      maxSlip = Math.max(maxSlip, spinSlipDeg(vehicle));
+      assert.ok(vehicle.groundedWheels() >= 1, `${scenario.label} left the ground`);
+    }
+    console.log(`[dynamics] ${scenario.label} maxSpinSlip=${maxSlip.toFixed(0)}deg (cap ${cap})`);
+    assert.ok(maxSlip < cap + 10, `${scenario.label} spun out: slip ${maxSlip.toFixed(0)}deg`);
+  }
+});

@@ -47,6 +47,12 @@ export interface VehicleTuning {
   steerFrictionReserve: number;
   /** Yaw-rate damping (N·m·s/rad) — an arcade stability net that catches slides. */
   yawDamping: number;
+  /** Hard cap (degrees) on how far the chassis may point from its direction of travel. */
+  maxSlipDeg: number;
+  /** Fraction of the over-cap slip removed per step by the spin governor (0..1). */
+  slipClampFactor: number;
+  /** Absolute yaw-rate ceiling (rad/s) enforced by the spin governor. */
+  yawRateLimit: number;
   /** Rear grip multiplier while the handbrake is held (lower = more slide/drift). */
   handbrakeGripScale: number;
   /** Rear lateral grip multiplier while braking *and* steering (brake-induced drift). */
@@ -107,6 +113,9 @@ export function defaultTuning(): VehicleTuning {
     handbrakeForce: 6000,
     steerFrictionReserve: 0.5,
     yawDamping: 1400,
+    maxSlipDeg: 58,
+    slipClampFactor: 0.6,
+    yawRateLimit: 3.0,
     handbrakeGripScale: 0.45,
     brakeDriftGripScale: 0.7,
     driftMaxSlipDeg: 30,

@@ -283,6 +283,10 @@ export class Vehicle {
       body.applyTorqueImpulse({ x: 0, y: -yawRate * damping * dt, z: 0 }, false);
     }
 
+    // Hard anti-spin governor: the chassis can never point more than `maxSlipDeg` away from its
+    // direction of travel. This is the guarantee; the damping/recovery above are just feel.
+    this.applySlipGovernor();
+
     // Chassis drag + rolling resistance at the centre of mass (no torque). This is what makes the
     // car actually slow down when you release the keys, and it caps top speed naturally.
     const velocity = body.linvel();
@@ -338,6 +342,46 @@ export class Vehicle {
     const flat = Math.hypot(heading.x, heading.z);
     const dot = (heading.x * velocity.x + heading.z * velocity.z) / (flat * speed);
     return (Math.acos(clamp(dot, -1, 1)) * 180) / Math.PI;
+  }
+
+  /**
+   * Spin governor: if the chassis is pointing more than `maxSlipDeg` from its direction of travel,
+   * rotate it back toward that direction and cap the yaw rate. This makes a full spin impossible —
+   * the car can still slide (drift), but its nose can never run away from where it is really going.
+   */
+  private applySlipGovernor(): void {
+    const tuning = this.tuning;
+    const velocity = this.body.linvel();
+    const speedSq = velocity.x * velocity.x + velocity.z * velocity.z;
+    if (speedSq < 4 || this.forwardSpeed() < -1) {
+      return; // too slow, or travelling backwards, where slip is meaningless.
+    }
+    const rotation = this.body.rotation();
+    const heading = rotate(rotation, FORWARD);
+    const vlen = Math.sqrt(speedSq);
+    const vx = velocity.x / vlen;
+    const vz = velocity.z / vlen;
+    const hlen = Math.hypot(heading.x, heading.z) || 1;
+    const hx = heading.x / hlen;
+    const hz = heading.z / hlen;
+    // Signed angle from the travel direction to the heading, about +Y.
+    const slip = Math.atan2(vz * hx - vx * hz, clamp(vx * hx + vz * hz, -1, 1));
+    const limit = degToRad(tuning.maxSlipDeg);
+    if (Math.abs(slip) <= limit) {
+      return;
+    }
+    const excess = slip - Math.sign(slip) * limit;
+    const correction = -excess * clamp(tuning.slipClampFactor, 0, 1);
+    const half = correction / 2;
+    const delta = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
+    this.body.setRotation(multiply(delta, rotation), true);
+    const ang = this.body.angvel();
+    if (Math.abs(ang.y) > tuning.yawRateLimit) {
+      this.body.setAngvel(
+        { x: ang.x, y: Math.sign(ang.y) * tuning.yawRateLimit, z: ang.z },
+        true
+      );
+    }
   }
 
   speedMs(): number {
@@ -422,6 +466,18 @@ function cross(a: Vec3, b: Vec3): Vec3 {
     x: a.y * b.z - a.z * b.y,
     y: a.z * b.x - a.x * b.z,
     z: a.x * b.y - a.y * b.x,
+  };
+}
+
+type Quat = { x: number; y: number; z: number; w: number };
+
+/** Hamilton product `a * b` (apply `b` first, then `a`). */
+function multiply(a: Quat, b: Quat): Quat {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
   };
 }
 
