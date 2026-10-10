@@ -5,10 +5,12 @@ export interface PlayerInput {
   brake: number;
   handbrake: boolean;
   nitro: boolean;
+  /** Action button: use the held item / fire (Combat mode). Edge-detected by the gameplay layer. */
+  use: boolean;
 }
 
 export function createPlayerInput(): PlayerInput {
-  return { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
+  return { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false, use: false };
 }
 
 export function clearPlayerInput(input: PlayerInput): void {
@@ -17,4 +19,5 @@ export function clearPlayerInput(input: PlayerInput): void {
   input.brake = 0;
   input.handbrake = false;
   input.nitro = false;
+  input.use = false;
 }

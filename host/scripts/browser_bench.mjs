@@ -40,6 +40,7 @@ function parseArgs(argv) {
     drive: 0,
     port: 9333,
     samples: 3,
+    duration: 0,
     chromium: "chromium",
     uncapped: false,
   };
@@ -56,7 +57,7 @@ function parseArgs(argv) {
   }
   if (!args.url) {
     console.error(
-      "usage: browser_bench.mjs --url <host-url> [--uncapped] [--out shot.png] [--settle ms] [--drive ms] [--samples n] [--port n]"
+      "usage: browser_bench.mjs --url <host-url> [--uncapped] [--out shot.png] [--settle ms] [--drive ms] [--duration ms] [--samples n] [--port n]"
     );
     process.exit(2);
   }
@@ -83,6 +84,90 @@ const average = (values) => {
 };
 
 const format = (value, digits = 1) => (value === null ? "n/a" : value.toFixed(digits));
+
+/** Nearest-rank percentile on an ascending array. */
+const percentile = (sorted, p) => {
+  if (sorted.length === 0) return null;
+  const index = Math.min(sorted.length - 1, Math.floor(sorted.length * p));
+  return sorted[index];
+};
+
+/** Print the long-run frame series: percentiles, dropped-frame counts, long tasks, heap sawtooth. */
+function printFrameReport(data, durationMs) {
+  const frames = (data.frames ?? []).filter((value) => Number.isFinite(value) && value > 0);
+  if (frames.length === 0) {
+    console.log("frame series: no frames captured");
+    return;
+  }
+  const sorted = [...frames].sort((a, b) => a - b);
+  const mean = frames.reduce((sum, value) => sum + value, 0) / frames.length;
+  const over1 = frames.filter((value) => value > 16.7).length;
+  const over2 = frames.filter((value) => value > 33.3).length;
+  console.log(
+    `frame series: ${frames.length} frames over ${(durationMs / 1000).toFixed(1)}s  ` +
+      `mean ${mean.toFixed(2)}ms (${(1000 / mean).toFixed(0)} fps)  ` +
+      `p50 ${percentile(sorted, 0.5).toFixed(2)}  p95 ${percentile(sorted, 0.95).toFixed(2)}  ` +
+      `p99 ${percentile(sorted, 0.99).toFixed(2)}  max ${sorted[sorted.length - 1].toFixed(2)}`
+  );
+  console.log(
+    `  hitches: >16.7ms ${over1} (${((over1 / frames.length) * 100).toFixed(1)}%)  ` +
+      `>33.3ms ${over2} (${((over2 / frames.length) * 100).toFixed(1)}%)`
+  );
+  const long = data.long ?? [];
+  if (long.length > 0) {
+    const sortedLong = [...long].sort((a, b) => a - b);
+    const total = long.reduce((sum, value) => sum + value, 0);
+    console.log(
+      `  long tasks: ${long.length}  total ${total.toFixed(0)}ms  worst ${sortedLong[sortedLong.length - 1].toFixed(0)}ms`
+    );
+  } else {
+    console.log("  long tasks: none > 50ms");
+  }
+  const mem = (data.mem ?? []).map((value) => value / 1048576);
+  if (mem.length > 1) {
+    const lo = Math.min(...mem);
+    const hi = Math.max(...mem);
+    console.log(`  heap: ${lo.toFixed(1)}-${hi.toFixed(1)} MB (sawtooth ${(hi - lo).toFixed(1)} MB)`);
+  }
+  if (typeof data.scale === "number") {
+    console.log(`  render scale: ${data.scale.toFixed(2)}`);
+  }
+}
+
+/**
+ * Page-side frame recorder: pushes wall-clock rAF deltas into `window.__frames`, long tasks into
+ * `window.__long` (a stutter that exceeds one vsync), and `usedJSHeapSize` samples into `window.__mem`
+ * (rising heap between GCs = per-frame allocation churn). Read back with {@link RECORDER_READ}.
+ */
+const RECORDER_INSTALL = `(() => {
+  window.__frames = [];
+  window.__long = [];
+  window.__mem = [];
+  window.__rec = true;
+  let last = performance.now();
+  const tick = () => {
+    const t = performance.now();
+    window.__frames.push(t - last);
+    last = t;
+    if (window.__rec) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.__long.push(entry.duration);
+    }).observe({ entryTypes: ['longtask'] });
+  } catch (error) {}
+  window.__memTimer = setInterval(() => {
+    if (performance.memory) window.__mem.push(performance.memory.usedJSHeapSize);
+  }, 250);
+  return true;
+})()`;
+
+const RECORDER_READ = `(() => {
+  window.__rec = false;
+  clearInterval(window.__memTimer);
+  return JSON.stringify({ frames: window.__frames, long: window.__long, mem: window.__mem, scale: window.__renderScale });
+})()`;
 
 class CDP {
   constructor(ws) {
@@ -115,7 +200,9 @@ const args = parseArgs(process.argv.slice(2));
 const profile = mkdtempSync(join(tmpdir(), "racer-bench-"));
 const chromeFlags = [
   "--headless=new",
-  "--no-sandbox",
+  // Chromium's sandbox needs host privileges that CI/dev boxes usually lack. Pass
+  // BENCH_SANDBOX=1 to keep it on (e.g. a shared machine) at the cost of a possible launch failure.
+  ...(process.env.BENCH_SANDBOX === "1" ? [] : ["--no-sandbox"]),
   "--disable-dev-shm-usage",
   "--use-angle=vulkan", // hardware GL; the printed renderer confirms it
   "--enable-unsafe-swiftshader", // never hard-fail; renderer string reveals a software fallback
@@ -170,14 +257,30 @@ try {
     cdp.eval(
       `window.dispatchEvent(new KeyboardEvent('${type}', { code: '${code}', key: '${key}' }))`
     );
-  if (Number(args.drive) > 0) {
+  const durationMs = Number(args.duration) || 0;
+  const driveMs = Number(args.drive) || 0;
+  if (durationMs > 0) {
+    await cdp.eval(RECORDER_INSTALL);
+  }
+  const runMs = Math.max(driveMs, durationMs);
+  if (runMs > 0) {
     // Re-assert periodically: a window blur clears held keys in KeyboardSource.
-    const deadline = Date.now() + Number(args.drive);
+    const deadline = Date.now() + runMs;
     while (Date.now() < deadline) {
-      for (const k of KEYS) {
-        await keyEvent("keydown", k.code, k.key);
+      if (driveMs > 0) {
+        for (const k of KEYS) {
+          await keyEvent("keydown", k.code, k.key);
+        }
       }
       await sleep(200);
+    }
+  }
+  if (durationMs > 0) {
+    const raw = await cdp.eval(RECORDER_READ);
+    try {
+      printFrameReport(JSON.parse(raw), durationMs);
+    } catch (error) {
+      console.error("frame report failed:", error);
     }
   }
 
@@ -190,6 +293,7 @@ try {
       banner: document.querySelector('.hud-countdown')?.textContent,
       stats: document.querySelector('.hud-stats')?.textContent,
       canvas: c ? [c.width, c.height] : null,
+      scale: window.__renderScale,
       renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : String(gl && gl.getParameter(gl.RENDERER)),
     });
   })()`;

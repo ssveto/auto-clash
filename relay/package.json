@@ -1,8 +1,8 @@
 {
-  "name": "nfs-relay",
+  "name": "auto-clash-relay",
   "version": "0.0.0",
   "private": true,
-  "description": "WebSocket relay for the NFS Godot racer. Holds rooms, forwards messages.",
+  "description": "WebSocket relay for AUTO: Clash. Holds rooms, forwards messages.",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",

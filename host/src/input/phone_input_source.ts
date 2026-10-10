@@ -8,6 +8,9 @@ export class PhoneInputSource implements InputSource {
   brake = 0;
   handbrake = false;
   nitro = false;
+  use = false;
+  /** Lobby ready flag ("press play"); latched by the host to gate the race start. */
+  ready = false;
 
   private lastT = -1;
 
@@ -17,7 +20,13 @@ export class PhoneInputSource implements InputSource {
     this.brake = 0;
     this.handbrake = false;
     this.nitro = false;
+    this.use = false;
+    this.ready = false;
     this.lastT = -1;
+  }
+
+  isReady(): boolean {
+    return this.ready;
   }
 
   setFromMessage(data: Record<string, unknown>): boolean {
@@ -31,6 +40,8 @@ export class PhoneInputSource implements InputSource {
     this.brake = clamp(Number(data.brake ?? 0), 0, 1);
     this.handbrake = Boolean(data.handbrake);
     this.nitro = Boolean(data.nitro);
+    this.use = Boolean(data.use);
+    this.ready = Boolean(data.ready);
     return true;
   }
 
@@ -40,6 +51,7 @@ export class PhoneInputSource implements InputSource {
     input.brake = this.brake;
     input.handbrake = this.handbrake;
     input.nitro = this.nitro;
+    input.use = this.use;
   }
 }
 

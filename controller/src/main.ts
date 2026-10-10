@@ -9,6 +9,8 @@ let controls: TouchControls;
 
 let throttle = 0;
 let brake = 0;
+/** Lobby "press play" flag; sent in every input frame once the player taps PLAY. */
+let ready = false;
 let lastFrame = performance.now();
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -57,6 +59,11 @@ function start(): void {
     joinScreen.hidden = true;
     driveScreen.hidden = false;
     net.connect(relayUrl(), code, name);
+  });
+
+  byId("play").addEventListener("click", () => {
+    ready = true;
+    byId("ready").hidden = true;
   });
 
   byId("tilt").addEventListener("click", async () => {
@@ -137,6 +144,8 @@ function frame(now: number): void {
       brake: Math.round(brake * 1000) / 1000,
       handbrake: controls.state.handbrake,
       nitro: controls.state.nitro,
+      use: controls.state.use,
+      ready,
     };
     net.sendInput(input);
   }

@@ -1,8 +1,8 @@
 {
-  "name": "nfs-controller",
+  "name": "auto-clash-controller",
   "version": "0.0.0",
   "private": true,
-  "description": "Phone web controller for the NFS Godot racer.",
+  "description": "Phone web controller for AUTO: Clash.",
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js",

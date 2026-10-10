@@ -4,10 +4,11 @@
  *
  * The relay holds no game state and no persistence. See docs/PROTOCOL.md.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 
 import {
   MAX_PLAYERS,
+  MAX_ROOMS,
   PROTOCOL_VERSION,
   RATE_LIMIT_MAX_OFFENCES,
   RATE_LIMIT_PER_SECOND,
@@ -61,6 +62,7 @@ interface RoomState {
 
 export interface RoomManagerOptions {
   reconnectWindowMs?: number;
+  maxRooms?: number;
   now?: () => number;
   randomCode?: () => string;
   randomToken?: () => string;
@@ -91,12 +93,14 @@ export class RoomManager {
   private readonly clients = new Map<Connection, ClientState>();
 
   private readonly reconnectWindowMs: number;
+  private readonly maxRooms: number;
   private readonly now: () => number;
   private readonly randomCode: () => string;
   private readonly randomToken: () => string;
 
   constructor(options: RoomManagerOptions = {}) {
     this.reconnectWindowMs = options.reconnectWindowMs ?? RECONNECT_WINDOW_MS;
+    this.maxRooms = options.maxRooms ?? MAX_ROOMS;
     this.now = options.now ?? Date.now;
     this.randomCode = options.randomCode ?? (() => this.generateCode());
     this.randomToken = options.randomToken ?? (() => randomBytes(16).toString("hex"));
@@ -211,6 +215,10 @@ export class RoomManager {
   }
 
   private createRoom(connection: Connection): void {
+    if (this.rooms.size >= this.maxRooms) {
+      sendError(connection, "server_busy", "relay is at room capacity; try again later");
+      return;
+    }
     const code = this.allocateCode();
     const room: RoomState = {
       code,
@@ -380,6 +388,8 @@ export class RoomManager {
           brake: fields.brake,
           handbrake: fields.handbrake,
           nitro: fields.nitro,
+          use: fields.use,
+          ready: fields.ready,
         });
         break;
       }
@@ -455,8 +465,8 @@ export class RoomManager {
   private generateCode(): string {
     let code = "";
     for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
-      const index = Math.floor(Math.random() * ROOM_CODE_ALPHABET.length);
-      code += ROOM_CODE_ALPHABET[index];
+      // The code is the only secret guarding a room — draw it from a CSPRNG, not Math.random.
+      code += ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)];
     }
     return code;
   }

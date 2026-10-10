@@ -14,9 +14,13 @@ export class MotionController {
   private beta = 0;
   private zeroGamma = 0;
   private zeroBeta = 0;
-  private maxTiltDeg = 25;
+  // Feel knobs: `maxTiltDeg` = tilt (deg) for full lock (higher = less sensitive), `steerGain`
+  // = output ceiling (fraction of full lock a max tilt commands), `smoothing` = low-pass rate
+  // (higher = snappier). Kept a touch calmer than the keyboard's binary full-lock (D119).
+  private maxTiltDeg = 30;
+  private steerGain = 0.9;
   private deadzone = 0.04;
-  private smoothing = 12;
+  private smoothing = 9;
 
   async requestPermission(): Promise<boolean> {
     const doe = DeviceOrientationEvent as unknown as {
@@ -66,7 +70,7 @@ export class MotionController {
 
     let value = clamp(tilt / this.maxTiltDeg, -1, 1);
     value = applyDeadzone(value, this.deadzone);
-    value = Math.sign(value) * Math.pow(Math.abs(value), 1.5);
+    value = Math.sign(value) * Math.pow(Math.abs(value), 1.5) * this.steerGain;
     const factor = clamp(dt * this.smoothing, 0, 1);
     this.steer += (value - this.steer) * factor;
   }

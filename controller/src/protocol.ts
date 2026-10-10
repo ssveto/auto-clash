@@ -14,6 +14,8 @@ export interface InputMessage {
   brake: number;
   handbrake: boolean;
   nitro: boolean;
+  use: boolean;
+  ready: boolean;
 }
 
 export interface ServerJoined {

@@ -106,6 +106,8 @@ test("input is forwarded to the host with playerId and clamped values", () => {
       brake: 0.5,
       handbrake: false,
       nitro: true,
+      use: true,
+      ready: true,
     })
   );
 
@@ -115,6 +117,23 @@ test("input is forwarded to the host with playerId and clamped values", () => {
   assert.equal(forwarded.throttle, 0);
   assert.equal(forwarded.brake, 0.5);
   assert.equal(forwarded.nitro, true);
+  assert.equal(forwarded.use, true);
+  assert.equal(forwarded.ready, true);
+});
+
+test("input without the optional use field defaults to false", () => {
+  const manager = makeManager();
+  const { host, code } = createRoom(manager);
+  const controller = new FakeConnection();
+  manager.handleMessage(controller, frame({ type: "join", code, name: "Sveto" }));
+
+  manager.handleMessage(
+    controller,
+    frame({ type: "input", t: 10, steer: 0, throttle: 1, brake: 0, handbrake: false, nitro: false })
+  );
+
+  assert.equal(host.last("input").use, false);
+  assert.equal(host.last("input").ready, false, "ready defaults to false for older clients");
 });
 
 test("host disconnect closes the room and evicts controllers", () => {
@@ -173,6 +192,29 @@ test("room rejects a fifth controller", () => {
   const fifth = new FakeConnection();
   manager.handleMessage(fifth, frame({ type: "join", code, name: "late" }));
   assert.equal(fifth.last("error").code, "room_full");
+});
+
+test("host_create beyond the room cap is refused with server_busy", () => {
+  const manager = makeManager({ maxRooms: 1 });
+  createRoom(manager);
+  const extra = new FakeConnection();
+  manager.handleMessage(extra, frame({ type: "host_create" }));
+  assert.equal(extra.last("error").code, "server_busy");
+  assert.equal(manager.roomCount(), 1);
+  // The refused socket keeps role null, so it may retry once capacity frees up.
+  assert.equal(extra.messages("room_created").length, 0);
+});
+
+test("default room codes come from the CSPRNG path and are well formed", () => {
+  // No randomCode override, so generateCode() (crypto.randomInt) runs for real.
+  const manager = new RoomManager({ reconnectWindowMs: 50 });
+  const host = new FakeConnection();
+  manager.handleMessage(host, frame({ type: "host_create" }));
+  const code = host.last("room_created").code as string;
+  assert.equal(code.length, 5);
+  for (const char of code) {
+    assert.ok(ROOM_CODE_ALPHABET.includes(char), `unexpected char ${char}`);
+  }
 });
 
 test("a controller resumes its slot with a valid token", () => {
@@ -239,6 +281,43 @@ test("ping is answered with a matching pong", () => {
 
   manager.handleMessage(host, frame({ type: "ping", t: 7 }));
   assert.equal(host.last("pong").t, 7);
+});
+
+test("host events are sanitised to the documented ranges", () => {
+  const manager = makeManager();
+  const { host, code } = createRoom(manager);
+  const controller = new FakeConnection();
+  manager.handleMessage(controller, frame({ type: "join", code, name: "Sveto" }));
+
+  manager.handleMessage(
+    host,
+    frame({ type: "event", playerId: "p1", name: "vibrate", ms: 9999 })
+  );
+  assert.equal(controller.last("event").ms, 500, "vibrate.ms is clamped to 500");
+
+  manager.handleMessage(
+    host,
+    frame({ type: "event", playerId: "p1", name: "status", text: "x".repeat(80) })
+  );
+  assert.equal((controller.last("event").text as string).length, 40, "status.text is truncated");
+
+  manager.handleMessage(
+    host,
+    frame({ type: "event", playerId: "p1", name: "finished", position: 2 })
+  );
+  assert.equal(controller.last("event").position, 2);
+});
+
+test("an unknown event name is forwarded verbatim for forward-compatibility", () => {
+  const manager = makeManager();
+  const { host, code } = createRoom(manager);
+  const controller = new FakeConnection();
+  manager.handleMessage(controller, frame({ type: "join", code, name: "Sveto" }));
+
+  manager.handleMessage(host, frame({ type: "event", playerId: "p1", name: "cheer", volume: 3 }));
+  const event = controller.last("event");
+  assert.equal(event.name, "cheer");
+  assert.equal(event.volume, 3);
 });
 
 test("default reconnect window matches the protocol", () => {

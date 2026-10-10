@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Vehicle } from "../physics/vehicle";
+import { CAR_SCALE } from "../physics/vehicle_tuning";
 import type { VehicleTuning } from "../physics/vehicle_tuning";
 
 const PAINT = 0x2f6fd0;
@@ -9,6 +10,7 @@ const GLASS = 0x0d1620;
 const TRIM = 0x14181f;
 const HEADLIGHT = 0xfff6d0;
 const TAILLIGHT = 0xff1a0a;
+const HAZARD = 0xffb020;
 
 /** Per-player body colours (index === player), so split-screen cars are distinguishable. */
 export const PLAYER_COLORS = [0x2f6fd0, 0xe23b3b, 0x2fb45a, 0xf0c020] as const;
@@ -81,14 +83,21 @@ export class VehicleView {
   private readonly wheels: THREE.Mesh[] = [];
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
   private readonly wheelRadius: number;
+  private readonly sirenMaterials: THREE.MeshStandardMaterial[] = [];
+  /** When true the siren bar blinks amber instead of red/blue — a police car disengaging. */
+  private hazard = false;
 
   constructor(
     private readonly vehicle: Vehicle,
     tuning: VehicleTuning,
-    bodyColor: number = PAINT
+    bodyColor: number = PAINT,
+    options: { siren?: boolean } = {}
   ) {
     this.wheelRadius = tuning.wheelRadius;
     this.group.add(this.buildShell(tuning, bodyColor), ...this.buildLights(tuning));
+    if (options.siren === true) {
+      this.group.add(...this.buildSiren(tuning));
+    }
 
     const wheelGeometry = new THREE.CylinderGeometry(
       tuning.wheelRadius,
@@ -131,12 +140,13 @@ export class VehicleView {
     const w = tuning.bodySize.x;
     const h = tuning.bodySize.y;
     const l = tuning.bodySize.z;
+    const s = CAR_SCALE;
     const shell = mergeGeometries([
       paint(new THREE.BoxGeometry(w, h, l), bodyColor),
       paint(new THREE.BoxGeometry(w * 0.92, h * 0.7, l * 0.2).translate(0, -h * 0.15, -l * 0.5), bodyColor),
-      paint(new THREE.BoxGeometry(w * 0.72, 0.07, 0.16).translate(0, h * 0.5 + 0.04, l * 0.48), TRIM),
-      paint(taperedBox(w * 0.76, 0.38, l * 0.44, 0.7, 0.62).translate(0, h * 0.5 + 0.19, l * 0.02), GLASS),
-      paint(new THREE.BoxGeometry(w * 0.96, 0.16, l * 0.06).translate(0, -h * 0.2, -l * 0.5), TRIM),
+      paint(new THREE.BoxGeometry(w * 0.72, 0.07 * s, 0.16 * s).translate(0, h * 0.5 + 0.04 * s, l * 0.48), TRIM),
+      paint(taperedBox(w * 0.76, 0.38 * s, l * 0.44, 0.7, 0.62).translate(0, h * 0.5 + 0.19 * s, l * 0.02), GLASS),
+      paint(new THREE.BoxGeometry(w * 0.96, 0.16 * s, l * 0.06).translate(0, -h * 0.2, -l * 0.5), TRIM),
     ]);
     if (shell === null) {
       throw new Error("vehicle_view: failed to merge shell geometry");
@@ -153,13 +163,14 @@ export class VehicleView {
     const w = tuning.bodySize.x;
     const h = tuning.bodySize.y;
     const l = tuning.bodySize.z;
+    const s = CAR_SCALE;
     const headGeometry = mergeGeometries([
-      new THREE.BoxGeometry(0.3, 0.12, 0.08).translate(w * 0.32, h * 0.12, -l * 0.5),
-      new THREE.BoxGeometry(0.3, 0.12, 0.08).translate(-w * 0.32, h * 0.12, -l * 0.5),
+      new THREE.BoxGeometry(0.3 * s, 0.12 * s, 0.08 * s).translate(w * 0.32, h * 0.12, -l * 0.5),
+      new THREE.BoxGeometry(0.3 * s, 0.12 * s, 0.08 * s).translate(-w * 0.32, h * 0.12, -l * 0.5),
     ]);
     const tailGeometry = mergeGeometries([
-      new THREE.BoxGeometry(0.32, 0.1, 0.06).translate(w * 0.3, h * 0.1, l * 0.5),
-      new THREE.BoxGeometry(0.32, 0.1, 0.06).translate(-w * 0.3, h * 0.1, l * 0.5),
+      new THREE.BoxGeometry(0.32 * s, 0.1 * s, 0.06 * s).translate(w * 0.3, h * 0.1, l * 0.5),
+      new THREE.BoxGeometry(0.32 * s, 0.1 * s, 0.06 * s).translate(-w * 0.3, h * 0.1, l * 0.5),
     ]);
     if (headGeometry === null || tailGeometry === null) {
       throw new Error("vehicle_view: failed to merge light geometry");
@@ -179,11 +190,60 @@ export class VehicleView {
     return [new THREE.Mesh(headGeometry, headMaterial), new THREE.Mesh(tailGeometry, tailMaterial)];
   }
 
-  sync(): void {
+  /** A roof light bar (red + blue) for police cars; the two halves flash alternately in `sync`. */
+  private buildSiren(tuning: VehicleTuning): THREE.Mesh[] {
+    const w = tuning.bodySize.x;
+    const h = tuning.bodySize.y;
+    const s = CAR_SCALE;
+    const geometry = new THREE.BoxGeometry(w * 0.42, 0.13 * s, 0.28 * s);
+    const red = new THREE.MeshStandardMaterial({
+      color: 0x2a0505,
+      emissive: 0xff2020,
+      emissiveIntensity: 2.4,
+      roughness: 0.4,
+    });
+    const blue = new THREE.MeshStandardMaterial({
+      color: 0x05051f,
+      emissive: 0x2f6bff,
+      emissiveIntensity: 2.4,
+      roughness: 0.4,
+    });
+    this.sirenMaterials.push(red, blue);
+    const left = new THREE.Mesh(geometry, red);
+    left.position.set(-w * 0.26, h * 0.5 + 0.3 * s, 0.05 * s);
+    const right = new THREE.Mesh(geometry, blue);
+    right.position.set(w * 0.26, h * 0.5 + 0.3 * s, 0.05 * s);
+    return [left, right];
+  }
+
+  /** Toggle the police car's hazard (amber) lights — used when it disengages from a player. */
+  setHazard(on: boolean): void {
+    this.hazard = on;
+  }
+
+  sync(phase = 0): void {
     const position = this.vehicle.position();
     const rotation = this.vehicle.rotation();
     this.group.position.set(position.x, position.y, position.z);
     this.group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+
+    if (this.sirenMaterials.length === 2) {
+      const [left, right] = this.sirenMaterials;
+      if (this.hazard) {
+        const on = (((phase * 0.5) % 1) + 1) % 1 < 0.5;
+        const intensity = on ? 2.4 : 0.15;
+        left.emissive.setHex(HAZARD);
+        right.emissive.setHex(HAZARD);
+        left.emissiveIntensity = intensity;
+        right.emissiveIntensity = intensity;
+      } else {
+        const on = ((phase % 1) + 1) % 1 < 0.5;
+        left.emissive.setHex(0xff2020);
+        right.emissive.setHex(0x2f6bff);
+        left.emissiveIntensity = on ? 2.4 : 0.3;
+        right.emissiveIntensity = on ? 0.3 : 2.4;
+      }
+    }
 
     let lowest = Number.POSITIVE_INFINITY;
     for (let i = 0; i < this.wheels.length; i += 1) {

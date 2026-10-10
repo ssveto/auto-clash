@@ -92,6 +92,8 @@ export interface InputFields {
   brake: number;
   handbrake: boolean;
   nitro: boolean;
+  use: boolean;
+  ready: boolean;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -111,8 +113,15 @@ export function validateInput(msg: WireMessage): Validated<InputFields> {
   }
   const handbrake = msg.handbrake ?? false;
   const nitro = msg.nitro ?? false;
-  if (typeof handbrake !== "boolean" || typeof nitro !== "boolean") {
-    return fail("bad_message", "handbrake/nitro must be booleans");
+  const use = msg.use ?? false;
+  const ready = msg.ready ?? false;
+  if (
+    typeof handbrake !== "boolean" ||
+    typeof nitro !== "boolean" ||
+    typeof use !== "boolean" ||
+    typeof ready !== "boolean"
+  ) {
+    return fail("bad_message", "handbrake/nitro/use/ready must be booleans");
   }
   return {
     ok: true,
@@ -123,6 +132,8 @@ export function validateInput(msg: WireMessage): Validated<InputFields> {
       brake: clamp(msg.brake, 0, 1),
       handbrake,
       nitro,
+      use,
+      ready,
     },
   };
 }
@@ -130,7 +141,34 @@ export function validateInput(msg: WireMessage): Validated<InputFields> {
 export interface EventFields {
   playerId: string;
   name: string;
-  message: WireMessage;
+  /** The sanitised message to forward; `v` is (re)added by `encode` when it is sent. */
+  message: Record<string, unknown>;
+}
+
+/** Clamp/trim the fields of the known events to docs/PROTOCOL.md §4.4 ranges. Unknown event names
+ *  are forwarded verbatim — the doc lets the host add events later and phones ignore unknown names. */
+function sanitizeEvent(msg: WireMessage): Record<string, unknown> {
+  const playerId = msg.playerId as string;
+  const name = msg.name as string;
+  switch (name) {
+    case "vibrate": {
+      const ms = isFiniteNumber(msg.ms) ? clamp(Math.round(msg.ms), 1, 500) : 60;
+      return { type: "event", playerId, name, ms };
+    }
+    case "status": {
+      const text = typeof msg.text === "string" ? msg.text.slice(0, 40) : "";
+      return { type: "event", playerId, name, text };
+    }
+    case "finished": {
+      const message: Record<string, unknown> = { type: "event", playerId, name };
+      if (isFiniteNumber(msg.position)) {
+        message.position = msg.position;
+      }
+      return message;
+    }
+    default:
+      return { ...msg };
+  }
 }
 
 export function validateEvent(msg: WireMessage): Validated<EventFields> {
@@ -140,7 +178,10 @@ export function validateEvent(msg: WireMessage): Validated<EventFields> {
   if (typeof msg.name !== "string" || msg.name.length === 0) {
     return fail("bad_message", "event.name is required");
   }
-  return { ok: true, value: { playerId: msg.playerId, name: msg.name, message: msg } };
+  return {
+    ok: true,
+    value: { playerId: msg.playerId, name: msg.name, message: sanitizeEvent(msg) },
+  };
 }
 
 export function validateTimestamp(msg: WireMessage): Validated<{ t: number }> {

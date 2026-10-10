@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>NFS Controller</title>
+    <title>AUTO: Clash — Controller</title>
     <style>
       :root {
         --bg: #101318;
@@ -15,12 +15,18 @@
         --accent: #37c871;
         --danger: #e5484d;
         --nitro: #3b9dff;
+        --item: #a06bff;
       }
       * {
         box-sizing: border-box;
         -webkit-user-select: none;
         user-select: none;
         -webkit-tap-highlight-color: transparent;
+      }
+      /* The `hidden` attribute must win over the author `display` rules below (.overlay/#drive
+         both set display:flex), otherwise the join and drive screens show at once. */
+      [hidden] {
+        display: none !important;
       }
       html,
       body {
@@ -76,7 +82,23 @@
         border-color: var(--accent);
         color: #06120b;
         font-weight: 700;
+      }
+      /* Room code input with the Join button to its right, on one line. */
+      .join-row {
+        display: flex;
+        gap: 0.5rem;
         width: min(20rem, 80vw);
+        align-items: stretch;
+      }
+      .join-row #code {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+      }
+      .join-row #connect {
+        flex: 0 0 auto;
+        width: auto;
+        white-space: nowrap;
       }
       #join-status {
         min-height: 1.2em;
@@ -90,45 +112,75 @@
         display: flex;
         flex-direction: column;
       }
-      #status-bar {
+      /* Slim header: connection status, event text, and the tilt controls. */
+      #topbar {
+        position: relative;
+        z-index: 20;
+        flex: 0 0 auto;
         display: flex;
-        justify-content: space-between;
+        align-items: center;
         gap: 0.5rem;
-        padding: max(0.5rem, env(safe-area-inset-top)) 1rem 0.5rem;
+        padding: max(0.4rem, env(safe-area-inset-top)) 0.8rem 0.4rem;
         font-size: 0.8rem;
         color: #9aa4b2;
       }
+      #conn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
       #event-text {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: center;
         color: #eef1f5;
         font-weight: 600;
       }
-      #pills {
-        position: absolute;
-        top: env(safe-area-inset-top);
-        left: 50%;
-        transform: translateX(-50%);
-        display: flex;
-        gap: 0.5rem;
-        padding-top: 0.5rem;
-      }
       .pill {
-        padding: 0.5rem 0.9rem;
+        flex: 0 0 auto;
+        padding: 0.45rem 0.85rem;
         font-size: 0.8rem;
         border-radius: 999px;
       }
+      /* Lobby gate: the player must tap PLAY before the host will start the race. */
+      .ready-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8, 12, 18, 0.78);
+      }
+      #play {
+        font-size: clamp(1.6rem, 8vmin, 2.6rem);
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        padding: 1.2rem 2.2rem;
+        border-radius: 1.2rem;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #06120b;
+      }
+      /* Split-thumb layout: the right thumb owns a full-height GAS zone; the left thumb gets
+         BRAKE above ITEM. Brake (continuous) sits away from the thumb's rest; ITEM (edge-triggered,
+         a no-op with no item) sits at the rest, so a settling thumb can't brake the car by accident. */
       #controls {
-        margin-top: auto;
+        flex: 1 1 auto;
+        min-height: 0;
         display: grid;
         grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr 1fr;
         gap: 0.6rem;
         padding: 0 0.6rem max(0.6rem, env(safe-area-inset-bottom));
-        height: 62%;
       }
       .pad {
-        border-radius: 1rem;
-        font-size: 1.1rem;
-        font-weight: 700;
-        letter-spacing: 0.05em;
+        border-radius: 1.25rem;
+        font-size: clamp(1.5rem, 8vmin, 3.4rem);
+        font-weight: 800;
+        letter-spacing: 0.08em;
         background: var(--panel);
         border-color: #333c49;
         touch-action: none;
@@ -137,49 +189,50 @@
         filter: brightness(1.5);
       }
       .pad[data-control="throttle"] {
+        grid-column: 2;
+        grid-row: 1 / span 2;
         background: #14351f;
         border-color: var(--accent);
       }
       .pad[data-control="brake"] {
+        grid-column: 1;
+        grid-row: 1;
         background: #351619;
         border-color: var(--danger);
       }
-      .pad[data-control="handbrake"] {
-        background: #2b2b16;
-      }
-      .pad[data-control="nitro"] {
-        background: #142a44;
-        border-color: var(--nitro);
-      }
-      #controls .pad:nth-child(3),
-      #controls .pad:nth-child(4) {
-        font-size: 0.95rem;
+      .pad[data-control="use"] {
+        grid-column: 1;
+        grid-row: 2;
+        background: #2a1c40;
+        border-color: var(--item);
       }
     </style>
   </head>
   <body>
     <div id="join" class="overlay">
-      <h1>NFS CONTROLLER</h1>
-      <input id="code" maxlength="5" inputmode="latin" placeholder="ROOM" autocomplete="off" />
+      <h1>AUTO: CLASH</h1>
       <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" />
-      <button id="connect">Join game</button>
+      <div class="join-row">
+        <input id="code" maxlength="5" inputmode="latin" placeholder="ROOM" autocomplete="off" />
+        <button id="connect">Join game</button>
+      </div>
       <p id="join-status"></p>
     </div>
 
     <div id="drive" hidden>
-      <div id="status-bar">
+      <div id="topbar">
         <span id="conn">…</span>
         <span id="event-text"></span>
-      </div>
-      <div id="pills">
         <button id="tilt" class="pill">Enable tilt</button>
         <button id="calibrate" class="pill" disabled>Calibrate</button>
       </div>
       <div id="controls">
-        <button class="pad" data-control="brake">BRAKE</button>
         <button class="pad" data-control="throttle">GAS</button>
-        <button class="pad" data-control="handbrake">HANDBRAKE</button>
-        <button class="pad" data-control="nitro">NITRO</button>
+        <button class="pad" data-control="brake">BRAKE</button>
+        <button class="pad" data-control="use">ITEM</button>
+      </div>
+      <div id="ready" class="ready-overlay">
+        <button id="play">TAP TO PLAY</button>
       </div>
     </div>
 

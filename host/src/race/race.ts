@@ -20,7 +20,7 @@ export interface PlayerSnapshot {
   position: Vec3;
 }
 
-export type RacePhase = "countdown" | "racing" | "finished";
+export type RacePhase = "waiting" | "countdown" | "racing" | "finished";
 
 export interface PlayerProgress {
   player: number;
@@ -33,6 +33,10 @@ export interface PlayerProgress {
   nextCheckpoint: number;
   finished: boolean;
   finishTime: number | null;
+  /** Seconds for the most recently completed lap, or null before the first crossing. */
+  lastLapTime: number | null;
+  /** Best completed lap time in seconds, or null before the first crossing. */
+  bestLapTime: number | null;
 }
 
 export interface RaceConfig {
@@ -44,6 +48,8 @@ export interface RaceConfig {
   lateralTolerance?: number;
   /** A gate only triggers within this distance of its centre (metres). */
   triggerRange?: number;
+  /** Start in the `waiting` phase (network lobby) instead of counting down immediately. */
+  waitingForPlayers?: boolean;
 }
 
 interface Gate {
@@ -82,6 +88,10 @@ export class Race {
   private readonly finished: boolean[];
   private readonly finishTime: Array<number | null>;
   private readonly finishOrder: number[] = [];
+  /** Time (s since green) the current lap started, per player — for lap timing. */
+  private readonly lapStart: number[];
+  private readonly lastLap: Array<number | null>;
+  private readonly bestLap: Array<number | null>;
 
   constructor(config: RaceConfig) {
     if (config.checkpoints.length < 2) {
@@ -97,6 +107,7 @@ export class Race {
     this.triggerRange = config.triggerRange ?? DEFAULT_TRIGGER_RANGE;
     this.countdown = this.countdownSeconds;
     this.gates = buildGates(config.checkpoints);
+    this.mode = config.waitingForPlayers === true ? "waiting" : "countdown";
 
     this.next = new Array<number>(this.playerCount).fill(1);
     this.laps = new Array<number>(this.playerCount).fill(0);
@@ -104,10 +115,21 @@ export class Race {
     this.lastPos = new Array<Vec3 | null>(this.playerCount).fill(null);
     this.finished = new Array<boolean>(this.playerCount).fill(false);
     this.finishTime = new Array<number | null>(this.playerCount).fill(null);
+    this.lapStart = new Array<number>(this.playerCount).fill(0);
+    this.lastLap = new Array<number | null>(this.playerCount).fill(null);
+    this.bestLap = new Array<number | null>(this.playerCount).fill(null);
   }
 
   get phase(): RacePhase {
     return this.mode;
+  }
+
+  /** Leave the network lobby and start the countdown. No-op unless currently `waiting`. */
+  begin(): void {
+    if (this.mode === "waiting") {
+      this.mode = "countdown";
+      this.countdown = this.countdownSeconds;
+    }
   }
 
   /** Seconds left on the countdown (0 once racing). */
@@ -122,7 +144,7 @@ export class Race {
 
   /** Advance one fixed step. `players[i].position` is car `i`'s current world position. */
   update(dt: number, players: PlayerSnapshot[]): void {
-    if (this.mode === "finished") return;
+    if (this.mode === "finished" || this.mode === "waiting") return;
     if (this.mode === "countdown") {
       this.countdown = Math.max(0, this.countdown - dt);
       if (this.countdown <= 0) {
@@ -188,6 +210,8 @@ export class Race {
       nextCheckpoint: this.next[player],
       finished: this.finished[player],
       finishTime: this.finishTime[player],
+      lastLapTime: this.lastLap[player],
+      bestLapTime: this.bestLap[player],
     }));
   }
 
@@ -199,6 +223,12 @@ export class Race {
   private pass(player: number): void {
     const gate = this.next[player];
     if (gate === 0) {
+      // Crossing the start/finish line completes a lap: time it before starting the next.
+      const lapTime = this.elapsed - this.lapStart[player];
+      this.lapStart[player] = this.elapsed;
+      this.lastLap[player] = lapTime;
+      this.bestLap[player] =
+        this.bestLap[player] === null ? lapTime : Math.min(this.bestLap[player], lapTime);
       this.laps[player] += 1;
       if (this.laps[player] >= this.lapCount) {
         this.finished[player] = true;

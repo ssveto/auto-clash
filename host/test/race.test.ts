@@ -61,6 +61,28 @@ test("requires at least two checkpoints and one player", () => {
   assert.throws(() => new Race({ checkpoints: CPS, lapCount: 1, playerCount: 0 }));
 });
 
+test("starts in the waiting lobby and only counts down after begin()", () => {
+  const race = new Race({
+    checkpoints: CPS,
+    lapCount: 1,
+    playerCount: 2,
+    countdownSeconds: 0,
+    waitingForPlayers: true,
+  });
+  const positions = [CPS[0].position, CPS[1].position];
+  assert.equal(race.phase, "waiting");
+  for (let i = 0; i < 180; i += 1) {
+    race.update(DT, snapshots(positions));
+  }
+  assert.equal(race.phase, "waiting", "the lobby never times out on its own");
+  assert.equal(race.raceTime, 0);
+
+  race.begin();
+  assert.equal(race.phase, "countdown");
+  race.update(DT, snapshots(positions)); // countdownSeconds 0 -> green on the next tick
+  assert.equal(race.phase, "racing");
+});
+
 test("counts down before going green", () => {
   const positions: Vec3[] = [CPS[0].position, CPS[0].position];
   const race = new Race({ checkpoints: CPS, lapCount: 2, playerCount: 2, countdownSeconds: 3 });
@@ -124,6 +146,26 @@ test("standings rank by laps then checkpoint progress", () => {
     [2, 1],
     "1-based positions follow standings"
   );
+});
+
+test("records lap times and keeps the best", () => {
+  const positions: Vec3[] = [CPS[0].position];
+  const race = new Race({ checkpoints: CPS, lapCount: 3, playerCount: 1, countdownSeconds: 0 });
+  startRacing(race, positions);
+  const lap = (): void => {
+    for (const gate of [1, 2, 3, 0]) {
+      cross(race, positions, 0, gate);
+    }
+  };
+  lap();
+  const first = race.progress()[0];
+  assert.equal(first.bestLapTime !== null, true);
+  assert.equal(first.lastLapTime, first.bestLapTime);
+  race.update(5, snapshots(positions)); // idle 5 s before the next lap
+  lap();
+  const second = race.progress()[0];
+  assert.equal((second.lastLapTime as number) > (second.bestLapTime as number), true);
+  assert.equal(second.bestLapTime, first.bestLapTime, "the faster first lap stays the best");
 });
 
 test("finishes after lapCount and records finish order", () => {

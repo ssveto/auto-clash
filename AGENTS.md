@@ -2,23 +2,23 @@
 
 ## Current state (important)
 
-Phases 0–2 are done. **Phase 3 pivot: the browser host is being migrated from the Godot web
-export to a three.js + Rapier app in `host/`** (renderer, vehicle, input/net/HUD, arena, and
-an OSM track loader landed). Godot is archived as a reference/fallback and still served at
-`/godot/`. The OSM converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
+The host is a **three.js + Rapier app in `host/`** (renderer, vehicle, input/net/HUD, arena and an
+OSM track loader). The earlier Godot host has been **removed** (git history keeps it). The OSM
+converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
 
-- `host/` — **primary host** (NEW): three.js renderer (N scissored viewports, one chase camera
-  per player) + a custom raycast vehicle on a Rapier body (D066); ports of the input/router/net/HUD
-  from Godot. Bundled
+- `host/` — **primary host**: three.js renderer (N scissored viewports, one chase camera
+  per player) + a custom raycast vehicle on a Rapier body (D066); the input router, net client and
+  HUD live here. Bundled
   with esbuild; physics has Node tests (`npm test`). `src/config.ts` holds player count,
   render scale and the network URL (auto-derived from the page origin on web). `/game/` opens a
-  **main menu** (`src/ui/menu.ts`): pick a track (from `content/manifest.json`), player count,
-  network/local mode and render scale, then start.
-- `game/` — Godot 4.7.2 project, **archived** reference (vehicle model, bench rig). Served at
-  `/godot/`; no longer the primary target.
+  **main menu** (`src/ui/menu.ts`): pick a circuit from a **dropdown** (from `content/manifest.json`)
+  with a side **layout preview**, player count, game mode (race/combat/pursuit), connection
+  (Network / Keyboard) and render scale, then start. Network mode opens a **lobby popup**
+  (`src/ui/lobby.ts`) with the join QR + the roster of joined players.
 - `relay/` — Node + TS: `RoomManager` (rooms, slots, reconnect), validation, rate limiting,
-  tests, and an HTTP/HTTPS static server serving controller (`/`), host (`/game/`), Godot
-  fallback (`/godot/`) and `/ws`.
+  connection/frame caps, a 10 s idle eviction and an origin-checked `/ws` (`docs/PROTOCOL.md` §5.1),
+  tests, and an HTTP/HTTPS static server (dotfile/symlink-safe, CSP headers) serving controller
+  (`/`), host (`/game/`) and `/ws`.
 - `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
 - `tools/nfs/` — CLI subcommand stubs (deferred).
 - `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (stdlib-only). `fetch` (Overpass),
@@ -43,19 +43,16 @@ has started: race rules core + countdown/lap/position HUD are in (`host/src/race
 track-select: the `/game/` main menu + `content/manifest.json` track discovery are in; more
 curated tracks remain.
 
-Godot is installed at `/usr/bin/godot` (4.7.2). See "Verifying Godot changes" below.
-
 ## Sources of truth
 
 - `docs/PLAN.md` — **current roadmap, status and next steps. Read this first.**
 - `docs/PROTOCOL.md` — binding contract for relay ⇄ host ⇄ controller messages.
 - `docs/CONTENT_FORMAT.md` — binding contract for car/track loading (`glb` + JSON sidecar).
 - `docs/TRACKS.md` — catalogue of famous circuits we could build, with a fun rating + method.
-- `docs/DEPLOY.md` — LAN serving (relay serves `/`, `/game/`, `/godot/`, `/ws`).
+- `docs/DEPLOY.md` — LAN serving (relay serves `/`, `/game/`, `/ws`).
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
-- `docs/BENCH.md` — perf measurement rig (written for the archived Godot build; thresholds
-  still apply).
-- `docs/DECISIONS.md` — decision log (D001–D083).
+- `docs/BENCH.md` — perf measurement rig and the host budget (thresholds).
+- `docs/DECISIONS.md` — decision log (D001–D117).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
@@ -65,7 +62,7 @@ change the doc first, then the code. Never silently deviate. Breaking protocol c
 ## Layout (actual)
 
 `/docs` · `/host` (three.js + Rapier, primary) · `/relay` (Node + TS + `ws`) ·
-`/controller` (TS + esbuild) · `/game` (Godot 4.7, archived) · `/tools/nfs` (Python, deferred) ·
+`/controller` (TS + esbuild) · `/tools/nfs` (Python, deferred) ·
 `/tools/osm` (Python, stdlib-only).
 
 ## Verifying host changes
@@ -76,7 +73,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config (57 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps (136 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -93,10 +90,34 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
 - The served host is **network mode by default** (it hosts a room), but `/game/` now shows the
   **main menu** first. `?start=1` skips the menu and boots directly (the bench uses this).
   Add `?local=1` for keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`,
-  `?relay=host:port`, `?camDist` / `?camHeight` / `?camFov` / `?camSpeedFov` (chase camera).
+  `?mode=race|combat|pursuit`, `?relay=host:port`, `?camDist` / `?camHeight` / `?camFov` /
+  `?camSpeedFov` (chase camera).
 - The menu lists tracks from `content/manifest.json` (CONTENT_FORMAT.md §2). Regenerate it after
   building tracks: `cd tools/osm && python -m osmconv manifest --dir ../../host/content`.
-  A missing/invalid manifest degrades to the arena only — never a crash.
+  A missing/invalid manifest degrades to the arena only — never a crash. The menu's **layout
+  preview** fetches `content/<path>/track.json` on selection (`content/track_path.ts`, no glTF) and
+  draws it with the shared `ui/track_map.ts` (the same code as the HUD minimap). Network mode shows
+  the **lobby popup** (`ui/lobby.ts`) while the race is `waiting`; its host **Start now** button
+  calls `Race.begin()` as a fallback to the phone ready-up.
+- **Race-day pack (D121):** the menu's **AI rivals** (0–3, `?ai=`) fill the grid up to 4 cars using
+  `AiInputSource`/`AiDriver` (`racerAiConfig()`); AI are ordinary `Race` entries but get **no
+  viewport/panel** (`RacingHudOptions.panelCount`) — they only show as dots on the minimaps. **Slipstream**
+  is `gameplay/draft.ts` → `Vehicle.setDraft()` (raises the cap + cuts drag). **Gaps/best laps** come
+  from `race/track_position.ts` + `Race` lap timing. **Catch-up items**: last place always draws nitro.
+  **Hazards** (`gameplay/obstacles.ts`, on by default, `?hazards=0`) are seeded cone/construction
+  spots that only appear once the leader is within 150 m, then get a fixed Rapier collider +
+  `render/hazard_view.ts` instanced draw. Params: `?ai=0..3`, `?hazards=0`.
+- **AI + pursuit (D122):** `gameplay/ai_driver.ts` is a pure-pursuit controller with a **speed-scaled
+  look-ahead**, a **grip-limited corner speed** (sharpest radius over an arc → `sqrt(maxLateralG·g·R)`),
+  **separation** steering, **stuck reverse-recovery**, open/closed paths, lead pursuit and a patrol
+  `setSpeedScale`. Pursuit (`gameplay/pursuit.ts`) is **"catch & slow"**, not freeze: a near cop
+  engages a player over `engageSpeedKph` and applies a **speed governor** (`Vehicle.applySlow` =
+  engine/accel cap + drag), **side drag** (grip cut) and a **pit nudge** (lateral impulse); it
+  **disengages** (hazards on, `copPlan` patrol) below `disengageSpeedKph` or after
+  `disengageHoldSeconds`, with a re-engage cooldown. A **start grace** + cops spawning outside the
+  governor radius prevent the old spawn-time freeze. "Caught" is feedback only. Cops get a pursuit
+  boost so they can catch up (the car cap is shared). `VehicleView.setHazard()` blinks the siren
+  amber when disengaged. Two cops spawn behind the grid on `aiPath`.
 - The car is a **custom four-wheel raycast vehicle** (`src/physics/vehicle.ts` + `tyre.ts`), not
   Rapier's `DynamicRayCastVehicleController` (which has no tyre model and felt floaty). Forward is
   **−Z**; engine/steering sign lives in `vehicle.ts` and is regression-tested — don't flip it.
@@ -140,19 +161,6 @@ python -m osmconv inspect --osm city.json          # node/way/building counts
 python -m osmconv manifest --dir ../../host/content  # refresh the host menu's track list
 ```
 
-## Verifying Godot changes (archived)
-
-Godot is at `/usr/bin/godot`. New `class_name` scripts are not visible to headless runs
-until the project rescans, so always import first:
-
-```sh
-godot --headless --path game --import      # rescan class_name cache
-godot --headless --path game --quit-after 240   # run main scene ~4s, surfaces errors
-```
-
-Headless has no rendering but runs the full physics simulation, so script/runtime errors and
-physics blow-ups are caught. `game/.godot/` is generated and git-ignored.
-
 ## Running the full stack (browser-first)
 
 One HTTPS origin serves everything: the host browser loads the three.js build, phones load the
@@ -167,13 +175,13 @@ cd ../relay && TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start  #
 ```
 
 Then open `https://<lan-ip>:8443/game/` in the host browser (it derives the `wss://` URL and
-hosts a room automatically) and `https://<lan-ip>:8443/?room=CODE` on each phone. The Godot
-fallback build is at `/godot/` (build it per `docs/DEPLOY.md`). Tests: `cd host && npm test`,
-`cd relay && npm test`.
+hosts a room automatically) and `https://<lan-ip>:8443/?room=CODE` on each phone. Tests:
+`cd host && npm test`, `cd relay && npm test`.
 
 ## Hard constraints (each fix cost a session in the plan — don't regress)
 
-- **Plain WebSocket (`ws`), NOT Socket.IO.** Godot's `WebSocketPeer` cannot speak Socket.IO.
+- **Plain WebSocket (`ws`), NOT Socket.IO.** The relay speaks a tiny JSON protocol over plain
+  `ws`; Socket.IO is not used.
 - **Phone sensors need a secure context.** Controller served over HTTPS and connects via
   `wss://`. iOS requires `DeviceOrientationEvent.requestPermission()` from a user gesture.
 - **The primary host is three.js + Rapier** (`host/`). The car is a **custom raycast vehicle** on a
@@ -181,8 +189,6 @@ fallback build is at `/godot/` (build it per `docs/DEPLOY.md`). Tests: `cd host 
   viewports on a single renderer. **No real-time shadows in split-screen** (baked/ambient +
   directional): the world is submitted once per viewport, so merged geometry/LOD and low draw
   calls matter more than triangle count.
-- **Godot is archived.** The Godot web export still must use the **Compatibility** renderer
-  (Forward+ does not run on web); it is kept as a reference/fallback at `/godot/`.
 - **Separation of concerns (do not break):**
   - The host never knows the input source — vehicles read a `PlayerInput`; keyboard, gamepad
     and phone all fill it identically.
@@ -190,7 +196,7 @@ fallback build is at `/godot/` (build it per `docs/DEPLOY.md`). Tests: `cd host 
     (glTF + JSON); placeholder and converted OSM content share one format.
   - Relay holds **no game logic and no persistence**; it only routes rooms and messages.
   - Converters are standalone CLIs with **no engine dependency**.
-- **Typed TS** in `host/`, `controller/` and `relay/`; typed GDScript only in archived `game/`.
+- **Typed TS** in `host/`, `controller/` and `relay/`.
   Content that is invalid/missing is skipped with a warning, never a crash (`CONTENT_FORMAT.md`
   §5).
 - **Car forward direction is `-Z`** (glTF Y-up); converters own all axis/scale conversion,
@@ -199,13 +205,12 @@ fallback build is at `/godot/` (build it per `docs/DEPLOY.md`). Tests: `cd host 
 ## Legal / assets
 
 NFS III assets are handled offline and must **never be committed or shipped**.
-`game/content/nfs/` is git-ignored; the game must run on placeholder content alone.
 Do not embed game data in the repo; converter tests use synthetic inputs, not copyrighted data.
 Check the license of any parser you reference (e.g. OpenNFS) before copying code.
 
 OSM data is © OpenStreetMap contributors, licensed **ODbL**. Personal use is fine; if the
 generated city is ever distributed, show the attribution. `tools/osm/` output is generated
-content, git-ignored like NFS content (see `game/content/`).
+content, git-ignored like NFS content (see `.gitignore`).
 
 ## Session conventions (from the plan)
 

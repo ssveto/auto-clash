@@ -53,6 +53,16 @@ export class Vehicle {
   private travelYaw = NaN;
   /** Speed (m/s) when the current drift started; the speed assist holds the car near it. */
   private driftSpeedRef = 0;
+  /** Temporary grip multiplier from an oil slick (1 = full grip); decays after `gripTimer`. */
+  private gripScale = 1;
+  private gripTimer = 0;
+  /** Seconds of nitro boost left (from the nitro pickup item); 0 = not boosting. */
+  private boostTimer = 0;
+  /** Slipstream strength (0..1) set each step by the host; raises the cap and cuts drag. */
+  private draft = 0;
+  /** Temporary speed-governor scale from police (1 = full pace); decays after `slowTimer`. */
+  private slowScale = 1;
+  private slowTimer = 0;
 
   constructor(world: RAPIER.World, tuning: VehicleTuning, position: Vec3, yaw = 0) {
     this.world = world;
@@ -76,7 +86,7 @@ export class Vehicle {
     // heavy and rolling over, and it keeps the suspension load even.
     const m = tuning.mass;
     const ix = (m / 12) * (half.y * half.y + half.z * half.z);
-    const iy = (m / 12) * (half.x * half.x + half.z * half.z);
+    const iy = ((m / 12) * (half.x * half.x + half.z * half.z)) * tuning.yawInertiaScale;
     const iz = (m / 12) * (half.x * half.x + half.y * half.y);
     this.body.setAdditionalMassProperties(
       m,
@@ -115,6 +125,24 @@ export class Vehicle {
     body.resetForces(false);
     body.resetTorques(false);
 
+    // Decay a temporary grip cut (oil slick) back to full grip.
+    if (this.gripTimer > 0) {
+      this.gripTimer -= dt;
+      if (this.gripTimer <= 0) {
+        this.gripTimer = 0;
+        this.gripScale = 1;
+      }
+    }
+
+    // Decay the police speed governor (engine cap + drag) back to full pace.
+    if (this.slowTimer > 0) {
+      this.slowTimer -= dt;
+      if (this.slowTimer <= 0) {
+        this.slowTimer = 0;
+        this.slowScale = 1;
+      }
+    }
+
     const rotation = body.rotation();
     const position = body.translation();
     const up = rotate(rotation, UP);
@@ -126,7 +154,14 @@ export class Vehicle {
     // Longitudinal demand from the *signed* forward speed so reversing never fights the brake
     // (D056). Brake while still moving the other way; once stopped, accept the new direction.
     const signed = this.forwardSpeed();
-    const cap = input.nitro ? tuning.nitroMaxSpeed : tuning.maxSpeed;
+    // Nitro comes from the held input (keyboard/dev) or the pickup item's timed boost.
+    const boosting = input.nitro || this.boostTimer > 0;
+    if (this.boostTimer > 0) {
+      this.boostTimer = Math.max(0, this.boostTimer - dt);
+    }
+    const cap =
+      ((boosting ? tuning.nitroMaxSpeed : tuning.maxSpeed) + tuning.draftCapBonus * this.draft) *
+      this.slowScale;
     let drive = 0; // newtons along the car's forward axis
     let brake = 0; // newtons opposing motion
     if (input.throttle > 0) {
@@ -135,9 +170,9 @@ export class Vehicle {
       } else if (signed < cap) {
         // Cut the engine at the cap so top speed is held by the speed limiter (the drag below then
         // only shapes coast-down when the throttle is released, not the cap).
-        const scale = input.nitro ? tuning.nitroMultiplier : 1;
+        const scale = boosting ? tuning.nitroMultiplier : 1;
         const powerLimited = (tuning.enginePower * scale) / Math.max(Math.abs(signed), 5);
-        drive = Math.min(tuning.engineForce * scale, powerLimited) * input.throttle;
+        drive = Math.min(tuning.engineForce * scale, powerLimited) * input.throttle * this.slowScale;
       }
     } else if (input.brake > 0) {
       if (signed > tuning.reverseThreshold) {
@@ -245,6 +280,7 @@ export class Vehicle {
       if (!wheel.front) {
         mu *= rearDriftGrip;
       }
+      mu *= this.gripScale;
 
       const lateral = lateralForce(mu, load, slipAngle, peakSlip);
 
@@ -295,13 +331,24 @@ export class Vehicle {
     }
     this.applySlipCap();
 
+    // Slipstream: a forward shove while tucked behind another car. With the raised cap and the
+    // reduced drag below it lets a follower slingshot past on a straight.
+    if (this.draft > 0) {
+      const force = tuning.draftForce * this.draft;
+      body.applyImpulse({ x: forward.x * force * dt, y: 0, z: forward.z * force * dt }, false);
+    }
+
     // Coasting resistance + top-speed limiter, applied at the centre of mass (no torque). Rolling
     // resistance + aero drag slow the car when the throttle is released; the limiter only resists
     // *above* the cap, which holds top speed and bleeds nitro overspeed back.
     const velocity = body.linvel();
     const horizontal = Math.hypot(velocity.x, velocity.z);
     if (horizontal > 0.05) {
-      let magnitude = tuning.rollingResistance + tuning.dragCoefficient * horizontal * horizontal;
+      const draftDrag = 1 - 0.5 * this.draft;
+      const slowDrag = 1 + (1 - this.slowScale);
+      let magnitude =
+        (tuning.rollingResistance + tuning.dragCoefficient * horizontal * horizontal * draftDrag) *
+        slowDrag;
       const over = horizontal - cap;
       if (over > 0) {
         magnitude += tuning.mass * tuning.speedLimiterGain * over;
@@ -500,6 +547,66 @@ export class Vehicle {
   position(): Vec3 {
     const t = this.body.translation();
     return { x: t.x, y: t.y, z: t.z };
+  }
+
+  /** Unit forward direction in the XZ plane (flattened), for aiming items / AI. */
+  forward(): Vec3 {
+    const r = this.body.rotation();
+    const fx = -2 * (r.w * r.y + r.x * r.z);
+    const fz = -1 + 2 * (r.x * r.x + r.y * r.y);
+    const length = Math.hypot(fx, fz);
+    return length > 1e-4 ? { x: fx / length, y: 0, z: fz / length } : { x: 0, y: 0, z: -1 };
+  }
+
+  /**
+   * Apply an external impulse (N·s) at the body centre and wake the body — a Combat hit shove.
+   * Call it after `update()` and before `world.step()` so it is not cleared by the per-step force
+   * reset. The no-spin governor still bounds any rotation it induces.
+   */
+  applyImpulse(impulse: Vec3): void {
+    this.body.applyImpulse({ x: impulse.x, y: impulse.y, z: impulse.z }, true);
+  }
+
+  /**
+   * Cut tyre grip to `scale` (0.1..1) for `duration` seconds — an oil slick. The strongest cut
+   * wins while several overlap. Bounded low so the car slides but the no-spin governor still holds.
+   */
+  applyGripScale(scale: number, duration: number): void {
+    this.gripScale = Math.min(this.gripScale, clamp(scale, 0.1, 1));
+    this.gripTimer = Math.max(this.gripTimer, duration);
+  }
+
+  /**
+   * Grant a nitro boost for `duration` seconds — the nitro pickup item. Raises the speed cap and
+   * engine force exactly like the held `input.nitro` flag; a longer boost replaces a shorter one.
+   */
+  applyBoost(duration: number): void {
+    this.boostTimer = Math.max(this.boostTimer, duration);
+  }
+
+  /** Set the slipstream strength (0..1) for this step; the host refreshes it every step. */
+  setDraft(strength: number): void {
+    this.draft = clamp(strength, 0, 1);
+  }
+
+  /**
+   * Cap engine force / top speed and add drag for `duration` seconds — the police **speed
+   * governor**. `scale` (0..1) is the fraction of full pace left; the strongest cut wins while
+   * several overlap, so a player can't be slowed below the configured floor by stacking.
+   */
+  applySlow(scale: number, duration: number): void {
+    this.slowScale = Math.min(this.slowScale, clamp(scale, 0.1, 1));
+    this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  /** True while a police speed governor is active (HUD/phone). */
+  isSlowed(): boolean {
+    return this.slowTimer > 0;
+  }
+
+  /** True while a nitro boost is active (for the HUD / phone readout). */
+  isBoosting(): boolean {
+    return this.boostTimer > 0;
   }
 
   rotation(): { x: number; y: number; z: number; w: number } {

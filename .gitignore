@@ -5,17 +5,16 @@ node_modules/
 dist/
 dist-tests/
 
-# Godot
-game/.godot/
-game/.import/
-# Web export output (game/export/.gdignore is tracked so Godot skips this tree).
-game/export/web/
 # NFS content is converted locally and never committed or shipped.
 game/content/nfs/
 # OSM-converted track content is generated locally (see tools/osm).
 host/content/
 # Raw OSM / Overture extracts and bbox exports are fetched locally, never committed.
 tools/osm/data/
+
+# Local-only assets at the repo root (NFS content, screenshots) — never commit/ship.
+/*.glb
+/screen.png
 
 # Python
 __pycache__/

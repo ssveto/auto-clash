@@ -4,25 +4,97 @@ import * as THREE from "three";
 import { configFromLocation, resolveNetworkUrl, type HostConfig } from "./config";
 import { buildArena, SPAWN_POINTS } from "./content/arena";
 import { loadManifest } from "./content/manifest";
-import { loadTrack, applyTextureQuality, type SpawnPoint } from "./content/track_loader";
+import {
+  loadTrack,
+  applyTextureQuality,
+  applyDepthLayers,
+  type SpawnPoint,
+} from "./content/track_loader";
 import { GamepadSource } from "./input/gamepad_source";
 import { InputRouter } from "./input/input_router";
 import { KeyboardSource } from "./input/keyboard_source";
 import { PhoneInputSource } from "./input/phone_input_source";
-import { createPlayerInput } from "./input/player_input";
+import { createPlayerInput, type PlayerInput } from "./input/player_input";
+import { AiInputSource } from "./input/ai_input_source";
+import { AiDriver, defaultAiConfig, racerAiConfig } from "./gameplay/ai_driver";
+import { createGameDirector } from "./gameplay/director";
+import { draftStrength } from "./gameplay/draft";
+import { hazardSpotsFromPath, Obstacles, type HazardSpawn } from "./gameplay/obstacles";
+import { phoneStatusText } from "./gameplay/phone_status";
+import { pickupPadsFromPath } from "./gameplay/items";
+import { copPlan } from "./gameplay/pursuit";
 import { NetClient } from "./net/net_client";
 import type { InputMessage, PlayerJoined, PlayerLeft } from "./net/protocol";
 import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
-import { Race } from "./race/race";
+import { Race, type RaceCheckpoint } from "./race/race";
+import { gapSeconds, projectToTrack, trackLength } from "./race/track_position";
 import { ChaseCamera } from "./render/chase_camera";
+import { AdaptiveScale } from "./render/adaptive_scale";
 import { addEnvironment } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
+import { BUST_COLOR, EffectView, HIT_COLOR, NITRO_COLOR, PICKUP_COLOR, SHIELD_COLOR } from "./render/effects";
+import { HazardView } from "./render/hazard_view";
+import { ItemView } from "./render/item_view";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { playerState, RacingHud, type HudTrackPath } from "./ui/hud";
+import { Lobby, type LobbyPlayer } from "./ui/lobby";
 import { Menu } from "./ui/menu";
 // Rapier's wasm init is cached: retrying after a failed start must not re-initialize it.
 let rapierReady: Promise<void> | null = null;
+
+/** Police-car paint: dark, distinct from the four player colours. */
+const POLICE_COLOR = 0x101a2e;
+
+/** Network lobby roster refresh interval (ms) — the DOM rebuild is cheap, but not per-frame. */
+const LOBBY_REFRESH_MS = 150;
+
+/** Reference speed (m/s) for the HUD gap-to-leader estimate. */
+const GAP_REF_SPEED_MS = 28;
+
+/** Sample a point + heading `distance` metres *behind* `anchor` along a closed path (cop spawns). */
+function pointBehind(
+  points: Array<{ x: number; z: number }>,
+  anchor: { x: number; z: number },
+  distance: number
+): { x: number; z: number; yawDeg: number } {
+  const n = points.length;
+  let index = 0;
+  let best = Infinity;
+  for (let i = 0; i < n; i += 1) {
+    const d = (points[i].x - anchor.x) ** 2 + (points[i].z - anchor.z) ** 2;
+    if (d < best) {
+      best = d;
+      index = i;
+    }
+  }
+  let remaining = distance;
+  let i = index;
+  for (let guard = 0; guard < n; guard += 1) {
+    const a = points[(i - 1 + n) % n];
+    const b = points[i];
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (length >= remaining) {
+      const t = length > 0 ? remaining / length : 0;
+      const dx = (b.x - a.x) / (length || 1);
+      const dz = (b.z - a.z) / (length || 1);
+      return {
+        x: b.x + (a.x - b.x) * t,
+        z: b.z + (a.z - b.z) * t,
+        yawDeg: (Math.atan2(-dx, -dz) * 180) / Math.PI,
+      };
+    }
+    remaining -= length;
+    i = (i - 1 + n) % n;
+  }
+  const fallback = points[index];
+  return { x: fallback.x, z: fallback.z, yawDeg: 0 };
+}
+
+/** Heat as a HUD label ("HEAT 60%"), or null when negligible. */
+function heatLabel(heat: number): string | null {
+  return heat > 0.02 ? `HEAT ${Math.round(heat * 100)}%` : null;
+}
 
 function initRapier(): Promise<void> {
   rapierReady ??= RAPIER.init();
@@ -41,10 +113,15 @@ async function startGame(config: HostConfig): Promise<void> {
   const renderer = new ViewportRenderer(canvas, config);
   addEnvironment(scene, renderer.renderer, config.quality, config.timeOfDay);
 
+  // Network mode is decided here so the race can start in the `waiting` lobby phase.
+  const networkUrl = resolveNetworkUrl(config);
+  const networkMode = networkUrl !== "";
+
   let spawnPoints: SpawnPoint[] = SPAWN_POINTS.map((position) => ({ position, yawDeg: 0 }));
   let trackName = "";
   let hudTrack: HudTrackPath | undefined;
-  let race: Race | null = null;
+  let checkpoints: RaceCheckpoint[] = [];
+  let lapCount = 1;
   if (config.trackId !== "") {
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
@@ -52,21 +129,76 @@ async function startGame(config: HostConfig): Promise<void> {
     spawnPoints = track.spawnPoints;
     trackName = track.name;
     hudTrack = track.aiPath;
-    if (track.checkpoints.length >= 2) {
-      race = new Race({
-        checkpoints: track.checkpoints,
-        lapCount: track.lapCount,
-        playerCount: config.playerCount,
-      });
-    }
+    checkpoints = track.checkpoints;
+    lapCount = track.lapCount;
   } else {
     buildArena(scene, world);
   }
 
+  // Grid: human players (keyboard/gamepad or phone slots) + AI rivals filling the leftover slots.
+  // The grid holds 4 cars; AI needs a centreline to follow, so it is dropped on the bare arena.
+  const humanCount = config.playerCount;
+  const canHaveAi = hudTrack !== undefined && hudTrack.points.length >= 2;
+  const aiCount = canHaveAi ? Math.max(0, Math.min(config.aiRivals, 4 - humanCount)) : 0;
+  const totalCars = humanCount + aiCount;
+
+  let race: Race | null = null;
+  if (checkpoints.length >= 2) {
+    race = new Race({
+      checkpoints,
+      lapCount,
+      playerCount: totalCars,
+      // Network lobby: with more than one car, hold the countdown until every phone is ready.
+      waitingForPlayers: networkMode && totalCars > 1,
+    });
+  }
+
+  const pickupPads =
+    config.gameMode === "combat" && hudTrack !== undefined ? pickupPadsFromPath(hudTrack, 12) : [];
+  const director = createGameDirector(config.gameMode, race, {
+    pickupPads,
+    playerCount: totalCars,
+  });
+  const itemView =
+    director.items !== null
+      ? new ItemView(scene, director.items.pads.length, totalCars)
+      : null;
+  const effects = new EffectView(scene);
+
+  // Random hazards: cones / construction, placed along the centreline and revealed ahead of the
+  // pack. Seeded so every player sees the same field.
+  const hazardBaseY = spawnPoints[0]?.position.y ?? 0;
+  const obstacles =
+    config.hazards && hudTrack !== undefined && hudTrack.points.length >= 2
+      ? new Obstacles(
+          hazardSpotsFromPath(hudTrack, 90, 0x51ce),
+          trackLength(hudTrack.points, hudTrack.closed)
+        )
+      : null;
+  const hazardView =
+    obstacles !== null
+      ? new HazardView(
+          scene,
+          obstacles.list.filter((hazard) => hazard.type === "cone").length,
+          obstacles.list.filter((hazard) => hazard.type === "construction").length,
+          hazardBaseY
+        )
+      : null;
+  const addHazardBody = (spawn: HazardSpawn): void => {
+    const y = hazardBaseY + (spawn.type === "cone" ? 0.36 : 0.48);
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(spawn.x, y, spawn.z)
+    );
+    const desc =
+      spawn.type === "cone"
+        ? RAPIER.ColliderDesc.cylinder(0.36, 0.32)
+        : RAPIER.ColliderDesc.cuboid(1.2, 0.48, 0.2);
+    world.createCollider(desc, body);
+  };
+
+  applyDepthLayers(scene);
   applyTextureQuality(scene, renderer.renderer.capabilities.getMaxAnisotropy());
   const router = new InputRouter();
-  const networkUrl = resolveNetworkUrl(config);
-  const networkMode = networkUrl !== "";
 
   const phoneBySlot: PhoneInputSource[] = [];
   const phoneByPlayer = new Map<string, PhoneInputSource>();
@@ -74,7 +206,7 @@ async function startGame(config: HostConfig): Promise<void> {
   const views: VehicleView[] = [];
   const cameras: ChaseCamera[] = [];
 
-  for (let i = 0; i < config.playerCount; i += 1) {
+  for (let i = 0; i < humanCount; i += 1) {
     let source;
     if (networkMode) {
       const phone = new PhoneInputSource();
@@ -109,20 +241,96 @@ async function startGame(config: HostConfig): Promise<void> {
     );
   }
 
+  // AI rival racers fill the leftover grid slots. They get no camera — only humans get a viewport —
+  // but they are ordinary race entries (scored by checkpoints) drawn on every minimap.
+  const aiRacers: Array<{ vehicle: Vehicle; source: AiInputSource; input: PlayerInput }> = [];
+  if (aiCount > 0 && hudTrack !== undefined) {
+    const path = hudTrack.points;
+    for (let i = 0; i < aiCount; i += 1) {
+      const slot = humanCount + i;
+      const spawn = spawnPoints[slot % spawnPoints.length];
+      const vehicle = new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
+      const view = new VehicleView(
+        vehicle,
+        defaultTuning(),
+        PLAYER_COLORS[slot % PLAYER_COLORS.length]
+      );
+      view.addTo(scene);
+      vehicles.push(vehicle);
+      views.push(view);
+      aiRacers.push({
+        vehicle,
+        source: new AiInputSource(new AiDriver(path, { ...racerAiConfig(), closed: hudTrack.closed })),
+        input: createPlayerInput(),
+      });
+    }
+  }
+
+  // Pursuit-mode police: extra cars driven by the AI along the track's aiPath.
+  const cops: Vehicle[] = [];
+  const copViews: VehicleView[] = [];
+  const copSources: AiInputSource[] = [];
+  const copInputs: PlayerInput[] = [];
+  if (director.pursuit !== null && hudTrack !== undefined && hudTrack.points.length >= 2) {
+    const path = hudTrack.points;
+    const baseY = spawnPoints[0]?.position.y ?? 0;
+    const anchor = spawnPoints[0]?.position ?? { x: 0, y: 0, z: 0 };
+    const copCount = 2;
+    // Start well outside the governor radius so the lights don't trigger an instant engagement,
+    // then trail the pack on the racing line (never on top of a player's spawn).
+    const behind = director.pursuit.config.governorRadiusM + 8;
+    for (let i = 0; i < copCount; i += 1) {
+      const spot = pointBehind(path, anchor, behind + i * 14);
+      const cop = new Vehicle(
+        world,
+        defaultTuning(),
+        { x: spot.x, y: baseY + 0.5, z: spot.z },
+        (spot.yawDeg * Math.PI) / 180
+      );
+      const view = new VehicleView(cop, defaultTuning(), POLICE_COLOR, { siren: true });
+      view.addTo(scene);
+      cops.push(cop);
+      copViews.push(view);
+      copSources.push(new AiInputSource(new AiDriver(path, { ...defaultAiConfig(), closed: hudTrack.closed })));
+      copInputs.push(createPlayerInput());
+    }
+  }
+
   const hud = new RacingHud(document.body, {
-    playerCount: config.playerCount,
+    playerCount: totalCars,
+    panelCount: humanCount,
     colors: PLAYER_COLORS,
     track: hudTrack,
+    mode: config.gameMode,
   });
   if (config.debug) {
     document.body.classList.add("debug");
   }
-  if (networkMode) {
-    startNetwork(networkUrl, hud, phoneBySlot, phoneByPlayer);
-  } else if (trackName !== "") {
-    hud.setStatus(`track: ${trackName}   [WASD] P1   [ARROWS] P2`);
-  } else {
-    hud.setStatus("[WASD] P1   [ARROWS] P2   gamepads P3/P4");
+  const playerIdBySlot: Array<string | undefined> = [];
+  const playerNameBySlot: Array<string | undefined> = [];
+  const lobby = networkMode ? new Lobby(document.body) : null;
+  lobby?.onStart(() => {
+    // Host fallback: start even if a phone can't make it or hasn't readied up.
+    race?.begin();
+  });
+  const net = networkMode
+    ? startNetwork(
+        networkUrl,
+        hud,
+        lobby,
+        phoneBySlot,
+        phoneByPlayer,
+        playerIdBySlot,
+        playerNameBySlot,
+        config.joinOrigin
+      )
+    : null;
+  if (!networkMode) {
+    hud.setStatus(
+      trackName !== ""
+        ? `${config.gameMode} · ${trackName}   [WASD] P1   [ARROWS] P2`
+        : `${config.gameMode} · arena   [WASD] P1   [ARROWS] P2   gamepads P3/P4`
+    );
   }
 
   window.addEventListener("resize", () => renderer.resize());
@@ -130,6 +338,22 @@ async function startGame(config: HostConfig): Promise<void> {
 
   const fixed = 1 / config.physicsHz;
   const frozenInput = createPlayerInput();
+  // Phone status/finish events are sent on change only (never per frame).
+  const lastPhoneStatus: string[] = new Array(humanCount).fill("");
+  const finishSent: boolean[] = new Array(humanCount).fill(false);
+  let lastLobbyUpdate = 0;
+  /** Number of configured phone slots that have pressed PLAY (lobby readiness). */
+  const readyPlayerCount = (): number => {
+    let count = 0;
+    for (let i = 0; i < humanCount; i += 1) {
+      if (phoneBySlot[i]?.isReady() === true) count += 1;
+    }
+    return count;
+  };
+  // Adaptive render scale: trims resolution to hold 60 fps on a weak machine, restores it with
+  // headroom. It never exceeds the requested `renderScale`.
+  const adaptive = config.adaptive ? new AdaptiveScale(config.renderScale) : null;
+  let renderScale = config.renderScale;
   let last = performance.now();
   let accumulator = 0;
   let fps = 0;
@@ -145,6 +369,11 @@ async function startGame(config: HostConfig): Promise<void> {
       const instant = 1 / dt;
       fps = fps === 0 ? instant : fps * 0.9 + instant * 0.1;
     }
+    if (adaptive !== null) {
+      renderScale = adaptive.update(dt * 1000);
+    }
+    // Exposed for the headless bench (it reads `window.__renderScale` to confirm adaptive behaviour).
+    (window as unknown as { __renderScale?: number }).__renderScale = renderScale;
     frameWindow.push(dt * 1000);
     if (frameWindow.length > FRAME_WINDOW) {
       frameWindow.shift();
@@ -154,41 +383,300 @@ async function startGame(config: HostConfig): Promise<void> {
     const frameMaxMs = sorted[sorted.length - 1] ?? 0;
 
     let steps = 0;
+    const simStart = performance.now();
     while (accumulator >= fixed && steps < 5) {
-      // Freeze the cars during the race countdown (physics still settles them on the grid).
-      const frozen = race !== null && race.phase === "countdown";
+      // Lobby: leave the waiting phase once every configured phone has pressed PLAY.
+      if (race !== null && race.phase === "waiting" && readyPlayerCount() >= humanCount) {
+        race.begin();
+      }
+      // Freeze the cars during the countdown/lobby, and a busted car in Pursuit (physics settles).
+      const frozen = race !== null && (race.phase === "countdown" || race.phase === "waiting");
       router.update(fixed);
+
+      // Snapshot every car (position + heading + speed) once: drives the AI, cops and drafting.
+      const playerPositions = vehicles.map((vehicle) => vehicle.position());
+      const playerForwards = vehicles.map((vehicle) => vehicle.forward());
+      const carSnapshots = vehicles.map((_, i) => ({
+        x: playerPositions[i].x,
+        z: playerPositions[i].z,
+        forwardX: playerForwards[i].x,
+        forwardZ: playerForwards[i].z,
+        speedMs: vehicles[i].speedMs(),
+      }));
+
+      // AI rivals: hand each its own state plus the other cars to avoid, then drive.
+      for (let r = 0; r < aiRacers.length; r += 1) {
+        const racer = aiRacers[r];
+        const slot = humanCount + r;
+        racer.source.setCar(carSnapshots[slot]);
+        racer.source.setObstacles(carSnapshots.filter((_, i) => i !== slot));
+        racer.source.update(racer.input, fixed);
+      }
+      const inputs = vehicles.map((_, i) =>
+        i < humanCount ? router.players[i] : aiRacers[i - humanCount].input
+      );
+
+      // Police: box the governed player ("ahead" interceptor / "alongside" side drag) or patrol
+      // with hazards when disengaged. Frozen on the grid like everyone else.
+      const humanSnapshots = carSnapshots.slice(0, humanCount);
+      for (let c = 0; c < cops.length; c += 1) {
+        const cop = cops[c];
+        const position = cop.position();
+        copSources[c].setCar({
+          x: position.x,
+          z: position.z,
+          forwardX: cop.forward().x,
+          forwardZ: cop.forward().z,
+          speedMs: cop.speedMs(),
+        });
+        const plan = copPlan(position, humanSnapshots, (player) => director.isEngaged(player), {
+          patrolRangeM: 70,
+          engageSpeedKph: director.pursuit?.config.engageSpeedKph ?? 120,
+        });
+        copSources[c].setTarget(plan.target);
+        copSources[c].setObstacles(carSnapshots.filter((_, i) => i !== plan.player));
+        copSources[c].setPatrol(plan.patrol);
+        copViews[c].setHazard(plan.patrol);
+        // A chasing cop that is still behind gets a pursuit boost so it can actually catch a
+        // speeding player (the base car cap is the same for everyone). It eases once it is close.
+        if (!plan.patrol && plan.distance > 8) {
+          cop.applyBoost(0.2);
+        }
+        copSources[c].update(copInputs[c], fixed);
+        cop.update(fixed, frozen ? frozenInput : copInputs[c]);
+      }
+
+      // Slipstream: a car tucked behind another drafts. Applied just before the step.
+      if (hudTrack !== undefined) {
+        const draftCars = vehicles.map((vehicle, i) => {
+          const forward = vehicle.forward();
+          return {
+            x: playerPositions[i].x,
+            z: playerPositions[i].z,
+            forwardX: forward.x,
+            forwardZ: forward.z,
+          };
+        });
+        const draft = draftStrength(draftCars, vehicles.map((vehicle) => vehicle.speedMs()));
+        for (let i = 0; i < vehicles.length; i += 1) {
+          vehicles[i].setDraft(draft[i]);
+        }
+      }
+
       for (let i = 0; i < vehicles.length; i += 1) {
-        vehicles[i].update(fixed, frozen ? frozenInput : router.players[i]);
+        vehicles[i].update(fixed, frozen ? frozenInput : inputs[i]);
+      }
+
+      // Mode logic runs before the step so a hit impulse is applied in the same step (the vehicle's
+      // per-step force reset would otherwise clear an impulse queued after it).
+      const events = director.update(
+        fixed,
+        vehicles.map((vehicle, i) => ({
+          position: vehicle.position(),
+          forward: vehicle.forward(),
+          speedKph: vehicle.speedKmh(),
+          use: inputs[i]?.use ?? false,
+        })),
+        cops.map((cop) => {
+          const position = cop.position();
+          return { x: position.x, z: position.z };
+        })
+      );
+      for (const hit of events.hits) {
+        vehicles[hit.target]?.applyImpulse({ x: hit.impulseX, y: 0, z: hit.impulseZ });
+      }
+      for (const slip of events.slips) {
+        vehicles[slip.target]?.applyGripScale(slip.gripScale, slip.duration);
+      }
+      // Pursuit "catch & slow": governor, side drag and the pit nudge.
+      for (const slow of events.slows) {
+        vehicles[slow.player]?.applySlow(slow.scale, slow.duration);
+      }
+      for (const drag of events.drags) {
+        vehicles[drag.player]?.applyGripScale(drag.gripScale, drag.duration);
+      }
+      for (const nudge of events.nudges) {
+        vehicles[nudge.player]?.applyImpulse({ x: nudge.impulseX, y: 0, z: nudge.impulseZ });
+      }
+      for (const use of events.uses) {
+        // Nitro is an item: using it grants a timed boost (the other items self-apply in `Items`).
+        if (use.item === "nitro") {
+          vehicles[use.player]?.applyBoost(director.items?.config.nitroSeconds ?? 3);
+          const at = vehicles[use.player]?.position();
+          if (at !== undefined) effects.spawn(at.x, at.z, NITRO_COLOR);
+        }
+      }
+      if (net !== null) {
+        for (const hit of events.hits) {
+          const id = playerIdBySlot[hit.target];
+          if (id !== undefined) net.sendEvent(id, "vibrate", { ms: 80 });
+        }
+        for (const caught of events.caught) {
+          const id = playerIdBySlot[caught.player];
+          if (id !== undefined) net.sendEvent(id, "vibrate", { ms: 250 });
+        }
+      }
+      for (const hit of events.hits) {
+        const at = vehicles[hit.target]?.position();
+        if (at !== undefined) effects.spawn(at.x, at.z, HIT_COLOR);
+      }
+      for (const block of events.shieldBlocks) {
+        const at = vehicles[block]?.position();
+        if (at !== undefined) effects.spawn(at.x, at.z, SHIELD_COLOR);
+      }
+      for (const pickup of events.pickups) {
+        const at = vehicles[pickup.player]?.position();
+        if (at !== undefined) effects.spawn(at.x, at.z, PICKUP_COLOR);
+      }
+      for (const caught of events.caught) {
+        const at = vehicles[caught.player]?.position();
+        if (at !== undefined) effects.spawn(at.x, at.z, BUST_COLOR, 0.6);
+      }
+
+      // Hazards: reveal ahead of the pack, then register hits (a physical collider is added when a
+      // hazard appears, so the car actually bumps it; the hit event is the feedback).
+      if (obstacles !== null && hudTrack !== undefined) {
+        let leaderArc = 0;
+        for (const position of playerPositions) {
+          const projection = projectToTrack(hudTrack.points, hudTrack.closed, position.x, position.z);
+          if (projection !== null) {
+            leaderArc = Math.max(leaderArc, projection.distance);
+          }
+        }
+        const hazardUpdate = obstacles.update(fixed, leaderArc, playerPositions);
+        for (const spawn of hazardUpdate.spawns) {
+          addHazardBody(spawn);
+        }
+        for (const hit of hazardUpdate.hits) {
+          const at = vehicles[hit.player]?.position();
+          if (at !== undefined) effects.spawn(at.x, at.z, HIT_COLOR, 0.5);
+          const id = playerIdBySlot[hit.player];
+          if (id !== undefined && net !== null) net.sendEvent(id, "vibrate", { ms: 120 });
+        }
       }
       world.step();
-      if (race !== null) {
-        race.update(
-          fixed,
-          vehicles.map((vehicle) => ({ position: vehicle.position() }))
-        );
-      }
       accumulator -= fixed;
       steps += 1;
     }
+    const simMs = performance.now() - simStart;
 
     for (const view of views) {
       view.sync();
     }
+    const sirenPhase = (now / 1000) * 4;
+    for (const copView of copViews) {
+      copView.sync(sirenPhase);
+    }
+    if (itemView !== null && director.items !== null) {
+      itemView.sync(
+        director.items,
+        vehicles.map((vehicle) => vehicle.position())
+      );
+    }
+    effects.update(dt);
+    effects.sync();
+    if (hazardView !== null && obstacles !== null) {
+      hazardView.sync(obstacles.list);
+    }
 
     renderer.renderer.getSize(size);
-    const rects = gridRects(cameras.length, size.x, size.y, config.renderScale);
+    const rects = gridRects(cameras.length, size.x, size.y, renderScale);
     for (let i = 0; i < cameras.length; i += 1) {
       cameras[i].camera.aspect = rects[i].width / rects[i].height;
       cameras[i].update(vehicles[i], dt);
     }
     renderer.renderViews(
       scene,
-      cameras.map((chase) => chase.camera)
+      cameras.map((chase) => chase.camera),
+      rects
     );
     const stats = renderer.stats();
+    const raceState = director.race;
+
+    // Network lobby popup: QR + joined roster. Shown until the grid is full (arena / single
+    // player) or the race leaves its `waiting` phase, then hidden so the countdown is clear.
+    if (lobby !== null) {
+      const joinedCount = playerNameBySlot.filter((name) => name !== undefined).length;
+      const gridFull = joinedCount >= humanCount;
+      const showLobby =
+        raceState === null
+          ? !gridFull
+          : raceState.phase === "waiting"
+            ? true
+            : raceState.phase === "countdown"
+              ? !gridFull
+              : false;
+      if (showLobby) {
+        lobby.open();
+        if (now - lastLobbyUpdate >= LOBBY_REFRESH_MS) {
+          lastLobbyUpdate = now;
+          const roster: LobbyPlayer[] = [];
+          for (let i = 0; i < humanCount; i += 1) {
+            const name = playerNameBySlot[i];
+            if (name === undefined) continue;
+            roster.push({ slot: i, name, ready: phoneBySlot[i]?.isReady() === true });
+          }
+          // AI rivals are always on the grid and always ready.
+          for (let i = 0; i < aiCount; i += 1) {
+            roster.push({ slot: humanCount + i, name: `CPU ${i + 1}`, ready: true });
+          }
+          lobby.setPlayers(roster, totalCars);
+        }
+      } else {
+        lobby.close();
+      }
+    }
+
+    // Host → phone: lap + item/HEAT status on change, and a one-shot finish event.
+    if (net !== null && raceState !== null) {
+      const progress = raceState.progress();
+      for (let i = 0; i < progress.length; i += 1) {
+        const id = playerIdBySlot[i];
+        if (id === undefined) continue;
+        const info = progress[i];
+        if (info.finished) {
+          if (!finishSent[i]) {
+            finishSent[i] = true;
+            net.sendEvent(id, "finished", { position: info.position });
+          }
+          continue;
+        }
+        const item = vehicles[i]?.isBoosting() ? "nitro" : director.items?.heldItem(i) ?? null;
+        const heat = director.pursuit?.heatOf(i) ?? 0;
+        const text =
+          raceState.phase === "waiting"
+            ? `Ready ${readyPlayerCount()}/${config.playerCount}`
+            : phoneStatusText(info.lap, info.laps, item, heat);
+        if (text !== lastPhoneStatus[i]) {
+          lastPhoneStatus[i] = text;
+          net.sendEvent(id, "status", { text });
+        }
+      }
+    }
+    // Gap to the leader (arc-length estimate) + best laps for the HUD.
+    const raceProgress = raceState?.progress();
+    let gaps: number[] = [];
+    if (raceProgress !== undefined && hudTrack !== undefined) {
+      const length = trackLength(hudTrack.points, hudTrack.closed);
+      const distances = vehicles.map((vehicle, i) => {
+        const info = raceProgress[i];
+        const lapsDone = info?.finished ? lapCount : Math.max(0, (info?.lap ?? 1) - 1);
+        const position = vehicle.position();
+        const projection = projectToTrack(hudTrack.points, hudTrack.closed, position.x, position.z);
+        return lapsDone * length + (projection?.distance ?? 0);
+      });
+      gaps = gapSeconds(distances, GAP_REF_SPEED_MS);
+    }
+
     hud.update(
-      vehicles.map(playerState),
+      vehicles.map((vehicle, i) => ({
+        ...playerState(vehicle),
+        item: vehicle.isBoosting()
+          ? "nitro"
+          : director.items?.heldItem(i) ??
+            (director.pursuit !== null ? heatLabel(director.pursuit.heatOf(i)) : null),
+        shield: director.items?.hasShield(i) ?? false,
+      })),
       {
         fps,
         frameMs: dt * 1000,
@@ -197,20 +685,25 @@ async function startGame(config: HostConfig): Promise<void> {
         drawCalls: stats.drawCalls,
         triangles: stats.triangles,
         colliders: world.colliders.len(),
+        simMs,
         viewMs: stats.viewMs,
       },
-      race === null
+      raceState === null
         ? undefined
         : {
-            phase: race.phase,
-            countdown: race.countdownRemaining,
-            raceTime: race.raceTime,
-            progress: race.progress().map((progress) => ({
-              position: progress.position,
-              lap: progress.lap,
-              laps: progress.laps,
-              finished: progress.finished,
-              finishTime: progress.finishTime,
+            phase: raceState.phase,
+            countdown: raceState.countdownRemaining,
+            raceTime: raceState.raceTime,
+            ready: readyPlayerCount(),
+            total: humanCount,
+            progress: raceState.progress().map((entry, i) => ({
+              position: entry.position,
+              lap: entry.lap,
+              laps: entry.laps,
+              finished: entry.finished,
+              finishTime: entry.finishTime,
+              bestLapTime: entry.bestLapTime,
+              gap: gaps[i] ?? 0,
             })),
           }
     );
@@ -223,24 +716,41 @@ async function startGame(config: HostConfig): Promise<void> {
 function startNetwork(
   url: string,
   hud: RacingHud,
+  lobby: Lobby | null,
   phoneBySlot: PhoneInputSource[],
-  phoneByPlayer: Map<string, PhoneInputSource>
-): void {
+  phoneByPlayer: Map<string, PhoneInputSource>,
+  playerIdBySlot: Array<string | undefined>,
+  playerNameBySlot: Array<string | undefined>,
+  joinOrigin: string
+): NetClient {
   hud.setStatus("connecting to relay…");
+  lobby?.setStatus("Connecting to relay…");
   const net = new NetClient();
-  net.events.on("state", (state) => hud.setStatus(`relay: ${String(state)}`));
+  net.events.on("state", (state) => {
+    hud.setStatus(`relay: ${String(state)}`);
+    lobby?.setStatus(`Relay: ${String(state)}`);
+  });
   net.events.on("room_created", (code) => {
-    hud.setStatus(`ROOM ${String(code)}   —   phones: ?room=${String(code)}`);
+    hud.setStatus(`ROOM ${String(code)}`);
+    const origin = joinOrigin !== "" ? joinOrigin : location.origin;
+    lobby?.setJoin(`${origin}/?room=${String(code)}`, String(code));
   });
   net.events.on("player_joined", (message) => {
     const joined = message as PlayerJoined;
     const source = phoneBySlot[joined.slot];
     if (source !== undefined) {
       phoneByPlayer.set(joined.playerId, source);
+      playerIdBySlot[joined.slot] = joined.playerId;
+      playerNameBySlot[joined.slot] = joined.name;
     }
   });
   net.events.on("player_left", (message) => {
-    phoneByPlayer.get((message as PlayerLeft).playerId)?.reset();
+    const left = message as PlayerLeft;
+    phoneByPlayer.get(left.playerId)?.reset();
+    if (playerIdBySlot[left.slot] === left.playerId) {
+      playerIdBySlot[left.slot] = undefined;
+      playerNameBySlot[left.slot] = undefined;
+    }
   });
   net.events.on("input", (message) => {
     const input = message as InputMessage;
@@ -250,6 +760,7 @@ function startNetwork(
     hud.setStatus(`relay error: ${String((message as { code: string }).code)}`);
   });
   net.hostRoom(url);
+  return net;
 }
 
 /** Show the main menu, then boot the chosen game. `?start=1` (or a programmatic caller) skips it. */

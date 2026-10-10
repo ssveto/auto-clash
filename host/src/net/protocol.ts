@@ -34,6 +34,9 @@ export interface InputMessage {
   brake: number;
   handbrake: boolean;
   nitro: boolean;
+  use: boolean;
+  /** Lobby "press play" flag (optional; absent means false). */
+  ready?: boolean;
 }
 
 export interface PingMessage {

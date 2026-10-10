@@ -77,9 +77,7 @@ export class ViewportRenderer {
     this.composer?.setSize(width, height);
   }
 
-  renderViews(scene: THREE.Scene, cameras: THREE.Camera[]): void {
-    const size = this.renderer.getSize(new THREE.Vector2());
-    const rects = gridRects(cameras.length, size.x, size.y, this.config.renderScale);
+  renderViews(scene: THREE.Scene, cameras: THREE.Camera[], rects: ViewRect[]): void {
     this.renderer.info.reset();
     if (this.composer !== null && this.multiView !== null) {
       this.multiView.setViews(scene, cameras, rects);

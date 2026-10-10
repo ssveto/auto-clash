@@ -1,8 +1,8 @@
 /**
  * Shared wire contract for the relay.
  *
- * Source of truth: docs/PROTOCOL.md. Keep this file in sync with that document (and with
- * the Godot mirror, game/scripts/net/net_messages.gd) before changing anything here.
+ * Source of truth: docs/PROTOCOL.md. Keep this file in sync with that document before changing
+ * anything here.
  */
 export const PROTOCOL_VERSION = 1 as const;
 
@@ -16,6 +16,16 @@ export const RATE_LIMIT_MAX_OFFENCES = 3;
 export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const ROOM_CODE_LENGTH = 5;
 export const NAME_MAX_LENGTH = 16;
+
+// Transport & resource limits (docs/PROTOCOL.md §5.1). These bound inbound work: the frame cap is
+// enforced by `ws` *before* a frame is buffered (validation.ts still re-checks MAX_MESSAGE_BYTES),
+// and the room/socket caps keep the relay safe when it is exposed beyond a trusted LAN.
+export const MAX_FRAME_BYTES = MAX_MESSAGE_BYTES;
+export const MAX_ROOMS = 64;
+export const MAX_CONNECTIONS = 256;
+export const MAX_CONNECTIONS_PER_IP = 16;
+/** A socket silent for this long is closed (§4.5); every client pings every 2 s. */
+export const SOCKET_IDLE_TIMEOUT_MS = 10_000;
 
 export interface BaseMessage {
   v: typeof PROTOCOL_VERSION;
@@ -70,6 +80,10 @@ export interface InputMessage extends BaseMessage {
   brake: number;
   handbrake: boolean;
   nitro: boolean;
+  /** Action button (item/fire). Optional for older clients; defaults to false. */
+  use: boolean;
+  /** Lobby "press play" flag. Optional for older clients; defaults to false. */
+  ready: boolean;
 }
 
 export type EventName = "vibrate" | "status" | "finished";
@@ -98,6 +112,7 @@ export type ErrorCode =
   | "room_closed"
   | "name_invalid"
   | "rate_limited"
+  | "server_busy"
   | "not_allowed";
 
 export interface ErrorMessage extends BaseMessage {

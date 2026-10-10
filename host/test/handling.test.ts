@@ -173,6 +173,54 @@ test("nitro briefly exceeds the cap, then bleeds back", () => {
   assert.ok(vehicle.speedKmh() <= capKmh + 3, `did not bleed back: ${vehicle.speedKmh().toFixed(0)}`);
 });
 
+test("the nitro item's applyBoost raises the cap, then expires", () => {
+  const tuning = defaultTuning();
+  const capKmh = tuning.maxSpeed * 3.6;
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  drive(vehicle, world, input, 60 * 12);
+  assert.equal(vehicle.isBoosting(), false, "not boosting without the item");
+
+  vehicle.applyBoost(6); // as the host does when the nitro pickup is used
+  assert.equal(vehicle.isBoosting(), true);
+  drive(vehicle, world, input, 60 * 6);
+  const boosted = vehicle.speedKmh();
+  console.log(`[handling] item nitro top=${boosted.toFixed(0)}km/h (cap ${capKmh.toFixed(0)})`);
+  assert.ok(boosted > capKmh + 12, `applyBoost did not raise the cap: ${boosted.toFixed(0)}`);
+
+  drive(vehicle, world, input, 60 * 10);
+  assert.equal(vehicle.isBoosting(), false, "the boost expired");
+  assert.ok(vehicle.speedKmh() <= capKmh + 3, `did not bleed back: ${vehicle.speedKmh().toFixed(0)}`);
+});
+
+test("police speed governor caps the car, then releases", () => {
+  const tuning = defaultTuning();
+  const capKmh = tuning.maxSpeed * 3.6;
+  const { world, vehicle } = makeVehicle();
+  const input = createPlayerInput();
+  input.throttle = 1;
+  drive(vehicle, world, input, 60 * 12);
+  assert.ok(vehicle.speedKmh() > capKmh - 6, "did not reach top speed first");
+
+  // Police hold the governor on for 5 s of full throttle.
+  for (let i = 0; i < 60 * 5; i += 1) {
+    vehicle.applySlow(0.7, 0.25);
+    vehicle.update(DT, input);
+    world.step();
+  }
+  const governed = vehicle.speedKmh();
+  console.log(`[handling] governor top=${governed.toFixed(0)}km/h (cap ${capKmh.toFixed(0)})`);
+  assert.equal(vehicle.isSlowed(), true);
+  assert.ok(governed <= capKmh * 0.7 + 4, `governor did not cap the car: ${governed.toFixed(0)}`);
+  assert.ok(governed > 55, `governor stopped the car: ${governed.toFixed(0)}`);
+
+  // Released: the car climbs back toward the cap.
+  drive(vehicle, world, input, 60 * 10);
+  assert.equal(vehicle.isSlowed(), false);
+  assert.ok(vehicle.speedKmh() > capKmh - 6, `did not recover: ${vehicle.speedKmh().toFixed(0)}`);
+});
+
 test("anti-flip: hard high-speed turn stays upright and grounded", () => {
   const { world, vehicle } = makeVehicle();
   const input = createPlayerInput();

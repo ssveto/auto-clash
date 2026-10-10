@@ -1,16 +1,20 @@
 /**
  * Multi-touch pedal/button zones. Each `[data-control]` element is independently
- * pressable, so gas, brake, handbrake and nitro can be held together.
+ * pressable, so gas, brake and item can be held together.
+ *
+ * There is no handbrake pad: holding **both** pedals engages the handbrake (real drifting is
+ * throttle + handbrake), which keeps the big two-button right column clean.
  */
 export interface ControlState {
   throttle: number;
   brake: number;
   handbrake: boolean;
   nitro: boolean;
+  use: boolean;
 }
 
 export class TouchControls {
-  readonly state: ControlState = { throttle: 0, brake: 0, handbrake: false, nitro: false };
+  readonly state: ControlState = { throttle: 0, brake: 0, handbrake: false, nitro: false, use: false };
 
   constructor(root: ParentNode) {
     for (const element of root.querySelectorAll<HTMLElement>("[data-control]")) {
@@ -48,8 +52,15 @@ export class TouchControls {
       case "nitro":
         this.state.nitro = down;
         break;
+      case "use":
+        this.state.use = down;
+        break;
       default:
         break;
+    }
+    // Gesture: both pedals held together = handbrake (there is no handbrake pad).
+    if (control === "throttle" || control === "brake") {
+      this.state.handbrake = this.state.throttle > 0 && this.state.brake > 0;
     }
   }
 }

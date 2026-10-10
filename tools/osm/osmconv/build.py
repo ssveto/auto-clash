@@ -31,7 +31,13 @@ from .overture import load_buildings
 from .route import DRIVABLE, auto_loop, chain_ways, raceway_loop, resolve_route
 from .textures import facade_png
 
-ROAD_Y = 0.05
+# Vertical stacking of the flat layers. They must be far apart enough (and, on the host side,
+# biassed with `polygonOffset`) that they do not z-fight in the distance: ground < streets < road
+# < markings. The old 0.00/0.01/0.05/0.10 gaps flickered at medium range.
+GROUND_Y = 0.0
+STREET_Y = 0.03
+ROAD_Y = 0.08
+MARKING_Y = ROAD_Y + 0.04
 
 
 def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
@@ -67,7 +73,7 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
 
     half_width = config.road_width_m / 2
     road = road_mesh(centerline, half_width, ROAD_Y)
-    ground = ground_mesh(centerline)
+    ground = ground_mesh(centerline, y=GROUND_Y)
     building_list = _load_buildings(data, projection, config)
     # Keep buildings clear of the racing line (road half-width + a margin).
     clearance = half_width + config.building_road_clearance_m
@@ -109,10 +115,12 @@ def build_track(osm_path: str, config: TrackConfig, out_dir: str) -> dict:
                 config.road_width_by_highway,
                 config.road_width_m,
                 DRIVABLE,
+                y=STREET_Y,
+                route_half_width=half_width,
             )
         )
     if config.markings:
-        visual.append(markings_mesh(centerline, half_width))
+        visual.append(markings_mesh(centerline, half_width, y=MARKING_Y))
     if config.curbs:
         curbs, sidewalks = curbs_mesh(
             centerline,

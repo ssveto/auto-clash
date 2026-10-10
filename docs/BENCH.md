@@ -1,9 +1,9 @@
 # Phase 3B — Web performance measurement pass
 
-> **Scope note:** §1–6 describe the rig built for the **archived Godot build** (`game/`, served
-> at `/godot/`). The primary host is now three.js (`host/`); **§7 documents the current host
-> bench and its measured results.** The thresholds below still apply to both hosts; the recorded
-> matrix in §4 was measured on the Godot build.
+> **Scope note:** §1–6 are a **historical record** of the earlier engine's web benchmark rig, kept
+> for the method + thresholds. **§7 documents the current three.js host bench** (`host/`,
+> `npm run bench`) and its measured results — prefer §7. The recorded matrix in §4 was measured on
+> the earlier build.
 
 Goal: decide whether the **Compatibility (WebGL2) web build** can hold a playable frame rate for
 **4-player split-screen** on the Banja Luka slice, and find the knobs that get it there — with
@@ -19,8 +19,7 @@ numbers instead of guesses.
 
 ## 2. The rig
 
-The same build runs a matrix of settings from the web URL (or native `--` args) — no recompiles.
-See `game/scripts/bench/`.
+The same build ran a matrix of settings from the web URL (or native `--` args) — no recompiles.
 
 | Param | Range | Meaning |
 |---|---|---|
@@ -37,12 +36,6 @@ Example URLs (served by the relay, see `docs/DEPLOY.md`):
 ```
 https://<lan-ip>:8443/game/?players=1&scale=1.0&stress=0&drive=1&bench=12
 https://<lan-ip>:8443/game/?players=4&scale=0.75&stress=600&drive=1&bench=12
-```
-
-Native sanity run (numbers are not representative, but validates the rig):
-
-```sh
-godot --headless --path game -- --players 4 --scale 0.75 --stress 600 --drive 1 --bench 12
 ```
 
 ## 3. The matrix

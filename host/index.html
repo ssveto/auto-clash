@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>City Racer — Host</title>
+    <title>AUTO: Clash — Host</title>
     <style>
       html,
       body {
@@ -21,27 +21,35 @@
       .hud-status,
       .hud-stats {
         position: fixed;
-        left: 10px;
         color: #fff;
         text-shadow: 0 1px 3px #000;
         pointer-events: none;
         white-space: pre;
         font-variant-numeric: tabular-nums;
-        display: none;
       }
-      body.debug .hud-status,
-      body.debug .hud-stats {
-        display: block;
-      }
+      /* Always visible: in network mode this carries the room code + phone link. Top-right keeps
+         it clear of every player's top-left minimap. */
       .hud-status {
-        top: 8px;
-        font-size: 18px;
+        top: 46px;
+        right: 12px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: rgba(8, 12, 18, 0.6);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        text-align: right;
+        font-size: 15px;
         font-weight: 700;
         color: #ffd766;
       }
+      /* The frame-stats readout stays debug-only. */
       .hud-stats {
+        display: none;
+        left: 10px;
         top: 40px;
         font-size: 15px;
+      }
+      body.debug .hud-stats {
+        display: block;
       }
       .hud-fps {
         position: fixed;
@@ -65,11 +73,8 @@
       .hud-panel {
         position: fixed;
         margin: 14px;
-        width: 236px;
+        width: 150px;
         padding: 10px 12px;
-        display: flex;
-        gap: 10px;
-        align-items: flex-end;
         border-radius: 12px;
         background: linear-gradient(180deg, rgba(10, 14, 20, 0.35), rgba(10, 14, 20, 0.72));
         border: 1px solid rgba(255, 255, 255, 0.12);
@@ -78,13 +83,22 @@
         pointer-events: none;
         font-variant-numeric: tabular-nums;
       }
+      .hud-map-wrap {
+        position: fixed;
+        margin: 14px;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        background: linear-gradient(180deg, rgba(10, 14, 20, 0.35), rgba(10, 14, 20, 0.72));
+        pointer-events: none;
+      }
       .hud-map {
-        width: 72px;
-        height: 72px;
-        flex: 0 0 auto;
+        display: block;
+        width: 90px;
+        height: 90px;
       }
       .hud-readout {
-        flex: 1 1 auto;
         min-width: 0;
       }
       .hud-topline {
@@ -120,6 +134,40 @@
         font-size: 12px;
         color: #b9c6d6;
       }
+      .hud-sub {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 11px;
+        letter-spacing: 0.05em;
+        color: #8f9db0;
+        min-height: 14px;
+      }
+      .hud-gap {
+        font-weight: 700;
+        color: #cfd8e3;
+      }
+      .hud-gap.leader {
+        color: #ffd766;
+      }
+      .hud-best {
+        color: #9aa7b8;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud-item {
+        min-height: 15px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #b9c6d6;
+      }
+      .hud-item.active {
+        color: #ffd766;
+      }
+      .hud-item.shield {
+        color: #66ccff;
+      }
       .hud-arc {
         display: block;
         width: 100%;
@@ -152,6 +200,10 @@
         pointer-events: none;
         opacity: 0;
         transform: scale(0.6);
+      }
+      .hud-countdown.waiting {
+        font-size: 7vmin;
+        letter-spacing: 0.04em;
       }
       .hud-countdown.show {
         animation: hud-pop 700ms ease-out forwards;
@@ -212,13 +264,18 @@
       }
       .hud-results-panel li {
         display: grid;
-        grid-template-columns: 24px 1fr auto;
+        grid-template-columns: 24px 1fr auto auto;
         gap: 10px;
         font-size: 16px;
       }
       .hud-result-pos {
         font-weight: 800;
         color: #9aa7b8;
+      }
+      .hud-result-best {
+        font-variant-numeric: tabular-nums;
+        color: #9aa7b8;
+        font-size: 13px;
       }
       .hud-result-time {
         font-variant-numeric: tabular-nums;
@@ -236,7 +293,7 @@
         overflow: auto;
       }
       .menu-panel {
-        width: min(780px, 94vw);
+        width: min(900px, 94vw);
         max-height: 94vh;
         overflow: auto;
         display: flex;
@@ -259,55 +316,50 @@
         color: #9aa7b8;
         font-size: 14px;
       }
+      .menu-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 264px;
+        gap: 22px;
+        align-items: start;
+      }
+      .menu-col {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        min-width: 0;
+      }
+      .menu-section {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .menu-col-preview h2,
       .menu-section h2 {
-        margin: 0 0 8px;
+        margin: 0;
         font-size: 12px;
         font-weight: 700;
         letter-spacing: 0.16em;
         text-transform: uppercase;
         color: #7f8ea3;
       }
-      .menu-tracks {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-        gap: 10px;
-        max-height: 34vh;
-        overflow: auto;
-        padding-right: 4px;
+      .menu-track-field select {
+        font-size: 16px;
+        font-weight: 600;
       }
-      .menu-track {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        padding: 12px 14px;
-        text-align: left;
-        border-radius: 11px;
-        border: 1px solid #263345;
-        background: #0e141c;
-        color: #dce5f0;
-        cursor: pointer;
-      }
-      .menu-track:hover {
-        border-color: #3b4d66;
-      }
-      .menu-track.selected {
-        border-color: #ffd766;
-        background: linear-gradient(180deg, #2a2410, #1a1710);
-        box-shadow: inset 0 0 0 1px #ffd76655;
-      }
-      .menu-track-name {
-        font-size: 15px;
-        font-weight: 700;
-      }
-      .menu-track-note {
-        font-size: 12px;
+      .menu-meta {
+        margin: 0;
+        font-size: 13px;
         color: #8b98aa;
+        min-height: 16px;
       }
       .menu-options {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
         gap: 14px 18px;
-        align-items: end;
+        align-items: start;
+      }
+      .menu-option-wide {
+        grid-column: 1 / -1;
       }
       .menu-option h2,
       .menu-field {
@@ -336,6 +388,12 @@
         background: #2a2410;
         color: #ffd766;
       }
+      .menu-help {
+        margin: 9px 0 0;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #9aa7b8;
+      }
       .menu-field {
         display: flex;
         flex-direction: column;
@@ -352,6 +410,33 @@
         background: #0e141c;
         color: #e8edf4;
         font-size: 15px;
+      }
+      .menu-preview {
+        position: relative;
+        aspect-ratio: 1 / 1;
+        border-radius: 14px;
+        border: 1px solid #263345;
+        background: radial-gradient(circle at 50% 42%, #10161f, #0b0e13);
+        overflow: hidden;
+      }
+      .menu-preview canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .menu-preview-empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        text-align: center;
+        font-size: 13px;
+        color: #6f7d90;
+      }
+      .menu-preview-empty[hidden] {
+        display: none;
       }
       .menu-panel button[type="submit"] {
         padding: 14px;
@@ -379,6 +464,186 @@
       }
       .menu-error {
         color: #ff8f8f;
+      }
+      @media (max-width: 760px) {
+        .menu-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .menu-col-preview {
+          order: -1;
+          max-width: 320px;
+          width: 100%;
+          margin: 0 auto;
+        }
+      }
+
+      /* Network lobby popup (over the running game): QR + live roster + host start. */
+      .lobby {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: radial-gradient(circle at 50% 50%, rgba(4, 7, 12, 0.25), rgba(4, 7, 12, 0.55));
+        color: #e8edf4;
+      }
+      .lobby[hidden] {
+        display: none;
+      }
+      .lobby-card {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 1fr);
+        gap: 22px;
+        width: min(640px, 94vw);
+        max-height: 90vh;
+        padding: 22px 24px;
+        border-radius: 16px;
+        background: linear-gradient(180deg, #151d2a, #10161f);
+        border: 1px solid #2c3a4d;
+        box-shadow: 0 24px 70px #000c;
+      }
+      .lobby-join {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .lobby-qr {
+        width: 176px;
+        height: 176px;
+        border-radius: 8px;
+        background: #fff;
+      }
+      .lobby-room {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        line-height: 1.1;
+      }
+      .lobby-room-label {
+        font-size: 10px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: #7f8ea3;
+      }
+      .lobby-code {
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: 0.2em;
+        color: #ffd766;
+      }
+      .lobby-scan {
+        margin: 0;
+        font-size: 12px;
+        color: #9aa7b8;
+        text-align: center;
+      }
+      .lobby-main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .lobby-head h2 {
+        margin: 0;
+        font-size: 22px;
+        letter-spacing: 0.06em;
+        color: #eef3fa;
+      }
+      .lobby-track {
+        margin: 4px 0 12px;
+        font-size: 13px;
+        color: #9aa7b8;
+        min-height: 16px;
+      }
+      .lobby-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow: auto;
+        max-height: 42vh;
+      }
+      .lobby-row {
+        display: grid;
+        grid-template-columns: 34px 1fr auto;
+        gap: 10px;
+        align-items: center;
+        padding: 9px 12px;
+        border-radius: 10px;
+        border: 1px solid #263345;
+        background: #0e141c;
+        font-size: 14px;
+      }
+      .lobby-slot {
+        font-weight: 800;
+        color: #7f8ea3;
+      }
+      .lobby-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lobby-state {
+        font-size: 12px;
+        color: #8b98aa;
+      }
+      .lobby-row.ready {
+        border-color: #3f6a3f;
+        background: linear-gradient(180deg, #16261a, #101a12);
+      }
+      .lobby-row.ready .lobby-state {
+        color: #8ce08c;
+      }
+      .lobby-row.waiting {
+        border-color: #4a3f1e;
+      }
+      .lobby-row.waiting .lobby-state {
+        color: #ffd766;
+      }
+      .lobby-row.empty {
+        opacity: 0.7;
+      }
+      .lobby-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 14px;
+      }
+      .lobby-count {
+        font-size: 13px;
+        color: #9aa7b8;
+        font-variant-numeric: tabular-nums;
+      }
+      .lobby-start {
+        padding: 10px 16px;
+        border: 0;
+        border-radius: 10px;
+        background: linear-gradient(180deg, #ffdf85, #ffcb3d);
+        color: #1a1400;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .lobby-start:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .lobby-hint {
+        margin: 12px 0 0;
+        font-size: 12px;
+        line-height: 1.45;
+        color: #8b98aa;
+      }
+      .lobby-hint[hidden] {
+        display: none;
+      }
+      .lobby-hint strong {
+        color: #cfd8e3;
       }
     </style>
   </head>

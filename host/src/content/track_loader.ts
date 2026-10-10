@@ -2,6 +2,8 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import { isSafeContentPath } from "./content_path";
+
 /** Track metadata from CONTENT_FORMAT.md `track.json`. */
 export interface TrackMetadata {
   format: number;
@@ -117,6 +119,9 @@ export function buildTrack(
  * `basePath` defaults to `id`; the manifest may place a track elsewhere under `content/`.
  */
 export async function loadTrack(id: string, basePath: string = id): Promise<LoadedTrack> {
+  if (!isSafeContentPath(basePath)) {
+    throw new Error(`unsafe track path "${basePath}"`);
+  }
   const base = `content/${basePath}`;
   const response = await fetch(`${base}/track.json`);
   if (!response.ok) {
@@ -134,12 +139,46 @@ export async function loadTrack(id: string, basePath: string = id): Promise<Load
 }
 
 /**
+ * Depth bias per flat layer so coplanar-ish road/ground surfaces never z-fight at distance.
+ * Positive `polygonOffset` pushes a surface away from the camera; the race road is the reference
+ * (0) and everything below/above it is nudged accordingly. Names come from the OSM converter
+ * (`tools/osm`); unknown meshes are left untouched.
+ */
+const DEPTH_LAYERS: Record<string, [factor: number, units: number]> = {
+  ground: [4, 8],
+  streets: [2, 4],
+  road: [0, 0],
+  markings: [-2, -4],
+};
+
+export function applyDepthLayers(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh !== true) {
+      return;
+    }
+    const layer = DEPTH_LAYERS[mesh.name];
+    if (layer === undefined) {
+      return;
+    }
+    const material = mesh.material;
+    for (const entry of Array.isArray(material) ? material : [material]) {
+      entry.polygonOffset = true;
+      entry.polygonOffsetFactor = layer[0];
+      entry.polygonOffsetUnits = layer[1];
+    }
+  });
+}
+
+/**
  * Sharpen textures on steeply angled facades (e.g. the track's window map). The GPU
  * caps the value, so passing its maximum is safe. Call after the renderer exists.
  */
 export function applyTextureQuality(root: THREE.Object3D, maxAnisotropy: number): void {
-  const apply = (texture: THREE.Texture | null): void => {
-    if (texture !== null) {
+  // `map`/`emissiveMap` are null on a MeshStandardMaterial but *undefined* on a MeshBasicMaterial
+  // (e.g. the hit-effect pulses), so guard both.
+  const apply = (texture: THREE.Texture | null | undefined): void => {
+    if (texture !== null && texture !== undefined) {
       texture.anisotropy = maxAnisotropy;
     }
   };

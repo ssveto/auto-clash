@@ -473,3 +473,29 @@ test("the car cannot spin out (slip is hard-capped by the governor)", () => {
     assert.ok(maxSlip < cap + 10, `${scenario.label} spun out: slip ${maxSlip.toFixed(0)}deg`);
   }
 });
+
+test("an oil-slick grip cut makes the car slide (slip angle grows)", () => {
+  const run = (gripCut: boolean): number => {
+    const { world, vehicle } = makeVehicle();
+    const input = createPlayerInput();
+    input.throttle = 1;
+    for (let i = 0; i < 60 * 4; i += 1) {
+      vehicle.update(DT, input);
+      world.step();
+    }
+    input.throttle = 0.6;
+    input.steer = 1;
+    let maxSlip = 0;
+    for (let i = 0; i < 60 * 2; i += 1) {
+      if (gripCut) vehicle.applyGripScale(0.35, 1);
+      vehicle.update(DT, input);
+      world.step();
+      maxSlip = Math.max(maxSlip, slipAngleDeg(vehicle));
+    }
+    return maxSlip;
+  };
+  const full = run(false);
+  const cut = run(true);
+  console.log(`[dynamics] grip slip: full=${full.toFixed(1)} cut=${cut.toFixed(1)} deg`);
+  assert.ok(cut > full + 5, `grip cut did not increase slip: ${full.toFixed(1)} -> ${cut.toFixed(1)}`);
+});

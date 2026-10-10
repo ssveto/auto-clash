@@ -1,4 +1,4 @@
-# PLAN.md — City Racer (browser-first)
+# PLAN.md — AUTO: Clash (browser-first)
 
 **This is the current roadmap.** `docs/nfs-godot-plan.txt` is the original draft plan and is
 now **historical** (it assumed a Godot host and an NFS asset pipeline); keep it for context
@@ -39,18 +39,17 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 
 | Path | Role | Stack | Tests |
 |---|---|---|---|
-| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (57) |
-| `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (19) |
+| `host/` | Primary host | TS, three.js, Rapier, esbuild | `npm test` (111) |
+| `relay/` | Rooms + static server | Node, TS, `ws` | `npm test` (27) |
 | `controller/` | Phone controller | TS, esbuild | typecheck |
-| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` (30) |
-| `game/` | Godot host, **archived** | Godot 4.7 GDScript | headless smoke |
+| `tools/osm/` | OSM → track content | Python (stdlib only) | `unittest` |
 | `tools/nfs/` | NFS pipeline, **deferred** | Python | — |
 
 ## Status
 
 **Done and verified (headless/Node):**
 
-- Relay core: rooms, slots, reconnect, validation, rate limiting (19 tests).
+- Relay core: rooms, slots, reconnect, validation, rate limiting (20 tests).
 - Phone controller: tilt steering (orientation-aware, calibrate/deadzone/expo), touch pedals,
   reconnect with `resumeToken`.
 - Host: three.js renderer (N scissored viewports), a **custom four-wheel raycast vehicle** on a
@@ -142,10 +141,69 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   default policy (`default_roof_shape` + `roof_bands`) because roof tags are sparse in the data.
   Collision stays flat-topped. `fetch --roads-only` avoids Overpass timeouts. The circuit tracks
   (D070) all use Overture buildings; details D065.
+- **Action-button seam** (D100, gameplay groundwork): `PlayerInput` / the wire `input` message now
+  carry an optional `use` flag (item/fire) end-to-end — phone touch button, keyboard
+  (`E` / `Shift`), gamepad (RB) and `PhoneInputSource`. Additive (`v:1` unchanged); no gameplay yet.
+- **Game-mode plumbing** (D101): `HostConfig.gameMode` (`?mode=race|combat|pursuit`) + a **Game mode**
+  picker in the main menu (the old Network/Local toggle is renamed **Connection**). A
+  `GameDirector` (`host/src/gameplay/director.ts`) owns the `Race` and dispatches per mode; Race is
+  unchanged, Combat/Pursuit layers land next.
+- **Combat items core** (D102): pure `gameplay/items.ts` (pickup pads from `aiPath`, edge-triggered
+  use, projectiles, shields) + `render/item_view.ts` (2 instanced draws + a shield bubble) + a HUD
+  **item slot**. Items are **shield** (absorbs the next hit) and **front shot** (a straight
+  projectile that shoves). Combat-only; runs only while racing. Verified 60 fps headless.
+- **Oil slick** (D103): the third item — dropped behind, it cuts the grip of any car that crosses
+  it (`Vehicle.applyGripScale`, bounded so the no-spin governor holds). Rendered as one more
+  instanced draw. Verified 60 fps headless.
+- **Pursuit police** (D104, reworked **D122**): `gameplay/ai_driver.ts` (pure-pursuit, speed-scaled
+  look-ahead + grip-limited corner speed + separation/stuck recovery) + `gameplay/pursuit.ts`
+  (**catch & slow** speed governor, side drag, pit nudge, disengage-with-hazards) +
+  `input/ai_input_source.ts`; a cop is a `Vehicle` driven through the input seam. Two cops spawn
+  behind the grid (outside the governor radius, plus a start grace) and chase/box the nearest player;
+  a full heat meter **slows** rather than freezes. `VehicleView` gained a flashing siren light bar and
+  a disengage **hazard** (amber) mode; the HUD shows HEAT %. Verified 60 fps headless.
+- **Host → phone events** (D105): `vibrate` on hits/busts, `finished` with position, and a
+  `status` line (`Lap x/y` + item/HEAT) on change — the phone shows the readout and buzzes.
+- **Gameplay polish** (D106): instanced **effect pulses** (hit/shield/pickup/bust) + per-mode
+  **results header**; fixed a latent `applyTextureQuality` crash on `MeshBasicMaterial`. Final
+  4-player bench on `macau`: race 137 draws, combat 149, pursuit 174 — all **60 fps**.
+- **Controller UI + phone driving** (D107): the controller is re-laid out for one-handed play —
+  GAS over BRAKE fill the right half (thumb-sized, ~50% of the controls height each), one big ITEM
+  button on the left, tilt pills in a slim top bar; Join moved onto the room-code row. Fixed a
+  `[hidden]` cascade bug that showed both join and drive screens at once (and buried Join behind the
+  drive pads → the phone never joined, so no input). Holding **both pedals** engages the handbrake.
+  The host's **room code is always visible** (top-right pill, no `?debug=1`), and the relay serves the
+  mkcert CA (`/dist/rootCA.crt`, `x-x509-ca-cert`) for phone install. Verified end-to-end in headless
+  Chromium and on a phone.
+- **Nitro pickup item** (D108): nitro joins shield/shot/oil as a Combat pickup; using it grants a
+  timed `Vehicle.applyBoost` (3 s) — a HUD/phone "NITRO" readout and a blue use pulse.
+- **One-command launcher + QR join + tunnel** (D109): `scripts/serve.sh` builds everything, starts
+  the relay and opens the host, in `--tunnel` (cloudflared quick tunnel, **default**), `--lan`
+  (mkcert) or `--http` (touch-only) mode. The host renders a **scannable QR** for the join link
+  (`?join=<phone-origin>`, vendored MIT `qrcode-generator`), shown until the green light. The tunnel
+  serves a publicly-trusted cert, so **Android Chrome tilt works with no CA install** and it works
+  off-LAN.
+- **Network lobby (ready-up)** (D110): starting a networked race with **more than one player** holds
+  the race in a `waiting` phase until every slot has a controller sending `ready:true` (the phone's
+  **PLAY** button). The host shows `WAITING FOR PLAYERS x/N` and pushes `Ready x/N`; the countdown
+  starts only when everyone is in. Additive protocol field `input.ready` (v1 unchanged).
+- **Menu redesign + lobby popup** (D111): the main-menu track grid became a **dropdown** with a
+  side **layout preview** (the same centreline drawing as the HUD minimap, via shared
+  `ui/track_map.ts` + `content/track_path.ts`); the panel is a two-column grid and the Connection
+  buttons explain themselves (Local → **Keyboard / Gamepad**). Network mode now shows a **lobby
+  popup** (`ui/lobby.ts`) with the QR, the joined-player roster (+ ready state), a ready counter and
+  a host **Start now** fallback; it hides at the countdown.
+- **Race-day arcade pack** (D121): **AI rivals** (menu 0–3, `?ai=`) fill the 4-car grid with
+  `AiDriver` racers; **slipstream** (`gameplay/draft.ts`) lets a follower draft and pass; the HUD
+  shows **gap-to-leader + best lap** (`race/track_position.ts` + `Race` lap timing); Combat's
+  **last-place** car always draws **nitro** (catch-up); and seeded **hazards** (cones / construction,
+  on by default, `?hazards=0`) appear 150 m ahead of the pack with real colliders + instanced visuals.
 
 **Still unverified:**
 
-- Phone end-to-end on **real iOS/Android hardware** over TLS (desktop Chromium is now covered).
+- Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA at
+  `/dist/rootCA.crt`); a phone has connected and driven. mDNS `.local` does **not** resolve from the
+  phone, so it must open the LAN IP.
 - Vehicle **subjective feel** (the envelope is measured and now locked by `dynamics.test.ts`, but a
   human still needs to drive the custom model, D066).
 
@@ -164,17 +222,19 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 6. ~~Track-select UI + loading screen~~ **done: `/game/` main menu (`host/src/ui/menu.ts`) —
    track discovery from `content/manifest.json` (`osmconv manifest`), player count, network vs
    local mode, render scale, loading/error state. `?start=1` skips it (bench).** The
-   `host/content/<id>/` layout was already in place.
+   `host/content/<id>/` layout was already in place. The track list is now a **dropdown with a
+   side layout preview** (D111).
 7. Detail pass: ~~road smoothing, markings, curbs, surrounding streets~~ **done (D058)**;
    ~~building textures~~ **done: flat colour buckets + matte window facade (D064/D086)**;
    ~~real roofs + Overture building source~~ **done (D065)**; CC0 landmark assets remain.
 
 **Phase E — gameplay**
 8. Race rules from `track.json`: ~~checkpoints, lap counting, positions, countdown~~
-   **core done (`host/src/race/race.ts`, D052)**; remaining: results screen, and host→phone
-   `status` / `finished` / `vibrate` events (protocol already supports `event`).
-9. Optional: police AI, pickups, effects, phone vibrate events (protocol already supports
-   `event`).
+   **core done (`host/src/race/race.ts`, D052)**; ~~host→phone `status` / `finished` / `vibrate`
+   events~~ **done (D105)**; remaining: results screen.
+9. ~~Optional: police AI, pickups, effects, phone vibrate events~~ **done**: action-button seam
+   (D100), game-mode picker (D101), Combat items — shield/shot/oil (D102/D103), Pursuit police
+   (D104), phone events (D105). Remaining: effects polish + per-mode results.
 
 **Phase F — look & UI (in progress)**
 10. ~~Measurement rig: uncapped headroom probe + `quality` preset~~ **done (D073)**.
@@ -183,11 +243,15 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 12. Post FX gated by `quality`: ~~half-res bloom + colour grade~~ **bloom done (D076,
     `quality=high`)**; a colour-grade pass remains.
 13. UI overhaul: ~~per-player HUD (speed/gauge/lap/pos/minimap), animated countdown + results~~
-    **done (D077)**; ~~menu redesign (track cards, quality + time-of-day pickers)~~ **done (D078)**.
+    **done (D077)**; ~~menu redesign (track cards, quality + time-of-day pickers)~~ **done (D078)**;
+    ~~track dropdown + layout preview + connection help + network lobby popup~~ **done (D111)**;
+    ~~gap-to-leader + best-lap readout~~ **done (D121)**.
 
 **Phase G — polish**
-14. QR join flow, lobby, car select.
-15. Real-device phone pass over TLS.
+14. ~~QR join flow~~ **done (D109)**; ~~network lobby (ready-up)~~ **done (D110)**; car select remains.
+    ~~AI rivals, slipstream, catch-up items, random hazards~~ **done (D121)**.
+15. Real-device phone pass over TLS. **In progress (D107):** a phone has connected and driven over
+    LAN TLS; the launcher/tunnel path (D109) makes Android tilt work with no CA install.
 
 ## How to run / verify
 
@@ -230,7 +294,7 @@ python -m osmconv build --osm data/linas_roads.json \
     --config configs/linas.json --out ../../host/content/linas
 python -m osmconv manifest --dir ../../host/content
 
-# relay (serves /  /game/  /godot/  /ws)
+# relay (serves /  /game/  /ws)
 cd relay && npm install && npm test && npm run build
 TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm start
 
@@ -269,9 +333,7 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
 - `@dimforge/rapier3d-compat` inlines its wasm → the host bundle is ~5.5 MB (acceptable).
 - No pip/numpy in the dev environment: **`tools/osm` is stdlib-only by design.** A minimal
   hand-written GLB writer lives in `tools/osm/osmconv/gltf.py`.
-- Godot (archived) needs `godot --headless --path game --import` before headless runs, or new
-  `class_name` scripts are invisible.
-- Generated content is git-ignored: `host/content/` and `game/content/nfs/`.
+- Generated content is git-ignored: `host/content/`.
 - **Rendering is testable headlessly**: this box has a target-class Intel HD 530 + hardware
   WebGL2. Chromium headless must use `--use-angle=vulkan` (plain headless falls back to
   SwiftShader → software FPS). `host/scripts/browser_bench.mjs` / `npm run bench` wrap this;

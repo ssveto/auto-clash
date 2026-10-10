@@ -21,5 +21,7 @@ export class GamepadSource implements InputSource {
     input.brake = Math.max(brake, pad.buttons[1]?.pressed ? 1 : 0);
     input.handbrake = pad.buttons[2]?.pressed ?? false;
     input.nitro = pad.buttons[3]?.pressed ?? false;
+    // Right shoulder (RB) fires / uses the item; left shoulder is free for future use.
+    input.use = pad.buttons[5]?.pressed ?? false;
   }
 }

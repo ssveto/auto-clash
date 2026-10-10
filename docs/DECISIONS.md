@@ -8,11 +8,11 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **Architecture:** browser host `host/` (three.js + Rapier, 4 scissored viewports, one chase
   camera per player) ⇄ relay `relay/` (rooms + static server) ⇄ phone `controller/`.
   Offline: `tools/osm/` turns OSM into `CONTENT_FORMAT.md` track content in `host/content/`.
-- **Where things are:** Phases 0–C done; the host was migrated from Godot web to
-  three.js + Rapier; the OSM converter, host track loader, race rules and `/game/` main menu are
-  implemented. Godot is archived (served at `/godot/`). Current content: one circuit, `race_track`.
-- **Verified:** relay 19 tests, host 32 tests, osm 7 tests; `race_track` renders 4-player at
-  60 fps on the reference iGPU.
+- **Where things are:** the host is three.js + Rapier (`host/`); the OSM converter, host track
+  loader, race rules and `/game/` main menu are implemented. The earlier Godot host has been
+  **removed** (D117). Current content: the arena + built OSM circuits in `host/content/`.
+- **Verified:** relay 27 tests, host 111 tests; a loaded circuit renders 4-player at **60 fps** on
+  the reference iGPU (`docs/BENCH.md` §7).
 - **Next gate (needs a browser):** real-device phone pass over TLS; results screen + host→phone
   race events. See `docs/PLAN.md`.
 - **Do not regress:** the Rapier forward-axis sign fix (engine/steering negated in
@@ -822,10 +822,340 @@ Running log of decisions and open issues. Update this at the end of every sessio
   wall). All fifteen tracks rebuilt; `col_wall_barriers` is ~7k triangles on `race_track` (max ~18k
   on the 6 km `macau`).
 
+- **D098** User request: make the cars **2× smaller**. Added `CAR_SCALE` (0.5) to
+  `vehicle_tuning.ts`; `defaultTuning()` scales every **geometric** dimension by it — `bodySize`,
+  `wheelRadius`/`wheelWidth`, the four wheel offsets, `suspensionRest`/`suspensionTravel` and
+  `centerOfMassOffset` (1.9→0.95 m wide, 4.5→2.25 m long, wheel radius 0.34→0.17). Mass, engine /
+  brake forces, grip and speeds are **unchanged**, so the envelope is preserved (measured 0–100
+  4.32 s, top 141 km/h, nitro 165, r@50 11.9 m, brake 100→0 22.5 m — all within a hair of the
+  reference). Three geometry-coupled constants are scaled so the car drives the same, only smaller:
+  **(1) suspension stiffness ∝ 1/`s`** (30000→60000) and **damping ∝ 1/√`s`** (3400→4808): halving
+  the track length quartered the roll stiffness, so a hard turn rolled to **48°** (> the 45° anti-flip
+  bound); with the stiffer springs roll is back to **4.9°** and ride height is exactly half
+  (0.797→0.399 m). **(2) yaw inertia × `1/s`** (new `yawInertiaScale`): at fixed speeds a smaller
+  car yaws faster (the tyre yaw moment scales with size while the geometric inertia scales with
+  size²), which widened drifts (peak 46→50°, handbrake slide 46→62°); restoring the yaw inertia
+  returns the drift figures to reference (sustained 24–45°, handbrake 45°, 2 s drift keeps 86%).
+  The renderer (`vehicle_view.ts`) scales its absolute light/glass/spoiler sizes by `CAR_SCALE` too,
+  so the model stays proportionate. **66 host tests** green. Source edits need `npm run build` to
+  reach the browser.
+
+- **D099** User report: **glitches on the road, worst where two roads meet and at sharp turns**
+  ("surfaces flicker, two of them overlap/fold onto itself, everywhere"). Two independent causes,
+  both in the converter (D043/D058 ribbon):
+  **(1) Coplanar double-draw z-fighting.** `streets_mesh` built a backdrop ribbon for *every*
+  drivable way at y=0.01 — including the race road's own ways (because `raceway` isn't in
+  `DEFAULT_WIDTH_BY_HIGHWAY`, a dedicated circuit's street copy was the *same width* as the road).
+  So the road (y=0.05) was redrawn 4 cm above an identical, slightly-different-grey copy, along the
+  entire circuit, plus the thin ground(0.00)/streets(0.01) gap — flickering everywhere. Fix:
+  `streets_mesh` now **skips ways that are the race road itself** (≥60% of nodes within
+  `road_half_width+2 m` of the centreline), and the flat layers are **spaced apart**:
+  `GROUND_Y 0.00 < STREET_Y 0.03 < ROAD_Y 0.08 < MARKING_Y 0.12`. The host adds the second half:
+  `applyDepthLayers()` (`track_loader.ts`) sets a `polygonOffset` per mesh name (ground pushed back
+  → markings pulled forward), which is view-independent and beats z-fighting at any distance.
+  **(2) Ribbon fold-over.** `strip_mesh` offset each centreline point by the raw **unit chord
+  normal**, which pointed the corner vertices off the road and folded the ribbon whenever the
+  adjoining segments were uneven or the turn was sharp — and on the markings/curbs/barriers that
+  share the offset. Fix: `_offset_rings` now offsets **each segment by its own normal** and joins
+  corners explicitly — a **round arc** on the outer side, the **miter intersection** on the inner —
+  and `_remove_spikes` drops stray nodes that double the line back (a Monaco hairpin node survived
+  smoothing as a 164° kink). Measured folded triangles (old → new): Monaco 1→0, Suzuka 0→0,
+  Brandscheap/Imola/Estoril/Hungaroring/Interlagos/Zandvoort 0→0; the 2–3 remaining on Macau/Pau/
+  Singapore are corners whose **inner radius is smaller than the road half-width** (inherent — the
+  offset genuinely self-overlaps), unchanged from before. All fifteen tracks rebuilt. New tests:
+  `tools/osm/tests/test_road_surface.py` (hairpin + uneven corner do not fold, streets skip the
+  race road, layers ordered/separated) and `host/test/depth.test.ts` (per-layer bias). `osm` 40
+  tests + host 66 green.
+
+- **D100** First **gameplay-groundwork** slice (PLAN Phase E step 9). Adds an **action-button seam**:
+  a boolean `use` flag (use held item / fire) flows end-to-end — `PlayerInput`
+  (`host/src/input/player_input.ts`), the wire `input` message (relay `validation.ts`/`room.ts`, host
+  `net/protocol.ts`, controller `protocol.ts`), and every input source: phone touch (`USE ITEM`
+  button, `controller/index.html` + `controls.ts`), keyboard (`E` for WASD, right `Shift` for
+  arrows), gamepad (RB, button 5) and `PhoneInputSource`. **Additive** — the field is optional and
+  defaults to `false`, so `v:1` is unchanged and old clients keep working (`PROTOCOL.md` §4.3
+  updated). No gameplay reads it yet; the HUD item slot and the shield/oil/front-shot effects land
+  in the next slices. **70 host tests** (3 new in `host/test/input.test.ts`), **20 relay tests**
+  (one updated + one new default-false case). Source edits only reach the browser after
+  `npm run build`.
+
+- **D101** Second gameplay-groundwork slice (PLAN Phase E step 9): **game-mode plumbing**. Added
+  `GameMode` (`"race" | "combat" | "pursuit"`) to `HostConfig` + `?mode=` (`config.ts`), a **Game
+  mode** segmented picker in the main menu (the Network/Local toggle is renamed **Connection** so
+  "mode" is unambiguous), and `MenuSelection.gameMode` folds through `selectionToConfig`. A new
+  `GameDirector` (`host/src/gameplay/director.ts`, DOM/Rapier-free) owns the `Race` and is stepped
+  once per fixed tick in `main.ts` — `race` was threaded through it (`director.race` for the HUD and
+  the countdown freeze, `director.update` for the sim). **Race is behaviourally unchanged**; Combat
+  (items) and Pursuit (police) add their layers inside the director in the next slices. The status
+  line shows the active mode. **76 host tests** (3 new in `host/test/director.test.ts`, 3 in
+  `config.test.ts`, `menu.test.ts` updated).
+
+- **D102** Third gameplay-groundwork slice (PLAN Phase E step 9): the **Combat items core**. A pure,
+  engine-free `host/src/gameplay/items.ts` owns pickup pads, each car's held item, projectiles and
+  shields, and returns **events** the host applies. Two items ship: **shield** (absorbs the next
+  hit) and **front shot** (a straight projectile along the car's forward that **shoves** whoever it
+  hits — no spin/slow). Pickup order is **deterministic** (`ITEM_ORDER`, fairer and testable). Use
+  is **edge-triggered** so holding the button does not machine-gun, with a short cooldown. A hit
+  applies an impulse along the shot plus a **lateral kick relative to the victim's heading** (so it
+  knocks them off line); a shield consumes the hit instead. Pads are placed evenly by arc length
+  along the track's `aiPath` (`pickupPadsFromPath`), **offset half a step so none sits on the start
+  line**, alternating left/right of the centreline. The director builds the items layer **only in
+  Combat mode** and only runs it **while racing**. New host hooks: `Vehicle.forward()` and
+  `Vehicle.applyImpulse()`; the fixed loop now runs mode logic **before `world.step()`** so a hit
+  impulse survives the vehicle's per-step force reset. Rendering is two instanced meshes (pads +
+  shots) plus one shield bubble per car (`render/item_view.ts`); the HUD gains a per-player **item
+  slot** (`hud-item`). **85 host tests** (9 new in `host/test/items.test.ts`, 3 in
+  `director.test.ts`). Verified in the headless browser: `?mode=combat` boots on `invalides`,
+  **60 fps** on the reference iGPU (Intel HD 530), and the item slot shows `SHIELD`.
+
+- **D103** Fourth gameplay-groundwork slice (PLAN Phase E step 9): the **oil slick** item + the
+  vehicle grip hook. `ItemType` gains `"oil"` (`ITEM_ORDER` shield → shot → oil); using it drops a
+  static **slick** just behind the car (`oilDropOffset` 2.6 m). Any car other than its **owner**
+  that sits on a slick (radius 2.6 m) gets a **grip cut** (`oilGripScale` 0.35 for
+  `oilGripSeconds` 1.5 s), rate-limited by a per-car `slipCooldownSeconds` (1.2 s) so it can't
+  retrigger every step; slicks live `oilLifeSeconds` (8 s) and are emitted as `SlipEvent`s the host
+  applies. New vehicle hook `Vehicle.applyGripScale(scale, duration)`: a temporary multiplier on the
+  tyre `mu` (both axles, so lateral **and** longitudinal grip drop), decaying after the timer, with
+  the strongest overlapping cut winning — **bounded to ≥ 0.1 so the no-spin governor still holds**.
+  Rendered as a flat dark disc (`render/item_view.ts`, one more instanced draw). New tests: two oil
+  cases in `items.test.ts` and a `dynamics.test.ts` case proving the cut **increases slip** (the car
+  slides instead of gripping). **88 host tests**. Headless re-check: combat still **60 fps** with
+  cars at 100+ km/h.
+
+- **D104** Fifth gameplay-groundwork slice (PLAN Phase E step 9): **Pursuit-mode police**. Pure
+  modules: `gameplay/ai_driver.ts` (pure-pursuit — aims a look-ahead point on the `aiPath`, switches
+  to the nearest player within `pursueRangeM`, and sets a curve-based speed so the cop brakes for
+  corners) and `gameplay/pursuit.ts` (per-car **heat** rises within `heatRadiusM` of any cop and
+  decays otherwise; full heat **busts** → the player is **held** (input frozen) for `bustSeconds`
+  then **graced** for `graceSeconds`). `input/ai_input_source.ts` adapts an `AiDriver` to the
+  `InputSource` seam, so **a cop is just a `Vehicle` driven like a human** — no special vehicle code.
+  The director owns the `Pursuit` layer and gates it to **while racing**; `isHeld(player)` freezes a
+  busted car in the fixed loop. Cops are **2** extra cars spawned **behind the grid** on the racing
+  line (`pointBehind`, so they never overlap a player spawn), rendered with `VehicleView`'s new
+  **siren** option (roof light bar, red/blue flash driven by a per-frame phase). The HUD item slot
+  shows **HEAT %** in Pursuit. **95 host tests** (3 `ai_driver`, 3 `pursuit`, 1 director). Verified
+  headless: `?mode=pursuit` spawns the squad, they chase and bust (colliders 6 → 8), **60 fps** on
+  the reference iGPU.
+
+- **D105** Sixth gameplay-groundwork slice (PLAN Phase E step 9): **host → phone events** (the
+  protocol already carried them; nothing was sending). The host now tracks `playerIdBySlot`
+  (filled on `player_joined`, cleared on `player_left`) and, in network mode, sends: **`vibrate`**
+  to the victim on an item hit (80 ms) and on a bust (250 ms); a **`finished`** event once per
+  player with their position; and a **`status`** line on change — `Lap x/y` plus the held item or
+  `HEAT %` (`gameplay/phone_status.ts`, pure + tested, ≤ 40 chars per §4.4). The phone already
+  handled all three names, so its `event-text` now shows the item/HEAT readout and buzzes on hits.
+  `startNetwork` returns the `NetClient` and populates `playerIdBySlot`. Events are sent **on change
+  only**, never per frame. **96 host tests** (1 new `phone_status`). Verified: network mode hosts a
+  room and runs clean at **60 fps** headless.
+
+- **D106** Phase E **polish**. (1) **Effect pulses**: `render/effects.ts` (`EffectView`) — one
+  instanced draw of expanding rings for a **hit** (orange), **shield block** (blue), **pickup**
+  (green) and **bust** (red); the items layer now reports `shieldBlocks` so a block can flash.
+  (2) **Per-mode results**: the HUD results header shows the mode (`RESULTS — COMBAT`).
+  (3) **Bug fix (latent)**: `applyTextureQuality` assumed every material's `emissiveMap` is `null`
+  when absent, but a `MeshBasicMaterial` (the new pulse mesh, added before the pass) has it
+  `undefined` → `undefined.anisotropy` threw and the host never booted. Guarded for
+  `null | undefined`. **Final 4-player bench** (1280×720, reference Intel HD 530, `macau`, the
+  densest circuit): **race 137 draws / 305k tris**, **combat 149 / 340k**, **pursuit 174 / 306k** —
+  all **60 fps** capped. **96 host tests** green.
+- **D107** **Phone-driving session** (LAN TLS + controller UI + host room code). (1) **LAN TLS**: the
+  relay runs HTTPS with a cert covering `localhost`, `::1`, the mDNS name and the LAN IP; it now
+  serves `.crt/.cer/.pem` as `application/x-x509-ca-cert` so a phone can install the mkcert root CA
+  from the same origin (`/dist/rootCA.crt`, staged in the git-ignored `dist/`). **No IP is hardcoded
+  in the app** — the host derives `wss://${location.host}/ws` and the controller uses
+  `location.host`; the phone must use the LAN IP because mDNS `.local` does not resolve from it.
+  (2) **Controller join bug**: the join/drive screens are toggled with `hidden`, but author
+  `display:flex` on `.overlay`/`#drive` beat the UA `[hidden]{display:none}`, so **both screens
+  showed at once** and the Join button sat behind the drive pads — the phone never joined, so no
+  input was sent (reported as "gas does nothing"). Added `[hidden]{display:none!important}`.
+  (3) **Join layout**: room-code input + **Join** on one row. (4) **Drive layout**: the right half is
+  **GAS over BRAKE** (each ~50% of the controls height, thumb-sized), the left half one big **ITEM**
+  button; the tilt pills moved to a slim top bar. (5) **Handbrake gesture**: holding **both pedals**
+  engages the handbrake (no handbrake pad); nitro has no pad (see D108). (6) **Room code always
+  visible**: `.hud-status` is no longer debug-gated and moved to a top-right pill clear of the
+  minimaps; only `.hud-stats` stays `?debug=1`. Verified end-to-end in headless Chromium (a
+  simulated phone joined a room and GAS moved the host car 6→21 km/h) and on a phone.
+- **D108** **Nitro is a pickup item** (user request), alongside shield/shot/oil. `ItemType` gains
+  `"nitro"` and `ITEM_ORDER` becomes `[shield, shot, oil, nitro]`; using it emits a `use` event (no
+  in-layer world state) and the host calls the new **`Vehicle.applyBoost(nitroSeconds = 3)`**, which
+  raises the speed cap and engine force exactly like the held `input.nitro` flag for its duration.
+  `isBoosting()` drives a HUD/phone **"NITRO"** readout and a blue use pulse (`NITRO_COLOR`). Nitro
+  stays **Combat-only**, like the other items. **98 host tests** green (`items.test.ts` +1;
+  `handling.test.ts` +1: item nitro reaches **165 km/h** vs the 140 cap, then bleeds back).
+- **D109** **One-command launcher + QR join + tunnel** (user request: easy setup "anywhere"). New
+  `scripts/serve.sh` builds host/controller/relay, starts the relay and opens the host, with three
+  modes: **`--tunnel`** (default; `cloudflared` quick tunnel, auto-fetched to `~/.cache/nfs-godot/`),
+  **`--lan`** (mkcert TLS) and **`--http`** (touch-only). The host is opened at **localhost** and the
+  phone-facing origin is passed via a new additive `?join=` param (`HostConfig.joinOrigin`), so the
+  **QR code** the host renders (`host/src/ui/qr.ts`, vendored MIT `qrcode-generator` in
+  `host/src/ui/vendor/`) encodes the right URL; it is hidden once the race is green. Rationale:
+  Chrome on Android rejects manually-added CAs (Certificate Transparency since Chrome 99), so the
+  tunnel's publicly-trusted cert is what makes **Android tilt work with no install**. **100 host
+  tests** (+1 `config` `?join=`; QR decode verified with `zbarimg`).
+- **D110** **Network lobby (ready-up)** (user request). Starting a networked race with **more than
+  one player** now creates the `Race` in a new **`waiting`** phase; `Race.begin()` is called only
+  once every configured slot has a controller sending `ready:true`. The host shows
+  `WAITING FOR PLAYERS x/N` (a smaller-font banner) and pushes a `status` `Ready x/N`; cars stay
+  frozen until the countdown. The phone gained a **PLAY** overlay (`#ready`) and sends an additive
+  `input.ready` boolean, validated + forwarded by the relay (`validation.ts`, `room.ts`) and read by
+  `PhoneInputSource.isReady()`. Verified end-to-end in headless Chromium with two simulated phones
+  (`0/2 → 1/2 → 3 2 1 GO`). Protocol `v1` unchanged (additive field).
+- **D111** **Menu redesign + layout preview + lobby popup** (user request). (1) The main-menu track
+  grid became a **dropdown** (`host/src/ui/menu.ts`); selecting a circuit fetches its `track.json`
+  and draws the **road centreline** to the side, using the same code as the HUD minimap — a shared
+  **`ui/track_map.ts`** (`renderTrackMap`/`computeTrackBounds`/`projectPoint`) plus a light
+  **`content/track_path.ts`** reader (`parseTrackPreview`/`loadTrackPreview`, no glTF/Rapier). The
+  panel is now a two-column grid and the **Connection** buttons carry plain-language help, with
+  *Local* renamed **Keyboard / Gamepad**. (2) Network mode shows a **lobby popup** (`ui/lobby.ts`)
+  over the running game: QR + room code, one row per configured slot (joined name → `Ready` /
+  `On phone…`, otherwise "Waiting for a phone…"), a ready counter, a host **Start now** fallback,
+  and the phone-PLAY hint. It is visible while the race is in `waiting` (or, in arena mode, until the
+  grid fills) and hides at the countdown; the host fallback calls `Race.begin()`. The HUD's small
+  join QR was removed in favour of the popup. Tests: `track_map.test.ts` + `lobby.test.ts`
+  (**107 host tests**).
+- **D112** **Relay hardening for public exposure** (security audit). The relay is the only
+  network-exposed component and is published by `serve.sh --tunnel` / the VPS plan, so it now bounds
+  inbound work *before* parsing: `ws` `maxPayload` = **1 KB** (`MAX_FRAME_BYTES`, so an oversized
+  frame is dropped by the transport with close 1009 instead of being buffered), binary frames
+  rejected (1003), **≤ 64 rooms** (new `server_busy` error beyond), **≤ 256 sockets** and
+  **≤ 16 per IP** (1013; proxy-aware via `TRUST_PROXY=1` + `X-Forwarded-For`), and a **10 s
+  idle-socket eviction** implementing the §4.5 rule the doc always stated but the code never did
+  (every client already pings every 2 s). Room codes now come from `crypto.randomInt`, not
+  `Math.random` — the code is the only secret guarding a room. New `BIND` env sets the listen
+  interface (`BIND=127.0.0.1` for the VPS). Docs: `PROTOCOL.md` §3/§4.6/§5.1, `DEPLOY.md`,
+  `DEPLOY-VPS.md` §4.2/§8. Additive to protocol `v1` (new `server_busy` error code). Tests:
+  relay **25** (max-rooms + CSPRNG-code cases added).
+- **D113** **Static server hardening** (same audit). `relay/src/static.ts` no longer serves
+  dotfiles/dot-directories (`.env`, `.git/…`), checks containment after `realpath` (a symlink inside
+  a mount root can no longer point outside it — the previous check was lexical only), and sends
+  `X-Content-Type-Options: nosniff`. Lexical `..` traversal still yields 403 (unchanged behaviour).
+  Tests: relay adds dotfile, symlink-escape and nosniff cases.
+- **D114** **Verify `cloudflared` before running it** (audit F5). `serve.sh --tunnel` no longer
+  curls the unpinned `releases/latest/download/cloudflared-linux-amd64` and executes it. It now
+  pins a release (`CF_VERSION`, currently `2026.10.0`), selects the asset by `uname -m`
+  (amd64/arm64) and verifies the file's SHA-256 (from the release's published checksums) with
+  `sha256sum -c` *before* `chmod +x`. A mismatch or failed download deletes the partial file and
+  falls back to `--lan`. A system-installed `cloudflared` on `PATH` is still preferred.
+- **D115** **Validate `?track=` before building content URLs** (audit F7). New pure
+  `host/src/content/content_path.ts::isSafeContentPath` accepts one-or-more `/`-separated segments
+  of `[A-Za-z0-9._-]` with no empty/dot-prefixed segment and no leading `/`. `configFromLocation`
+  uses it on `?track=` (an unsafe value degrades to the arena), and both fetch sinks —
+  `loadTrack` (throws) and `loadTrackPreview` (returns null) — re-check the path so a bad manifest
+  `path` can't traverse either. Tests: `content_path.test.ts` + a `?track=` case in `config.test.ts`
+  (host **111** tests).
+- **D116** **Relay & served-page hardening, part 2** (audit F8/F9/F10). **F8:** `/ws` now has a
+  `verifyClient` origin policy — a browser handshake is accepted only when its `Origin` host equals
+  the request `Host` (or is in `ALLOWED_ORIGINS`); clients with no `Origin` (the native Godot host)
+  are allowed. Blocks cross-site WebSocket hijacking without breaking same-origin or `?relay=`
+  (allowlist the extra origin). **F9:** `validateEvent` clamps the known events to §4.4 ranges —
+  `vibrate.ms` 1..500, `status.text` ≤ 40 chars, `finished.position` numeric — while unknown event
+  names still pass through verbatim for forward-compat (playerId membership was already enforced by
+  `room.players.get`). **F10:** served pages get a `Content-Security-Policy` plus
+  `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY` (`relay/src/static.ts` gains per-mount
+  headers): the host policy allows `'wasm-unsafe-eval'` (Rapier) and inline styles; the archived
+  Godot export gets no CSP (it would need a looser policy). Verified with the browser bench — the
+  host still renders at 60 fps on the reference iGPU. Tests: relay **27**.
+- **D117** **Remove the archived Godot host** (user decision: the three.js setup works; no plan to
+  switch back). `game/` (the Godot 4.7 project + bench rig) is deleted — git history keeps it. The
+  relay drops the `/godot` mount and `GAME_ROOT`; `game/` is removed from `.gitignore`. All live
+  docs (`AGENTS`, `README`, `PLAN`, `DEPLOY`, `DEPLOY-VPS`, `HTTPS`, `PROTOCOL`, `BENCH`) are pruned
+  of the fallback; genuinely historical records (`docs/nfs-godot-plan.txt`, earlier DECISIONS
+  entries) are left intact. Net effect: one fewer served surface.
+- **D118** **Security audit closed out (F4/F13).** F4: `--tunnel` now warns at runtime and in
+  `DEPLOY.md`/`serve.sh` help that the origin is public and unauthenticated — treat the URL as a
+  secret. F13: the bench keeps `--no-sandbox` by default but it is gated by `BENCH_SANDBOX=1` for
+  hosts that need the sandbox. With D112–D118 every audit finding is handled: **fixed** — F1
+  (frame cap), F2 (connection/room caps + idle eviction), F3 (CSPRNG room codes), F5 (verified
+  `cloudflared`), F6 (dotfile/symlink-safe static server), F7 (`?track=` validation), F8 (WS origin
+  check), F9 (event clamping), F10 (CSP/headers); **documented** — F4; **prevented** — F11
+  (root assets git-ignored); **moot/removed** — F12 (Godot gone); **accepted dev-only** — F13.
+- **D119** **Calmer phone tilt steering** (user request: keyboard and phone felt too different).
+  The phone already owns its own curve (`controller/src/motion.ts`; `PROTOCOL.md` §4 documents
+  `steer` as "calibrated, smoothed, curved by the phone"), so the fix lives there with **no host or
+  protocol change** (no `"v"` bump). Three one-line knobs: `maxTiltDeg` 25 → **30** (more tilt
+  needed for full lock — less sensitive), `smoothing` 12 → **9** (gentler reaction; still cascaded
+  with the vehicle's own `steerResponse` 12), and a new `steerGain` **0.9** (max tilt commands 90%
+  of full lock — a mild ceiling). Keyboard stays binary full-lock; the two converge by calming the
+  phone, not by changing keyboard. Values are conservative first guesses pending a real-phone feel
+  test (the controller has no DOM-free test for `motion.ts`; `npm run typecheck && npm run build`
+  pass). Tuning is a one-line change per knob.
+- **D120** **Controller split-thumb layout** (user request: eliminate missed buttons while
+  tilting). Replaced the old "left half = ITEM, right half = GAS-over-BRAKE" grid with a
+  **split-thumb** layout: the **right** half is one full-height **GAS** zone; the **left** half is
+  **BRAKE on top, ITEM below**. Rationale: the lower region is where a thumb naturally settles, so
+  it should hold the low-regret control — `use` is edge-triggered (`gameplay/items.ts:237`, one fire
+  per press) and a no-op with no item — while **brake is continuous** and a settling thumb must not
+  engage it. The both-pedals handbrake gesture is unchanged (now one thumb per side).
+  **`index.html` only** — `controls.ts` binds every `[data-control]` generically, so no TS, protocol
+  or host change. (`controller/src/motion.ts` D119 tweak unaffected.) `npm run typecheck &&
+  npm run build` pass.
+- **D121** **Race-day arcade pack: AI rivals, slipstream, gap/best-lap HUD, catch-up items and
+  random hazards** (user request: make races close and engaging "to the end"). (1) **AI rivals** —
+  the menu gains an **AI rivals 0–3** control (`config.aiRivals`, `?ai=`); the grid is 4 cars, so
+  humans + AI are clamped to 4. AI reuse `AiInputSource`/`AiDriver` with a new **`racerAiConfig()`**
+  (max 36 m/s, no rubber-band) and are ordinary `Race` entries; only humans get a viewport/HUD panel
+  (`RacingHudOptions.panelCount`) but AI dots still show on every minimap. Network: AI are added
+  opponents and the ready gate is `readyPlayerCount() >= humanCount`; the host **Start now** button
+  remains the fallback. (2) **Slipstream** — `gameplay/draft.ts` (`draftStrength`, cone+range+speed)
+  drives a new `Vehicle.setDraft()`, which raises the speed cap by `draftCapBonus` (3 m/s), cuts aero
+  drag 50% and adds `draftForce` (3500 N) — enough to slingshot past on a straight. (3) **Gap +
+  best-lap HUD** — `Race` now times laps (`lastLapTime`/`bestLapTime` in `progress()`); gaps come from
+  a pure arc-length projection (`race/track_position.ts`) over `GAP_REF_SPEED_MS`. (4) **Catch-up
+  items** — Combat's `Items.update` takes race positions; the **last-place** car always draws
+  **nitro** (longer, `catchupNitroSeconds` 4.5) instead of the rotating item. (5) **Hazards** —
+  `gameplay/obstacles.ts` places seeded cone/construction spots along the centreline
+  (`hazardSpotsFromPath`); a hazard only **appears** once the leader is within `leadVisibleM` (150 m),
+  then a fixed Rapier collider is created and `render/hazard_view.ts` draws it (2 instanced draws).
+  A hit fires a dust puff + phone buzz. Default **on** in every mode (`?hazards=0` / menu toggle).
+  New tests: `draft`, `track_position`, `obstacles`, config `?ai`/`?hazards`, race lap timing
+  (**127 host tests**). Verified 60 fps 4-car headless; real keyboard input reaches the car (the
+  bench's *synthetic* `KeyboardEvent`s are ignored by this Chromium build — use `Input.dispatchKeyEvent`).
+
+- **D122** **AI overhaul + "catch & slow" pursuit** (user request: "make the AI decent" and stop the
+  pursuit spawn bug where a red ring + a one-second control freeze hit right off the line). (1) **AI
+  driver** (`gameplay/ai_driver.ts`) rewritten: the look-ahead now **scales with speed**
+  (`base + perSpeed·speed`, clamped) instead of a fixed 14 m; corner speed is **grip-limited** from
+  the sharpest radius over an arc ahead (`sqrt(maxLateralG·g·cornerSafety·R)`, radius from the
+  circumcircle of three sampled path points) rather than an index-count guess; the nearest-path-index
+  search is a **local window** (bootstrapped by a full scan, re-scanned when teleported) so a
+  figure-8 crossover can't flip branches; extra cars within `separationRangeM` are **steered around**
+  and slower cars ahead aren't rammed; a car pinned below `stuckSpeedMs` while asking for throttle
+  **reverses out** (`recoverS`); open paths no longer wrap; a `setSpeedScale` gives police a patrol
+  pace; moving targets get **lead pursuit**. `raiserAiConfig`/`defaultAiConfig` retuned ("solid but
+  beatable"). (2) **Pursuit reworked** (`gameplay/pursuit.ts`) from "full heat → freeze" to a
+  **speed governor**: a near cop engages a player over `engageSpeedKph` (120), applies a
+  `slowScale` engine/accel cap + drag (`Vehicle.applySlow`), a cop **alongside** cuts grip (**side
+  drag**) and can **pit-nudge** (lateral impulse) to force a counter-steer; the police **disengage**
+  (hazards on, patrol pace) below `disengageSpeedKph` (100) or after `disengageHoldSeconds` below
+  120, with a `reengageCooldownS` anti-flicker. A **start grace** (3 s) plus cops spawning outside
+  the governor radius fixes the spawn-time bust; "caught" is **feedback only** (buzz + red pulse, no
+  freeze). (3) **Cop tactics** are a pure `copPlan()` (chase / ahead-interceptor / side-drag /
+  patrol); cops get a **pursuit boost** so they can actually catch a player (everyone shares the
+  140 km/h car cap). New tests: AI driver behaviour, pursuit rules + tactics, a **real-track AI lap**
+  and a **pursuit-closure** sim (`macau`/`suzuka`); `race_track`'s generated centreline has a
+  hairpin/spur artifact that can still trap an AI (content, not the driver). **136 host tests**;
+  60 fps headless in pursuit (macau).
+
+- **D123** **Project renamed to AUTO: Clash** (user request; the app will be served at
+  `auto.remi.ba`). The repo/slug is **`auto-clash`**; **`AUTO: Clash`** is the display name. The
+  earlier working title "City Racer" and the legacy `nfs-*` package prefix are retired — the
+  packages are now `auto-clash-host` / `auto-clash-relay` / `auto-clash-controller` (lockfiles
+  match, so `npm ci` stays happy). Branding updated: `README.md` + `docs/PLAN.md` titles,
+  `host/index.html` `<title>`, the main-menu `<h1>` (`host/src/ui/menu.ts`), and the controller
+  `<title>`/`<h1>`. Local paths moved with the repo name: `scripts/serve.sh` cert/cache dirs
+  (`~/.config/auto-clash`, `~/.cache/auto-clash`), `docs/DEPLOY.md` cloudflared cache, and
+  `docs/DEPLOY-VPS.md` (`/srv/auto-clash`, the `auto-clash-relay` systemd unit) — its deploy
+  subdomain is now **`auto.remi.ba`** (was `race.remi.ba`). **Deliberately untouched:**
+  `tools/nfs/` (the Need-for-Speed *game-asset* converter — its `nfs` is the game, not the
+  project) and `docs/nfs-godot-plan.txt` (the historical draft; its references in `AGENTS.md`,
+  `PLAN.md` and an earlier DECISIONS entry stay as history). No protocol change (`"v":1`); host
+  136 / relay 27 tests and the controller build pass unchanged.
+
 ## Open issues (current)
 
-- Phone end-to-end on **real iOS/Android hardware** over TLS is still unverified (desktop
-  Chromium is now covered, D051).
+- Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);
+  a phone has connected and driven. mDNS `.local` does **not** resolve from the phone, so it must
+  open the LAN IP.
 - Vehicle **feel** (subjective) still wants a human pass; the envelope is measured (D044) and the
   custom model now has a hard no-spin guarantee + brake-drift (D066/D072). Per-surface grip (road vs
   off-road) is designed for but not yet wired to the loaded colliders.
@@ -833,7 +1163,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - Buildings are flat-coloured with a matte window facade (D064/D086); per-landmark curation and
   richer facades (roof shapes, window frames, signage) are future work.
 - The converter emits **flat** tracks (elevation ignored, D043); hills/bridges are future work.
-- Results screen + host→phone race events (`status`/`finished`/`vibrate`) are the next Phase E slice.
+- Results screen per mode (Race/Combat/Pursuit) and effect polish (hit/slick/shield visuals) remain.
 - Track select is in (`/game/` menu, D062); **fifteen tracks** load — the city layouts plus eleven
   real circuits from OSM relations (D084/D085). A **car select** and more cities remain.
 - "The circuits feel straight": corners are broad (permanent circuits), which is partly the OSM

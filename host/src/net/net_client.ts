@@ -1,6 +1,6 @@
 /**
- * Host-role WebSocket client: hosts a room, receives phone input, sends events. Ported from
- * the Godot NetClient; same protocol, browser WebSocket.
+ * Host-role WebSocket client: hosts a room, receives phone input, sends events. Same protocol as
+ * the relay, using the browser WebSocket.
  */
 import { Emitter } from "../util/emitter";
 import { PROTOCOL_VERSION, type IncomingMessage } from "./protocol";

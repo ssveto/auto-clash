@@ -57,9 +57,17 @@ tracks, so a freshly built map appears with no host code change. Directories wit
 `track.json` are skipped.
 
 The road is a **smoothed** centreline (Chaikin) shared by the visual road, markings, curbs and
-collision, so the car drives exactly what it sees. Markings/curbs/streets are merged into a few
-meshes (one draw call each) to keep the 4-viewport frame budget; buildings add exactly two
-(walls + roofs) by baking their colour into vertex colours.
+collision, so the car drives exactly what it sees. Corners are joined with a **round (arc) join**
+on the outside of a bend and a **miter** on the inside (per-segment normals), so the ribbon cannot
+fold back on itself at a sharp or uneven corner; a stray node that doubles the line back is
+removed first. Markings/curbs/streets are merged into a few meshes (one draw call each) to keep the
+4-viewport frame budget; buildings add exactly two (walls + roofs) by baking their colour into
+vertex colours.
+
+The flat layers are stacked well apart and, on the host side, depth-biassed with `polygonOffset`:
+`ground < streets < road < markings`. Street ribbons that *are* the race road are skipped (the road
+already draws them), so a circuit is not drawn twice a few centimetres apart — that double-draw and
+the thin layer gaps were the source of the road z-fighting.
 
 ## Choosing the route
 

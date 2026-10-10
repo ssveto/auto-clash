@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -122,4 +122,30 @@ test("router: missing file is 404", async () => {
     { prefix: "/", root: controller },
   ]);
   assert.equal((await request(handler, "/nope.js")).status, 404);
+});
+
+test("router: never serves dotfiles", async () => {
+  const { controller } = makeFixture();
+  writeFileSync(join(controller, ".env"), "SECRET=1");
+  const handler = createStaticRouter([{ prefix: "/", root: controller }]);
+  assert.equal((await request(handler, "/.env")).status, 404);
+});
+
+test("router: blocks a symlink escaping the mount root", async () => {
+  const base = mkdtempSync(join(tmpdir(), "relay-static-"));
+  const root = join(base, "root");
+  const outside = join(base, "outside.txt");
+  mkdirSync(root);
+  writeFileSync(outside, "OUTSIDE");
+  symlinkSync(outside, join(root, "link.txt"));
+  const handler = createStaticRouter([{ prefix: "/", root }]);
+  assert.equal((await request(handler, "/link.txt")).status, 403);
+});
+
+test("router: sets X-Content-Type-Options: nosniff", async () => {
+  const { controller } = makeFixture();
+  const handler = createStaticRouter([{ prefix: "/", root: controller }]);
+  const res = await request(handler, "/main.js");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["x-content-type-options"], "nosniff");
 });

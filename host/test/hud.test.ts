@@ -12,6 +12,7 @@ function metrics(overrides: Partial<FrameMetrics> = {}): FrameMetrics {
     drawCalls: 42,
     triangles: 185000,
     colliders: 3,
+    simMs: 0.8,
     viewMs: [3.1, 3.0, 2.9, 3.1],
     ...overrides,
   };
@@ -28,7 +29,7 @@ test("hudLines renders frame stats, view timings and player readouts", () => {
   assert.equal(lines.length, 5);
   assert.match(lines[0], /^FPS\s+60\s+frame 16\.7 ms\s+p95 17\.1\s+max 33\.4$/);
   assert.match(lines[1], /draws\s+42\s+tris\s+185k\s+colliders\s+3/);
-  assert.equal(lines[2], "views 3.1 3.0 2.9 3.1 ms");
+  assert.equal(lines[2], "sim 0.8 ms   render 12.1 ms   views 3.1 3.0 2.9 3.1");
   assert.match(lines[3], /P1\s+120 km\/h\s+wheels 4\/4/);
   assert.match(lines[4], /P2\s+0 km\/h\s+wheels 3\/4/);
 });
@@ -71,6 +72,7 @@ test("hudLines adds race position and lap per player", () => {
 
 test("bannerText shows countdown, GO, finish, and nothing mid-race", () => {
   assert.equal(bannerText(undefined), "");
+  assert.equal(bannerText(race({ phase: "waiting", ready: 1, total: 3 })), "WAITING FOR PLAYERS 1/3");
   assert.equal(bannerText(race({ phase: "countdown", countdown: 2.3 })), "3");
   assert.equal(bannerText(race({ phase: "racing", raceTime: 0.5 })), "GO");
   assert.equal(bannerText(race({ phase: "racing", raceTime: 5 })), "");

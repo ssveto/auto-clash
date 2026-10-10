@@ -10,11 +10,12 @@ interface Binding {
   brake: string;
   handbrake: string;
   nitro: string;
+  use: string;
 }
 
 const BINDINGS: Record<KeyboardLayout, Binding> = {
-  wasd: { left: "KeyA", right: "KeyD", throttle: "KeyW", brake: "KeyS", handbrake: "Space", nitro: "ShiftLeft" },
-  arrows: { left: "ArrowLeft", right: "ArrowRight", throttle: "ArrowUp", brake: "ArrowDown", handbrake: "Period", nitro: "Slash" },
+  wasd: { left: "KeyA", right: "KeyD", throttle: "KeyW", brake: "KeyS", handbrake: "Space", nitro: "ShiftLeft", use: "KeyE" },
+  arrows: { left: "ArrowLeft", right: "ArrowRight", throttle: "ArrowUp", brake: "ArrowDown", handbrake: "Period", nitro: "Slash", use: "ShiftRight" },
 };
 
 export class KeyboardSource implements InputSource {
@@ -43,5 +44,6 @@ export class KeyboardSource implements InputSource {
     input.brake = this.keys.has(binding.brake) ? 1 : 0;
     input.handbrake = this.keys.has(binding.handbrake);
     input.nitro = this.keys.has(binding.nitro);
+    input.use = this.keys.has(binding.use);
   }
 }

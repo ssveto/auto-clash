@@ -1,11 +1,11 @@
-# City Racer — phone-controlled split-screen racer
+# AUTO: Clash — phone-controlled split-screen racer
 
 Local multiplayer arcade racer. A **browser host** (three.js + Rapier) renders 4-player
 split-screen; phones act as tilt/button controllers; a small Node WebSocket relay connects
 them. An offline Python tool converts OpenStreetMap data into city routes.
 
-> **Status: browser host live; city tracks working.** Host is three.js + Rapier (`host/`);
-> Godot is archived as a fallback. Roadmap and status: [`docs/PLAN.md`](docs/PLAN.md).
+> **Status: browser host live; city tracks working.** Host is three.js + Rapier (`host/`).
+> Roadmap and status: [`docs/PLAN.md`](docs/PLAN.md).
 > Serving: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Layout
@@ -16,7 +16,6 @@ them. An offline Python tool converts OpenStreetMap data into city routes.
 | `host/` | Browser host (primary) | TypeScript, three.js, Rapier, esbuild |
 | `relay/` | WebSocket relay + static server | Node 20+, TypeScript, `ws` |
 | `controller/` | Phone web controller | TypeScript, esbuild |
-| `game/` | Godot host (archived reference) | Godot 4.7+, typed GDScript |
 | `tools/osm/` | OSM → city track converter | Python 3.11+ (stdlib only) |
 | `tools/nfs/` | NFS asset converter (deferred) | Python 3.11+ |
 
@@ -24,7 +23,6 @@ them. An offline Python tool converts OpenStreetMap data into city routes.
 
 - Node.js 20+ and npm
 - Python 3.11+ (only for the converters)
-- Godot 4.7+ (only for the archived fallback build)
 
 ## Commands
 
@@ -67,7 +65,6 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain `npm
 
 - Host browser: `https://<lan-ip>:8443/game/`
 - Phone: `https://<lan-ip>:8443/?room=CODE`
-- Godot fallback: `https://<lan-ip>:8443/godot/` (build per [`docs/DEPLOY.md`](docs/DEPLOY.md))
 
 The served host is **network mode by default** (it hosts a room and waits for phones). Host
 URL params need no rebuild: `?local=1` forces local keyboard/gamepad mode, `?players=1..4`,

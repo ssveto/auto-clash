@@ -32,9 +32,8 @@ TLS_CERT=./192.168.1.20+3.pem TLS_KEY=./192.168.1.20+3-key.pem PORT=8443 npm sta
 - Controller page: `https://192.168.1.20:8443/`
 - WebSocket endpoint: `wss://192.168.1.20:8443/ws`
 
-The Godot host connects to the same `wss://…/ws`. `NetClient` uses
-`TLSOptions.client_unsafe()` for self-signed certs (set `allow_unsafe_tls = false` on the
-`NetClient` node once you use a properly trusted certificate).
+The browser host connects to the same `wss://…/ws`; browsers verify the certificate normally, so
+the mkcert CA must be trusted on the host machine too (see §3 and `docs/DEPLOY.md`).
 
 ## 3. Trust the mkcert CA on the phones
 
@@ -60,6 +59,25 @@ printed by `mkcert -CAROOT` (usually `rootCA.pem`).
 - Desktop: open `https://192.168.1.20:8443/` with no cert warning.
 - Phone: same URL, tap **Enable tilt**, and accept the motion permission prompt (iOS only
   shows it in response to a tap). Tilt the phone and watch the HUD steering value move.
+
+## Android (Chrome) caveat
+
+Chrome on Android (114+) uses its own **Chrome Root Store + Certificate Verifier**, and since
+**Chrome 99** treats **manually-added CA certificates as public roots subject to Certificate
+Transparency**. A mkcert CA carries no SCTs, so Chrome Android commonly rejects it → the page is
+not a secure context → `DeviceOrientation` never fires. iOS Safari and desktop browsers do not
+enforce this for locally-installed CAs.
+
+Workarounds, best first:
+
+1. **Use the tunnel** — `scripts/serve.sh` (the default `--tunnel`). Cloudflare terminates TLS with a
+   real, publicly-trusted certificate: no CA install on any phone, and it works off-LAN.
+2. `chrome://flags/#unsafely-treat-insecure-origin-as-secure` → add `http://<lan-ip>:8443`, relaunch.
+   Makes plain HTTP a secure context on that phone (dev flag, per device).
+3. `adb reverse tcp:8443 tcp:8443`, then open `http://localhost:8443` (localhost is always a secure
+   context). Needs USB debugging.
+4. Fall back to **touch controls** over plain HTTP — pedals/ITEM work without a secure context; only
+   tilt is blocked.
 
 ## Notes
 

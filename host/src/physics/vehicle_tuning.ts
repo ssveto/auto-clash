@@ -1,4 +1,4 @@
-/** All handling numbers in one place. Host-tuned (Phase C); the archived Godot project carried a
+/** All handling numbers in one place. Host-tuned (Phase C); an earlier archived engine carried a
  *  parallel `VehicleTuning`, but the host is now the primary target and these have diverged.
  *  SI units: mass kg, distances m, forces N, spring N/m, damper N·s/m, power W, speed m/s. */
 export interface Vec3 {
@@ -47,6 +47,11 @@ export interface VehicleTuning {
   steerFrictionReserve: number;
   /** Yaw-rate damping (N·m·s/rad) — an arcade stability net outside a drift. */
   yawDamping: number;
+  /** Multiplier on the yaw inertia derived from `bodySize`. A car scaled down by `CAR_SCALE` uses
+   *  `1/CAR_SCALE` so that, at the same speeds, the yaw response to tyre forces matches the
+   *  reference car: the yaw moment from the tyres scales with size while the geometric inertia
+   *  scales with size². */
+  yawInertiaScale: number;
   /** Soft cap (degrees) on how far the chassis may point from its direction of travel. */
   maxSlipDeg: number;
   /** Rate (1/s) at which slip beyond `maxSlipDeg` is removed by a yaw torque. */
@@ -89,6 +94,10 @@ export interface VehicleTuning {
   dragCoefficient: number;
   /** Speed-limiter gain (1/s): above the top-speed cap, force = mass · gain · overspeed. */
   speedLimiterGain: number;
+  /** Extra top speed (m/s) while drafting — enough to slingshot past a car ahead. */
+  draftCapBonus: number;
+  /** Forward force (N) at full draft strength, on top of the reduced drag. */
+  draftForce: number;
   nitroMultiplier: number;
 
   maxSpeed: number;
@@ -110,23 +119,36 @@ export interface VehicleTuning {
   steerMinDeg: number;
 }
 
+/**
+ * Uniform size multiplier for the car. The numbers below are the reference car at 1.0
+ * (real-car-sized: 1.9 m wide, 4.5 m long). The geometric dimensions, the suspension
+ * (stiffness ∝ 1/s and damping ∝ 1/√s, so ride height and body roll stay proportional) and the
+ * inertia-coupled yaw terms (`yawInertiaScale` 1/s and `yawDamping` ∝ s, so the yaw response to
+ * tyre forces and the stability net feel the same) all scale with it — see D098. Mass, engine/brake
+ * forces, grip and speeds are unchanged, so the car drives identically, just smaller. Halving the
+ * size keeps the wheelbase/steering self-consistency and, because grip acceleration is
+ * mass-independent, the cornering envelope is unchanged.
+ */
+export const CAR_SCALE = 0.5;
+
 export function defaultTuning(): VehicleTuning {
+  const s = CAR_SCALE;
   return {
     mass: 1200,
-    bodySize: { x: 1.9, y: 0.55, z: 4.5 },
-    wheelRadius: 0.34,
-    wheelWidth: 0.25,
-    wheelFL: { x: -0.85, y: -0.1, z: -1.35 },
-    wheelFR: { x: 0.85, y: -0.1, z: -1.35 },
-    wheelRL: { x: -0.85, y: -0.1, z: 1.35 },
-    wheelRR: { x: 0.85, y: -0.1, z: 1.35 },
+    bodySize: { x: 1.9 * s, y: 0.55 * s, z: 4.5 * s },
+    wheelRadius: 0.34 * s,
+    wheelWidth: 0.25 * s,
+    wheelFL: { x: -0.85 * s, y: -0.1 * s, z: -1.35 * s },
+    wheelFR: { x: 0.85 * s, y: -0.1 * s, z: -1.35 * s },
+    wheelRL: { x: -0.85 * s, y: -0.1 * s, z: 1.35 * s },
+    wheelRR: { x: 0.85 * s, y: -0.1 * s, z: 1.35 * s },
     allWheelDrive: false,
-    centerOfMassOffset: -0.45,
+    centerOfMassOffset: -0.45 * s,
 
-    suspensionRest: 0.45,
-    suspensionStiffness: 30000,
-    suspensionDamping: 3400,
-    suspensionTravel: 0.32,
+    suspensionRest: 0.45 * s,
+    suspensionStiffness: 30000 / s,
+    suspensionDamping: 3400 / Math.sqrt(s),
+    suspensionTravel: 0.32 * s,
     maxSuspensionForce: 60000,
 
     gripFront: 1.9,
@@ -139,7 +161,8 @@ export function defaultTuning(): VehicleTuning {
     brakeForce: 24000,
     handbrakeForce: 6000,
     steerFrictionReserve: 0.4,
-    yawDamping: 1100,
+    yawDamping: 1100 * s,
+    yawInertiaScale: 1 / s,
     maxSlipDeg: 60,
     slipCapRate: 15,
     driftGripScale: 0.3,
@@ -157,9 +180,11 @@ export function defaultTuning(): VehicleTuning {
     driftYawGain: 8,
     driftSpeedAssistGain: 9,
     driftSpeedAssistMaxForce: 12000,
-    rollingResistance: 400,
-    dragCoefficient: 1.8,
+    rollingResistance: 550,
+    dragCoefficient: 2.6,
     speedLimiterGain: 1.0,
+    draftCapBonus: 3,
+    draftForce: 3500,
     nitroMultiplier: 1.5,
 
     maxSpeed: 39,
@@ -168,7 +193,7 @@ export function defaultTuning(): VehicleTuning {
     reverseThreshold: 0.5,
 
     maxSteerDeg: 32,
-    steerResponse: 10,
+    steerResponse: 12,
     maxLateralG: 1.9,
     brakeYawCut: 0.3,
     steerMinDeg: 6,

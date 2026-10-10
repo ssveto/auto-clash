@@ -96,64 +96,148 @@ def lateral_normals(points: list[tuple[float, float]]) -> list[tuple[float, floa
     return normals
 
 
-def _offset_value(value, index: int) -> float:
-    if isinstance(value, (list, tuple)):
-        return value[index]
-    return value
-
-
 def _hw_list(half_width, count: int) -> list[float]:
     if isinstance(half_width, (list, tuple)):
         return list(half_width)
     return [half_width] * count
 
 
-def strip_mesh(name: str, points, offset_a, offset_b, y: float, color) -> Mesh:
-    """Flat ribbon between two lateral offsets (each a scalar or per-point list)."""
+def _offset_rings(points, offset, join_deg: float = 30.0):
+    """Offset a polyline to one side, returning `(rings, closed)`.
+
+    Each ring is `(x, z, nx, nz, src)`: the offset position, the **outward** horizontal normal
+    (away from the centreline; the direction of increasing offset) and the source centreline index.
+
+    Each segment is offset along its *own* normal, and corners are joined explicitly: the outer
+    side of a bend gets a **round (arc) join** and the inner side a **chamfer**, both subdivided
+    every `join_deg` degrees. The old code offset each point by the raw unit chord normal, which
+    folded the ribbon back on itself whenever the adjoining segments were uneven or the turn was
+    sharp - tearing the road (and the markings/curbs/barriers sharing the offset) at corners.
+    """
     count = len(points)
     if count < 2:
+        return [], False
+    offs = _hw_list(offset, count)
+    closed = count >= 3 and _dist(points[0], points[-1]) < 0.01
+    unique = count - 1 if closed else count
+
+    def point(i: int) -> tuple[float, float]:
+        return points[i % unique] if closed else points[i]
+
+    def off(i: int) -> float:
+        return offs[i % unique] if closed else offs[i]
+
+    def segment(i: int):
+        """Unit direction and left normal of segment i (vertex i -> i+1)."""
+        ax, az = point(i)
+        bx, bz = point(i + 1)
+        dx, dz = bx - ax, bz - az
+        length = math.hypot(dx, dz) or 1.0
+        d = (dx / length, dz / length)
+        return d, (-d[1], d[0])
+
+    rings: list[tuple[float, float, float, float, int]] = []
+    for i in range(unique):
+        s = off(i)
+        side = 1.0 if s >= 0.0 else -1.0
+        if not closed and i == 0:
+            _d, n = segment(0)
+            px, pz = point(0)
+            rings.append((px + n[0] * s, pz + n[1] * s, n[0] * side, n[1] * side, 0))
+            continue
+        if not closed and i == unique - 1:
+            _d, n = segment(unique - 2)
+            px, pz = point(i)
+            rings.append((px + n[0] * s, pz + n[1] * s, n[0] * side, n[1] * side, i))
+            continue
+        d0, n0 = segment(i - 1)
+        d1, n1 = segment(i)
+        cross = d0[0] * d1[1] - d0[1] * d1[0]
+        dot = d0[0] * d1[0] + d0[1] * d1[1]
+        px, pz = point(i)
+        if abs(cross) < 1e-9 and dot > 0.0:
+            rings.append((px + n1[0] * s, pz + n1[1] * s, n1[0] * side, n1[1] * side, i))
+            continue
+        turn = abs(math.atan2(cross, dot))
+        subdiv = max(1, int(math.ceil(turn / math.radians(join_deg))))
+        if cross * s < 0.0:
+            # Outer side of the bend: a round (arc) join of radius |offset| about the vertex, so it
+            # bulges outward and can never fold or spike.
+            sweep = math.atan2(n0[0] * n1[1] - n0[1] * n1[0], n0[0] * n1[0] + n0[1] * n1[1])
+            for k in range(subdiv + 1):
+                angle = sweep * (k / subdiv)
+                ca, sa = math.cos(angle), math.sin(angle)
+                ux = n0[0] * ca - n0[1] * sa
+                uz = n0[0] * sa + n0[1] * ca
+                rings.append((px + ux * s, pz + uz * s, ux * side, uz * side, i))
+        else:
+            # Inner side: the two offset lines' intersection (the miter). Repeated so both sides
+            # carry the same vertex count for the ribbon topology.
+            mx, mz = n0[0] + n1[0], n0[1] + n1[1]
+            mlen = math.hypot(mx, mz) or 1e-9
+            mx, mz = mx / mlen, mz / mlen
+            distance = 2.0 * s / mlen
+            corner_x, corner_z = px + mx * distance, pz + mz * distance
+            for _ in range(subdiv + 1):
+                rings.append((corner_x, corner_z, mx * side, mz * side, i))
+    return rings, closed
+
+
+def _band_indices(count: int, closed: bool) -> list[int]:
+    """Triangle indices connecting two stacked vertex rows (`count` each)."""
+    spans = range(count) if closed else range(count - 1)
+    indices: list[int] = []
+    for i in spans:
+        j = (i + 1) % count
+        indices.extend([i, j, count + j, i, count + j, count + i])
+    return indices
+
+
+def strip_mesh(name: str, points, offset_a, offset_b, y: float, color) -> Mesh:
+    """Flat ribbon between two lateral offsets (each a scalar or per-point list).
+
+    Built from `_offset_rings`, so sharp corners bevel instead of folding the surface."""
+    if len(points) < 2:
         return Mesh(name=name, positions=[], indices=[], color=color)
-    normals = lateral_normals(points)
+    rings_a, closed = _offset_rings(points, offset_a)
+    rings_b, _ = _offset_rings(points, offset_b)
+    count = len(rings_a)
     positions: list[float] = []
     face_normals: list[float] = []
-    for i, (x, z) in enumerate(points):
-        nx, nz = normals[i]
-        a = _offset_value(offset_a, i)
-        positions.extend([x + nx * a, y, z + nz * a])
+    for (x, z, _nx, _nz, _src) in rings_a:
+        positions.extend([x, y, z])
         face_normals.extend([0.0, 1.0, 0.0])
-    for i, (x, z) in enumerate(points):
-        nx, nz = normals[i]
-        b = _offset_value(offset_b, i)
-        positions.extend([x + nx * b, y, z + nz * b])
+    for (x, z, _nx, _nz, _src) in rings_b:
+        positions.extend([x, y, z])
         face_normals.extend([0.0, 1.0, 0.0])
-    indices: list[int] = []
-    for i in range(count - 1):
-        a0, a1 = i, i + 1
-        b0, b1 = count + i, count + i + 1
-        indices.extend([a0, a1, b1, a0, b1, b0])
-    return Mesh(name=name, positions=positions, indices=indices, normals=face_normals, color=color)
+    return Mesh(
+        name=name,
+        positions=positions,
+        indices=_band_indices(count, closed),
+        normals=face_normals,
+        color=color,
+    )
 
 
-def vertical_strip_mesh(name: str, points, offset, y0: float, y1: float, color, sign: float = 1.0) -> Mesh:
+def vertical_strip_mesh(name: str, points, offset, y0: float, y1: float, color) -> Mesh:
     """Vertical face at a lateral offset, between two heights (curb faces)."""
-    count = len(points)
-    if count < 2:
+    if len(points) < 2:
         return Mesh(name=name, positions=[], indices=[], color=color)
-    normals = lateral_normals(points)
+    rings, closed = _offset_rings(points, offset)
+    count = len(rings)
     positions: list[float] = []
     face_normals: list[float] = []
     for height in (y0, y1):
-        for i, (x, z) in enumerate(points):
-            nx, nz = normals[i]
-            offset_value = _offset_value(offset, i)
-            positions.extend([x + nx * offset_value, height, z + nz * offset_value])
-            face_normals.extend([nx * sign, 0.0, nz * sign])
-    indices: list[int] = []
-    for i in range(count - 1):
-        a0, a1 = i, i + 1
-        b0, b1 = count + i, count + i + 1
-        indices.extend([a0, a1, b1, a0, b1, b0])
-    return Mesh(name=name, positions=positions, indices=indices, normals=face_normals, color=color)
+        for (x, z, nx, nz, _src) in rings:
+            positions.extend([x, height, z])
+            face_normals.extend([nx, 0.0, nz])
+    return Mesh(
+        name=name,
+        positions=positions,
+        indices=_band_indices(count, closed),
+        normals=face_normals,
+        color=color,
+    )
 
 
 def merge_meshes(name: str, meshes: list[Mesh], color) -> Mesh:
@@ -220,6 +304,49 @@ def smooth_closed(points: list[tuple[float, float]], iterations: int = 2) -> lis
     return loop
 
 
+def _turn_deg(a, b, c) -> float:
+    """Absolute turn angle (degrees) at `b` on the path a-b-c."""
+    ax, az = b[0] - a[0], b[1] - a[1]
+    bx, bz = c[0] - b[0], c[1] - b[1]
+    if math.hypot(ax, az) < 1e-9 or math.hypot(bx, bz) < 1e-9:
+        return 0.0
+    return abs(math.degrees(math.atan2(ax * bz - az * bx, ax * bx + az * bz)))
+
+
+def _remove_spikes(
+    points: list[tuple[float, float]], max_turn_deg: float = 150.0, passes: int = 8
+) -> list[tuple[float, float]]:
+    """Drop stray points that double the centreline back on itself.
+
+    A genuine hairpin is smooth (many points, gentle per-point turns), but a single mis-tagged OSM
+    node leaves an isolated near-reversal. Left in, it folds the offset ribbon at that spot even
+    after smoothing. Removing the sharpest point repeatedly cuts such spikes without touching real
+    corners."""
+    if len(points) < 4:
+        return list(points)
+    result = list(points)
+    closed = _dist(result[0], result[-1]) < 0.01
+    for _ in range(max(0, passes)):
+        if len(result) < 4:
+            break
+        loop = result[:-1] if closed else result
+        count = len(loop)
+        worst = max_turn_deg
+        remove = -1
+        for i in range(count):
+            if not closed and (i == 0 or i == count - 1):
+                continue
+            turn = _turn_deg(loop[(i - 1) % count], loop[i], loop[(i + 1) % count])
+            if turn > worst:
+                worst = turn
+                remove = i
+        if remove < 0:
+            break
+        del loop[remove]
+        result = loop + ([loop[0]] if closed else [])
+    return result
+
+
 def prepare_centerline(
     points: list[tuple[float, float]], iterations: int, spacing: float
 ) -> list[tuple[float, float]]:
@@ -229,6 +356,9 @@ def prepare_centerline(
         closed = resample(closed, spacing)
         if _dist(closed[0], closed[-1]) > 0.01:
             closed.append(closed[0])
+    closed = _remove_spikes(closed)
+    if _dist(closed[0], closed[-1]) > 0.01:
+        closed.append(closed[0])
     return closed
 
 
@@ -357,7 +487,7 @@ def curbs_mesh(
         outer = [sign * (h + curb_width) for h in hw]
         walk_outer = [sign * (h + curb_width + sidewalk_width) for h in hw]
         curbs.append(strip_mesh("curb_top", points, inner, outer, top, curb_color))
-        curbs.append(vertical_strip_mesh("curb_face", points, inner, base_y, top, curb_color, sign=sign))
+        curbs.append(vertical_strip_mesh("curb_face", points, inner, base_y, top, curb_color))
         sidewalks.append(strip_mesh("sidewalk", points, outer, walk_outer, top, sidewalk_color))
     return (
         merge_meshes("curbs", curbs, curb_color),
@@ -365,53 +495,69 @@ def curbs_mesh(
     )
 
 
+def _unique_centerline(points: list[tuple[float, float]]):
+    """Return `(points_without_closure, segments, closed)` for a possibly-closed polyline."""
+    closed = len(points) >= 3 and _dist(points[0], points[-1]) < 0.01
+    unique = list(points[:-1]) if closed else list(points)
+    count = len(unique)
+    if closed:
+        segments = [(unique[k], unique[(k + 1) % count]) for k in range(count)]
+    else:
+        segments = [(unique[k], unique[k + 1]) for k in range(count - 1)]
+    return unique, segments, closed
+
+
 def _self_crossing_skip(
-    points: list[tuple[float, float]], offsets: list[float], road_half_width: float
+    rings: list[tuple[float, float, float, float, int]],
+    centerline: list[tuple[float, float]],
+    road_half_width: float,
+    closed: bool,
 ) -> list[bool]:
-    """Flag centreline segments whose barrier would sit on another part of the road.
+    """Flag offset (barrier) segments that would sit on another part of the road.
 
     A wall is only a problem where it intrudes on a drivable lane. That happens when a barrier's
     offset line comes within a road half-width of a non-adjacent centreline segment — e.g. a
     **figure-8** (Suzuka) crossover, or the nose of a U-turn where an out-and-back rejoins. Two
     passes running parallel (an out-and-back sharing a street) keep their walls: those sit outside
     the road and merely coincide."""
-    segments = len(points) - 1
-    if segments < 3:
-        return [False] * max(0, segments)
-    skip = [False] * segments
-    normals = lateral_normals(points)
+    count = len(rings)
+    seg_count = count if closed else count - 1
+    skip = [False] * max(0, seg_count)
+    if seg_count < 3 or road_half_width <= 0:
+        return skip
+    _, segments, _ = _unique_centerline(centerline)
+    total = len(segments)
+    if total < 3:
+        return skip
     reach = road_half_width + 0.3  # wall thickness margin
 
     # Bucket centreline segments into a grid so each query tests only nearby ones.
     cell = max(reach, 4.0)
     grid: dict[tuple[int, int], list[int]] = {}
-    for j in range(segments):
-        x0, z0 = points[j]
-        x1, z1 = points[j + 1]
-        for cx in range(math.floor(min(x0, x1) / cell), math.floor(max(x0, x1) / cell) + 1):
-            for cz in range(math.floor(min(z0, z1) / cell), math.floor(max(z0, z1) / cell) + 1):
+    for j, (a, b) in enumerate(segments):
+        for cx in range(math.floor(min(a[0], b[0]) / cell), math.floor(max(a[0], b[0]) / cell) + 1):
+            for cz in range(math.floor(min(a[1], b[1]) / cell), math.floor(max(a[1], b[1]) / cell) + 1):
                 grid.setdefault((cx, cz), []).append(j)
 
-    def near(point: tuple[float, float], i: int) -> bool:
+    def near(point: tuple[float, float], own: int) -> bool:
         px, pz = point
         for cx in range(math.floor((px - reach) / cell), math.floor((px + reach) / cell) + 1):
             for cz in range(math.floor((pz - reach) / cell), math.floor((pz + reach) / cell) + 1):
                 for j in grid.get((cx, cz), ()):
-                    if min(abs(j - i), segments - abs(j - i)) <= 2:
+                    if min(abs(j - own), total - abs(j - own)) <= 2:
                         continue
-                    if _point_segment_distance(point, points[j], points[j + 1]) < reach:
+                    a, b = segments[j]
+                    if _point_segment_distance(point, a, b) < reach:
                         return True
         return False
 
-    for sign in (1.0, -1.0):
-        for i in range(segments):
-            nx0, nz0 = normals[i]
-            nx1, nz1 = normals[i + 1]
-            a = (points[i][0] + sign * nx0 * offsets[i], points[i][1] + sign * nz0 * offsets[i])
-            b = (points[i + 1][0] + sign * nx1 * offsets[i + 1], points[i + 1][1] + sign * nz1 * offsets[i + 1])
-            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            if near(a, i) or near(mid, i) or near(b, i):
-                skip[i] = True
+    for i in range(seg_count):
+        j = (i + 1) % count
+        own = rings[i][4]
+        ax, az = rings[i][0], rings[i][1]
+        bx, bz = rings[j][0], rings[j][1]
+        if near((ax, az), own) or near((bx, bz), own) or near(((ax + bx) / 2, (az + bz) / 2), own):
+            skip[i] = True
     return skip
 
 
@@ -431,54 +577,52 @@ def barriers_mesh(
 
     Each side is a thin closed solid (inner face + outer face + top cap) at the given lateral
     `offset` (typically road half-width + curb + sidewalk + a gap), so it has thickness and the
-    car cannot tunnel through it. Stripes alternate every `segment_m` metres. Segments whose wall
-    would sit on another part of the road are dropped (see `_self_crossing_skip`)."""
+    car cannot tunnel through it. Stripes alternate every `segment_m` metres. Offset segments whose
+    wall would sit on another part of the road are dropped (see `_self_crossing_skip`). Corners use
+    the same miter/bevel offset as the road, so the wall does not fold at a hairpin."""
     count = len(points)
     if count < 2:
         return Mesh(name="barriers", positions=[], indices=[], color=color_a)
-    normals = lateral_normals(points)
-    off = _hw_list(offset, count)
-    skip = _self_crossing_skip(points, off, road_half_width)
+    offs = _hw_list(offset, count)
     y0 = base_y
     y1 = base_y + height
     builder = _Builder()
-    travelled = 0.0
-    for i in range(count - 1):
-        ax, az = points[i]
-        bx, bz = points[i + 1]
-        segment = _dist(points[i], points[i + 1])
-        midpoint = travelled + segment / 2
-        travelled += segment
-        if skip[i] or segment < 1e-6:
+    for sign in (1.0, -1.0):
+        rings, closed = _offset_rings(points, [sign * o for o in offs])
+        seg_count = len(rings) if closed else len(rings) - 1
+        if seg_count < 1:
             continue
-        color = color_a if int(midpoint // segment_m) % 2 == 0 else color_b
-        for sign in (1.0, -1.0):
-            nax, naz = normals[i]
-            nbx, nbz = normals[i + 1]
-            oa, ob = off[i], off[i + 1]
-            ia_x, ia_z = ax + sign * nax * oa, az + sign * naz * oa
-            ib_x, ib_z = bx + sign * nbx * ob, bz + sign * nbz * ob
-            oa_x, oa_z = ax + sign * nax * (oa + thickness), az + sign * naz * (oa + thickness)
-            ob_x, ob_z = bx + sign * nbx * (ob + thickness), bz + sign * nbz * (ob + thickness)
-            nx0, nz0 = -sign * nax, -sign * naz
-            nx1, nz1 = -sign * nbx, -sign * nbz
+        skip = _self_crossing_skip(rings, points, road_half_width, closed)
+        travelled = 0.0
+        for i in range(seg_count):
+            j = (i + 1) % len(rings)
+            ax, az, anx, anz, _src = rings[i]
+            bx, bz, bnx, bnz, _src2 = rings[j]
+            segment = _dist((ax, az), (bx, bz))
+            midpoint = travelled + segment / 2
+            travelled += segment
+            if skip[i] or segment < 1e-6:
+                continue
+            color = color_a if int(midpoint // segment_m) % 2 == 0 else color_b
+            oa_x, oa_z = ax + anx * thickness, az + anz * thickness
+            ob_x, ob_z = bx + bnx * thickness, bz + bnz * thickness
             # Inner face (looks toward the road).
-            vi0 = builder.vertex(ia_x, y0, ia_z, nx0, 0.0, nz0, 0.0, 0.0, color)
-            vi1 = builder.vertex(ia_x, y1, ia_z, nx0, 0.0, nz0, 0.0, 0.0, color)
-            vi2 = builder.vertex(ib_x, y1, ib_z, nx1, 0.0, nz1, 0.0, 0.0, color)
-            vi3 = builder.vertex(ib_x, y0, ib_z, nx1, 0.0, nz1, 0.0, 0.0, color)
+            vi0 = builder.vertex(ax, y0, az, -anx, 0.0, -anz, 0.0, 0.0, color)
+            vi1 = builder.vertex(ax, y1, az, -anx, 0.0, -anz, 0.0, 0.0, color)
+            vi2 = builder.vertex(bx, y1, bz, -bnx, 0.0, -bnz, 0.0, 0.0, color)
+            vi3 = builder.vertex(bx, y0, bz, -bnx, 0.0, -bnz, 0.0, 0.0, color)
             builder.quad(vi0, vi1, vi2, vi3)
             # Outer face (away from the road).
-            vo0 = builder.vertex(oa_x, y0, oa_z, -nx0, 0.0, -nz0, 0.0, 0.0, color)
-            vo1 = builder.vertex(oa_x, y1, oa_z, -nx0, 0.0, -nz0, 0.0, 0.0, color)
-            vo2 = builder.vertex(ob_x, y1, ob_z, -nx1, 0.0, -nz1, 0.0, 0.0, color)
-            vo3 = builder.vertex(ob_x, y0, ob_z, -nx1, 0.0, -nz1, 0.0, 0.0, color)
+            vo0 = builder.vertex(oa_x, y0, oa_z, anx, 0.0, anz, 0.0, 0.0, color)
+            vo1 = builder.vertex(oa_x, y1, oa_z, anx, 0.0, anz, 0.0, 0.0, color)
+            vo2 = builder.vertex(ob_x, y1, ob_z, bnx, 0.0, bnz, 0.0, 0.0, color)
+            vo3 = builder.vertex(ob_x, y0, ob_z, bnx, 0.0, bnz, 0.0, 0.0, color)
             builder.quad(vo3, vo2, vo1, vo0)
             # Top cap.
-            vt0 = builder.vertex(ia_x, y1, ia_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
+            vt0 = builder.vertex(ax, y1, az, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
             vt1 = builder.vertex(oa_x, y1, oa_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
             vt2 = builder.vertex(ob_x, y1, ob_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
-            vt3 = builder.vertex(ib_x, y1, ib_z, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
+            vt3 = builder.vertex(bx, y1, bz, 0.0, 1.0, 0.0, 0.0, 0.0, top_color)
             builder.quad(vt0, vt1, vt2, vt3)
     return Mesh(
         name="barriers",
@@ -499,11 +643,17 @@ def streets_mesh(
     default_width: float,
     drivable: set[str],
     max_streets: int = 4000,
-    y: float = 0.01,
+    y: float = 0.03,
     color=(0.13, 0.13, 0.15, 1.0),
+    route_half_width: float = 0.0,
 ) -> Mesh:
-    """All drivable ways within `radius_m` of the route, merged into one backdrop mesh."""
+    """All drivable ways within `radius_m` of the route, merged into one backdrop mesh.
+
+    Ways that are the race road itself are skipped (`route_half_width` > 0): drawing a second
+    ribbon for the same street, a few centimetres under the race road, is what z-fights along the
+    whole circuit (the `road` surface and its own `street` copy overlap almost exactly)."""
     pieces: list[Mesh] = []
+    corridor = route_half_width + 2.0 if route_half_width > 0 else 0.0
     for way in data.ways.values():
         if way.highway not in drivable or len(way.nodes) < 2:
             continue
@@ -515,9 +665,20 @@ def streets_mesh(
         pts = [projection.to_xy(*data.nodes[node]) for node in nodes]
         if _min_distance(pts[0], route) > radius_m and _min_distance(pts[-1], route) > radius_m:
             continue
+        if corridor > 0.0:
+            near = sum(1 for point in pts if _polyline_distance(point, route) <= corridor)
+            if near >= max(2, int(0.6 * len(pts))):
+                continue  # this way *is* the race road, already drawn as `road`
         width = width_by_highway.get(way.highway, default_width)
         pieces.append(strip_mesh("street", pts, width / 2, -width / 2, y, color))
     return merge_meshes("streets", pieces, color)
+
+
+def _polyline_distance(point: tuple[float, float], line: list[tuple[float, float]]) -> float:
+    """Shortest distance from `point` to the polyline `line` (metres)."""
+    if len(line) < 2:
+        return _dist(point, line[0]) if line else float("inf")
+    return min(_point_segment_distance(point, a, b) for a, b in zip(line, line[1:]))
 
 
 @dataclass

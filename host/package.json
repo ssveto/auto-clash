@@ -1,8 +1,8 @@
 {
-  "name": "nfs-host",
+  "name": "auto-clash-host",
   "version": "0.0.0",
   "private": true,
-  "description": "Browser-first three.js + Rapier host for the city racer.",
+  "description": "Browser-first three.js + Rapier host for AUTO: Clash.",
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js --sourcemap",

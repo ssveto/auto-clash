@@ -1,6 +1,6 @@
 # PROTOCOL.md (v1)
 
-The single contract between the **Godot host**, the **relay server** and the **phone controller**.
+The single contract between the **browser host**, the **relay server** and the **phone controller**.
 If any component needs something not described here, change this file first, then the code.
 
 ## 1. Transport
@@ -16,7 +16,7 @@ If any component needs something not described here, change this file first, the
 
 | Role | Who | Count per room |
 |---|---|---|
-| `host` | Godot game | exactly 1 |
+| `host` | browser game | exactly 1 |
 | `controller` | phone | 1 to 4 |
 
 A socket's role is fixed by its first message (`host_create` or `join`). Anything else sent first → `error`.
@@ -24,6 +24,7 @@ A socket's role is fixed by its first message (`host_create` or `join`). Anythin
 ## 3. Room codes
 
 - 5 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no `0 O 1 I`).
+- Drawn from a **cryptographically secure** RNG: the code is the only secret guarding a room.
 - Case-insensitive on join; the relay normalises to uppercase.
 - A room exists only while its host socket is connected. Host disconnect closes the room and
   disconnects all controllers with `error {code:"room_closed"}`.
@@ -63,7 +64,7 @@ Relay also notifies the host:
 
 ```json
 { "v":1, "type":"input", "t":123456,
-  "steer":-0.42, "throttle":1, "brake":0, "handbrake":false, "nitro":false }
+  "steer":-0.42, "throttle":1, "brake":0, "handbrake":false, "nitro":false, "use":false, "ready":false }
 ```
 
 | Field | Type | Range | Meaning |
@@ -74,10 +75,18 @@ Relay also notifies the host:
 | `brake` | float | 0..1 | brake / reverse |
 | `handbrake` | bool | | |
 | `nitro` | bool | | |
+| `use` | bool | | action button: use the held item / fire (optional; absent means `false`) | |
+| `ready` | bool | | lobby "press play" flag (optional; absent means `false`) | |
 
 The relay adds `"playerId"` when forwarding to the host. It clamps out-of-range values rather than
 rejecting them. Sending rate: on change, and at least every 33 ms while a control is active, max 120 msgs/s.
 The host ignores any `input` whose `t` is lower than the last one it processed for that player.
+
+**Network lobby (host behaviour):** when the host starts a networked race with **more than one
+player**, the race enters a `waiting` phase. The countdown does not begin until every configured slot
+has a connected controller sending `ready:true` (the phone's PLAY button). The host shows
+`WAITING FOR PLAYERS x/N` and pushes a `status` event `Ready x/N` to each phone. This is host-side
+policy only — the relay is unaware of it.
 
 ### 4.4 Events (Host → Relay → Controller)
 
@@ -93,7 +102,9 @@ The host ignores any `input` whose `t` is lower than the last one it processed f
 | `status` | `text` (≤ 40 chars) | show on screen |
 | `finished` | `position` | show result, release controls |
 
-The host may add events later; phones must ignore unknown `name` values.
+The host may add events later; phones must ignore unknown `name` values. The relay clamps
+`vibrate.ms` to 1..500 and truncates `status.text` to 40 chars before forwarding (unknown names
+pass through verbatim).
 
 ### 4.5 Keepalive
 
@@ -118,6 +129,7 @@ closes sockets silent for 10 s. Used for the debug latency overlay.
 | `room_closed` | host left |
 | `name_invalid` | empty or too long |
 | `rate_limited` | over 120 msgs/s (connection closed after repeated offences) |
+| `server_busy` | relay at capacity (max rooms); retry later |
 | `not_allowed` | wrong role for this message type |
 
 ## 5. Validation rules (relay)
@@ -128,6 +140,20 @@ closes sockets silent for 10 s. Used for the debug latency overlay.
 4. Check field types and ranges (clamp `input` numbers).
 5. Never forward a message that failed any check.
 6. The relay never inspects game state; it only routes by room and `playerId`.
+
+### 5.1 Transport & resource limits
+
+So the relay stays safe when exposed beyond a trusted LAN (tunnel/VPS), it bounds work *before*
+parsing anything:
+
+- A single frame is capped at **1 KB at the transport layer**; a larger frame is dropped and the
+  socket closed (close code 1009). Binary frames are rejected (close code 1003).
+- At most **64 rooms** may exist at once; a `host_create` beyond that gets
+  `error {code:"server_busy"}`.
+- At most **256 sockets** may be connected at once, and **16 per client IP** (sockets over the cap
+  are closed with code 1013). Behind a reverse proxy, set `TRUST_PROXY=1` so the limit keys off
+  `X-Forwarded-For` instead of the proxy's address.
+- A socket that sends nothing for **10 s** is closed (§4.5). Every client pings every 2 s.
 
 ## 6. Reconnect
 

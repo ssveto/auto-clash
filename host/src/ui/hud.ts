@@ -1,6 +1,8 @@
+import type { TrackPath } from "../content/track_path";
 import type { Vehicle } from "../physics/vehicle";
 import type { RacePhase } from "../race/race";
 import { screenCells } from "../render/renderer";
+import { computeTrackBounds, projectPoint, renderTrackMap, type TrackBounds } from "./track_map";
 
 export interface FrameMetrics {
   fps: number;
@@ -14,6 +16,8 @@ export interface FrameMetrics {
   triangles: number;
   /** Live rigid-body colliders in the physics world. */
   colliders: number;
+  /** CPU time spent in the fixed-step block this frame (ms): input + vehicle + world.step + race. */
+  simMs: number;
   /** CPU time per `renderer.render()` call this frame (ms), one entry per view. */
   viewMs: number[];
 }
@@ -27,6 +31,10 @@ export interface RacePlayerView {
   finished: boolean;
   /** Finish time in seconds, or null while still racing. */
   finishTime?: number | null;
+  /** Best completed lap time (s), or null before the first crossing. */
+  bestLapTime?: number | null;
+  /** Seconds behind the leader (0 for the leader); an arc-length estimate. */
+  gap?: number;
 }
 
 export interface RaceView {
@@ -34,6 +42,9 @@ export interface RaceView {
   countdown: number;
   raceTime: number;
   progress: RacePlayerView[];
+  /** Network lobby: players ready / required (only meaningful in the `waiting` phase). */
+  ready?: number;
+  total?: number;
 }
 
 /** Per-player state the HUD draws each frame (speed, wheel contact and world XZ for the minimap). */
@@ -42,18 +53,25 @@ export interface HudPlayerState {
   groundedWheels: number;
   x: number;
   z: number;
+  /** Held item label (e.g. "SHIELD"), or null/undefined when empty-handed. */
+  item?: string | null;
+  /** Whether a shield is currently active (Combat mode). */
+  shield?: boolean;
 }
 
-export interface HudTrackPath {
-  closed: boolean;
-  points: Array<{ x: number; z: number }>;
-}
+/** 2D centreline for the minimap. Alias of the shared `TrackPath` (`track_map.ts`). */
+export type HudTrackPath = TrackPath;
 
 export interface RacingHudOptions {
   playerCount: number;
+  /** How many readout panels/minimaps to draw (defaults to `playerCount`). AI rivals are drawn on
+   *  the minimaps but do not get their own panel. */
+  panelCount?: number;
   /** Body colours, index === player (kept in sync with `VehicleView`). */
   colors: readonly number[];
   track?: HudTrackPath;
+  /** Game mode label shown on the results screen (e.g. "combat"). */
+  mode?: string;
 }
 
 interface PlayerReadout {
@@ -99,7 +117,10 @@ export function hudLines(
     `draws ${String(metrics.drawCalls).padStart(4)}   tris ${formatCount(metrics.triangles).padStart(6)}   colliders ${metrics.colliders}`,
   ];
   if (metrics.viewMs.length > 0) {
-    lines.push(`views ${metrics.viewMs.map((ms) => ms.toFixed(1)).join(" ")} ms`);
+    const renderMs = metrics.viewMs.reduce((sum, ms) => sum + ms, 0);
+    lines.push(
+      `sim ${metrics.simMs.toFixed(1)} ms   render ${renderMs.toFixed(1)} ms   views ${metrics.viewMs.map((ms) => ms.toFixed(1)).join(" ")}`
+    );
   }
   players.forEach((player, index) => {
     const info = race?.progress[index];
@@ -116,6 +137,9 @@ export function hudLines(
 /** Big centred banner text for the countdown / green light / finish, or "" when racing. */
 export function bannerText(race: RaceView | undefined): string {
   if (race === undefined) return "";
+  if (race.phase === "waiting") {
+    return `WAITING FOR PLAYERS ${race.ready ?? 0}/${race.total ?? 0}`;
+  }
   if (race.phase === "countdown") {
     return String(Math.max(1, Math.ceil(race.countdown)));
   }
@@ -129,10 +153,16 @@ export function bannerText(race: RaceView | undefined): string {
 }
 
 interface Panel {
+  /** Readout panel (speed/lap/position), anchored bottom-left of the player's cell. */
   root: HTMLDivElement;
+  /** Standalone minimap wrapper, anchored top-left of the player's cell. */
+  mapRoot: HTMLDivElement;
   pos: HTMLSpanElement;
   lap: HTMLSpanElement;
+  gap: HTMLSpanElement;
+  best: HTMLSpanElement;
   speed: HTMLSpanElement;
+  item: HTMLDivElement;
   arc: SVGPathElement;
   map: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
@@ -142,6 +172,9 @@ interface Panel {
   lastArc: number;
   lastPos: string;
   lastLap: string;
+  lastGap: string;
+  lastBest: string;
+  lastItem: string;
 }
 
 /**
@@ -158,7 +191,8 @@ export class RacingHud {
   private readonly panels: Panel[] = [];
   private readonly colors: readonly number[];
   private readonly track: HudTrackPath | undefined;
-  private readonly bounds: { minX: number; minZ: number; scale: number } | null = null;
+  private readonly mode: string;
+  private readonly bounds: TrackBounds | null = null;
 
   private lastBanner = "";
   private resultsShown = false;
@@ -167,7 +201,8 @@ export class RacingHud {
   constructor(parent: HTMLElement, options: RacingHudOptions) {
     this.colors = options.colors;
     this.track = options.track;
-    this.bounds = computeBounds(options.track);
+    this.mode = options.mode ?? "";
+    this.bounds = computeTrackBounds(options.track, MAP_SIZE);
 
     this.status = document.createElement("div");
     this.status.className = "hud-status";
@@ -181,14 +216,18 @@ export class RacingHud {
     this.results.className = "hud-results";
     parent.append(this.status, this.stats, this.fps, this.banner, this.results);
 
-    const cells = screenCells(options.playerCount);
-    for (let i = 0; i < options.playerCount; i += 1) {
+    const cells = screenCells(options.panelCount ?? options.playerCount);
+    const panelCount = options.panelCount ?? options.playerCount;
+    for (let i = 0; i < panelCount; i += 1) {
       const panel = this.buildPanel(i);
       const cell = cells[Math.min(i, cells.length - 1)];
+      // Readout stays anchored to the bottom of the cell; the minimap sits in the cell's top-left.
       panel.root.style.left = `${cell.left * 100}%`;
       panel.root.style.bottom = `${cell.bottom * 100}%`;
       panel.root.style.setProperty("--accent", cssColor(this.colors[i % this.colors.length]));
-      parent.append(panel.root);
+      panel.mapRoot.style.left = `${cell.left * 100}%`;
+      panel.mapRoot.style.top = `${(1 - cell.top) * 100}%`;
+      parent.append(panel.root, panel.mapRoot);
       this.renderMapLayer(panel);
       this.panels.push(panel);
     }
@@ -202,32 +241,41 @@ export class RacingHud {
     const root = document.createElement("div");
     root.className = "hud-panel";
     root.innerHTML = `
-      <canvas class="hud-map" width="${MAP_SIZE}" height="${MAP_SIZE}"></canvas>
       <div class="hud-readout">
         <div class="hud-topline">
           <span class="hud-pos">–</span>
           <span class="hud-lap">LAP 1</span>
         </div>
+        <div class="hud-sub"><span class="hud-gap">–</span><span class="hud-best">BEST –</span></div>
         <div class="hud-speed"><span class="hud-num">0</span><span class="hud-unit">km/h</span></div>
+        <div class="hud-item"></div>
         <svg class="hud-arc" viewBox="0 0 120 62" preserveAspectRatio="none" aria-hidden="true">
           <path class="hud-arc-bg" d="M8 58 A 52 52 0 0 1 112 58" />
           <path class="hud-arc-fill" d="M8 58 A 52 52 0 0 1 112 58" />
         </svg>
       </div>`;
+    const mapRoot = document.createElement("div");
+    mapRoot.className = "hud-map-wrap";
+    mapRoot.innerHTML = `<canvas class="hud-map" width="${MAP_SIZE}" height="${MAP_SIZE}"></canvas>`;
     const query = <T extends Element>(selector: string): T => {
       const element = root.querySelector<T>(selector);
       if (element === null) throw new Error(`hud: missing ${selector}`);
       return element;
     };
-    const map = query<HTMLCanvasElement>(".hud-map");
+    const map = mapRoot.querySelector<HTMLCanvasElement>(".hud-map");
+    if (map === null) throw new Error("hud: missing .hud-map");
     map.dataset.player = String(index);
     const arc = query<SVGPathElement>(".hud-arc-fill");
     arc.style.strokeDasharray = String(ARC_LENGTH);
     return {
       root,
+      mapRoot,
       pos: query<HTMLSpanElement>(".hud-pos"),
       lap: query<HTMLSpanElement>(".hud-lap"),
+      gap: query<HTMLSpanElement>(".hud-gap"),
+      best: query<HTMLSpanElement>(".hud-best"),
       speed: query<HTMLSpanElement>(".hud-num"),
+      item: query<HTMLDivElement>(".hud-item"),
       arc,
       map,
       ctx: map.getContext("2d"),
@@ -236,38 +284,21 @@ export class RacingHud {
       lastArc: -1,
       lastPos: "",
       lastLap: "",
+      lastGap: "",
+      lastBest: "",
+      lastItem: "\u0000",
     };
   }
 
   /** Pre-render the static minimap (rounded background + track centreline) once per panel. */
   private renderMapLayer(panel: Panel): void {
-    const layer = panel.mapLayer;
-    layer.width = MAP_SIZE;
-    layer.height = MAP_SIZE;
-    const ctx = layer.getContext("2d");
-    if (ctx === null) return;
-    ctx.fillStyle = "rgba(8, 12, 18, 0.55)";
-    ctx.beginPath();
-    ctx.roundRect(0, 0, MAP_SIZE, MAP_SIZE, 10);
-    ctx.fill();
-    if (this.bounds !== null && this.track !== undefined && this.track.points.length > 1) {
-      const { minX, minZ, scale } = this.bounds;
-      ctx.beginPath();
-      this.track.points.forEach((point, index) => {
-        const px = 12 + (point.x - minX) * scale;
-        const py = 12 + (point.z - minZ) * scale;
-        if (index === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      if (this.track.closed) ctx.closePath();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
+    renderTrackMap(panel.mapLayer, this.track, MAP_SIZE);
   }
 
   update(players: HudPlayerState[], metrics: FrameMetrics, race?: RaceView): void {
     const banner = bannerText(race);
+    // The lobby banner is long text, so it uses a smaller font than the countdown digits.
+    this.banner.classList.toggle("waiting", race?.phase === "waiting");
     if (banner !== this.lastBanner) {
       this.lastBanner = banner;
       this.banner.textContent = banner;
@@ -316,6 +347,24 @@ export class RacingHud {
           panel.lap.textContent = lap;
           panel.lastLap = lap;
         }
+        const gapText = info.position === 1 ? "LEADER" : `+${(info.gap ?? 0).toFixed(1)}s`;
+        if (gapText !== panel.lastGap) {
+          panel.gap.textContent = gapText;
+          panel.gap.classList.toggle("leader", info.position === 1);
+          panel.lastGap = gapText;
+        }
+        const bestText = `BEST ${info.bestLapTime != null ? formatTime(info.bestLapTime) : "–"}`;
+        if (bestText !== panel.lastBest) {
+          panel.best.textContent = bestText;
+          panel.lastBest = bestText;
+        }
+      }
+      const itemLabel = player.shield ? "SHIELD" : player.item ? player.item.toUpperCase() : "";
+      if (itemLabel !== panel.lastItem) {
+        panel.item.textContent = itemLabel;
+        panel.item.classList.toggle("active", itemLabel !== "");
+        panel.item.classList.toggle("shield", player.shield === true);
+        panel.lastItem = itemLabel;
       }
       this.drawMap(panel, players, i);
     }
@@ -331,10 +380,8 @@ export class RacingHud {
     ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
     ctx.drawImage(panel.mapLayer, 0, 0);
     if (this.bounds === null) return;
-    const { minX, minZ, scale } = this.bounds;
     for (let i = 0; i < players.length; i += 1) {
-      const px = 12 + (players[i].x - minX) * scale;
-      const py = 12 + (players[i].z - minZ) * scale;
+      const { x: px, y: py } = projectPoint(this.bounds, players[i]);
       ctx.beginPath();
       ctx.arc(px, py, i === self ? 4 : 3, 0, Math.PI * 2);
       ctx.fillStyle = cssColor(this.colors[i % this.colors.length]);
@@ -357,32 +404,13 @@ export class RacingHud {
         (entry) =>
           `<li><span class="hud-result-pos">${entry.position}</span>` +
           `<span class="hud-result-name" style="color:${cssColor(this.colors[entry.index % this.colors.length])}">P${entry.index + 1}</span>` +
+          `<span class="hud-result-best">${entry.bestLapTime != null ? formatTime(entry.bestLapTime) : "—"}</span>` +
           `<span class="hud-result-time">${formatTime(entry.finishTime)}</span></li>`
       )
       .join("");
-    this.results.innerHTML = `<div class="hud-results-panel"><h2>RESULTS</h2><ol>${rows}</ol></div>`;
+    this.results.innerHTML = `<div class="hud-results-panel"><h2>RESULTS${this.mode ? ` — ${this.mode.toUpperCase()}` : ""}</h2><ol>${rows}</ol></div>`;
     this.results.classList.add("show");
   }
-}
-
-/** Fit the track centreline into the minimap (XZ → canvas), returned once at construction. */
-function computeBounds(
-  track: HudTrackPath | undefined
-): { minX: number; minZ: number; scale: number } | null {
-  if (track === undefined || track.points.length < 2) return null;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  for (const point of track.points) {
-    minX = Math.min(minX, point.x);
-    maxX = Math.max(maxX, point.x);
-    minZ = Math.min(minZ, point.z);
-    maxZ = Math.max(maxZ, point.z);
-  }
-  const span = Math.max(maxX - minX, maxZ - minZ, 1);
-  const pad = 12;
-  return { minX, minZ, scale: (MAP_SIZE - pad * 2) / span };
 }
 
 /** Convenience: a per-frame player state from a physics `Vehicle`. */

@@ -10,7 +10,32 @@ Phones          ── https://<lan-ip>:8443/?room=CODE     (controller page)
 Both            ── wss://<lan-ip>:8443/ws
 ```
 
-The archived Godot web export (fallback/reference) is served at `/godot/` — see §5.
+## 0. Quick start (one command)
+
+`scripts/serve.sh` builds everything, starts the relay, and opens the host:
+
+```sh
+scripts/serve.sh            # --tunnel (default)
+scripts/serve.sh --lan      # local TLS (mkcert), lowest latency
+scripts/serve.sh --http     # plain HTTP, touch controls only (no tilt)
+```
+
+| Mode | Cert | Tilt | Reach | Notes |
+|---|---|---|---|---|
+| `--tunnel` (default) | Cloudflare edge | ✅ all phones | any network | `cloudflared` quick tunnel; no CA install; adds latency |
+| `--lan` | mkcert | iOS/desktop ✅, **Android ⚠️** | same LAN | lowest latency; Android Chrome may reject the CA (CT, see `HTTPS.md`) |
+| `--http` | none | ❌ | same LAN | touch pedals/ITEM work; tilt needs a secure context |
+
+The launcher opens the host at **localhost** (fast) and passes the phone-facing origin via
+`?join=`, so the on-screen **QR code** encodes the right URL. Phones scan it to join — no typing.
+
+> `--tunnel` publishes the whole origin on a **public, unauthenticated** URL: anyone with it can
+> load `/game/` and open `/ws` (create rooms, join). Treat the tunnel URL as a secret; the relay
+> self-limits (see §4) to blunt abuse. `--lan` stays on your network.
+
+Tunnel mode fetches `cloudflared` to `~/.cache/auto-clash/` on first run if it is not installed: a
+**pinned release with a verified SHA-256**, never an unverified `latest` binary.
+
 
 ## 1. Build the host and controller
 
@@ -35,7 +60,6 @@ The relay serves everything from one origin:
 |---|---|---|
 | `/` | controller page (phones) | `CONTROLLER_ROOT` |
 | `/game/` | three.js host build | `HOST_ROOT` (default `host/`) |
-| `/godot/` | archived Godot web export | `GAME_ROOT` (default `game/export/web`) |
 | `/ws` | WebSocket endpoint (host + phones) | — |
 
 ## 3. Verify
@@ -46,29 +70,16 @@ The relay serves everything from one origin:
 
 ## 4. Notes
 
+- The relay self-limits (docs/PROTOCOL.md §5.1): 1 KB frames, ≤ 64 rooms, ≤ 256 sockets (16 per IP),
+  10 s idle-socket eviction. `BIND=<ip>` restricts the listen interface; `TRUST_PROXY=1` keys the
+  per-IP cap off `X-Forwarded-For` when behind a reverse proxy.
+- Served pages carry a CSP + `Referrer-Policy`/`X-Frame-Options` (`relay/src/index.ts`); the host
+  policy allows `wasm-unsafe-eval` for Rapier. `/ws` rejects cross-origin browser handshakes by
+  default — set `ALLOWED_ORIGINS="https://a,https://b"` if a host page on another origin points at
+  this relay with `?relay=`.
 - The three.js host bundle includes Rapier's wasm inline (`@dimforge/rapier3d-compat`), so no
   extra `.wasm` request is needed.
 - WebGL2 is the floor; WebGPU is a future progressive enhancement, not a requirement.
 - Movement outside the LAN later needs a public TLS endpoint (tunnel or VPS). The same-origin
-  design is unchanged; only how the relay is exposed changes.
-
-## 5. Godot fallback (archived)
-
-Only needed to run the old Godot web build for comparison. It requires web export templates
-matching the engine exactly (`4.7.2.stable`):
-
-```sh
-mkdir -p ~/.local/share/godot/export_templates/4.7.2.stable
-unzip -j Godot_v4.7.2-stable_export_templates.tpz \
-  'templates/web_*' -d ~/.local/share/godot/export_templates/4.7.2.stable
-
-cd game
-godot --headless --import
-godot --headless --export-release "Web" export/web/index.html
-```
-
-Output lands in `game/export/web/` (git-ignored) and is served at `/godot/`. The Web preset
-uses the **Compatibility** renderer and starts single-threaded, so no COOP/COEP headers are
-required. If threads are enabled later, the relay must send
-`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` or
-the build will not start.
+  design is unchanged; only how the relay is exposed changes. See [`docs/DEPLOY-VPS.md`](DEPLOY-VPS.md)
+  for the nginx + custom-domain plan (static files served by nginx, relay as a `/ws` backend).
