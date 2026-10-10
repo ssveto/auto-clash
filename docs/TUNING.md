@@ -1,19 +1,68 @@
 # TUNING — live steering & handling sliders
 
-AUTO: Clash ships **two dev-only slider panels** for dialling in the driving feel without editing
-code or rebuilding:
+AUTO: Clash ships a **standalone tuning sandbox** (`driving-lab/`) plus **two dev-only slider
+panels** for dialling in the driving feel without editing code or rebuilding:
 
-| Panel | Where it runs | What it tunes | Enable with |
+| Tool | Where it runs | What it tunes | Enable with |
 |---|---|---|---|
+| **Driving Lab** | its own page (desktop; phone can connect) | everything, on a test course + telemetry | `cd driving-lab && npm run dev` |
 | **Controller (tilt)** | the phone | how tilt maps to the `steer` command | `?tune=1` (add `&tune=1` if the URL already has params) |
 | **Host (car)** | the desktop/browser host | the car's physical handling (steer/brake grip) | `?tune=1` |
 
-Both panels **persist to `localStorage`** so a setting survives a reload. Nothing is sent over the
+All of them **persist to `localStorage`** so a setting survives a reload. Nothing is sent over the
 network: the phone tunes how it *builds* `steer`, the host tunes what the car *does* with it. They
 stack — a phone input passes through both.
 
-> Both panels are **dev tools**: they only appear when you pass `?tune=1`, and normal play (the
-> menu, the HUD, phones) is unaffected.
+> All of these are **dev tools**. The two `?tune=1` panels only appear when you pass `?tune=1`, and
+> normal play (the menu, the HUD, phones) is unaffected.
+
+---
+
+## 0. Driving Lab — the standalone sandbox (recommended)
+
+`driving-lab/` is a self-contained project for finding the best balance between **keyboard**
+driving, **analog** steering and **phone tilt**. It reuses the *real* code — the car
+(`host/src/physics/*`), its view, the host handling panel and the phone tilt curve
+(`controller/src/motion.ts`) — so anything you find here transfers 1:1 to the game.
+
+```sh
+cd driving-lab
+npm install
+npm run dev        # serves http://localhost:8000/ (rebuilds on change)
+```
+
+It opens a flat test course (skidpad circle, a braking straight, a cone slalom) with one car, live
+**telemetry** (speed, yaw rate, slip angle, lateral g, inputs) and both slider panels open.
+
+**Steer source** (top-left buttons):
+
+| Button | What steers | Use it to tune |
+|---|---|---|
+| **Keyboard** | WASD/arrows (binary full lock, like real P1) | keyboard feel |
+| **Analog (mouse)** | mouse X feeds the *real phone tilt curve*; the **phone panel** (right) tunes it | the tilt curve without a phone |
+| **Phone** | the real controller over the network | real tilt on a real phone |
+
+**Driving from the phone:** start the Lab with a relay, then scan the QR it shows (or open the link)
+on your phone. The phone loads the normal controller (`?room=CODE&tune=1`) and its tilt panel.
+
+```sh
+# terminal 1: the existing relay (also serves the controller)
+scripts/serve.sh --tunnel
+# terminal 2: the Lab, pointed at the relay; ?join= is the public origin for the QR
+cd driving-lab && npm run dev
+# then open:  http://localhost:8000/?relay=localhost:8443&join=https://<tunnel>.trycloudflare.com
+```
+
+`?relay=host:port` makes it host a room; `?join=<origin>` is what the QR points at (use the
+Cloudflare tunnel origin so the phone gets HTTPS → tilt works). Without a relay the Lab still runs
+in Keyboard + Analog.
+
+**Controls:** WASD/arrows drive, **Space** handbrake, **E** item, **R** reset, **`** toggle the
+handling panel.
+
+The Lab's two panels are the *same* panels documented in §1 and §2 below — same knobs, same
+`localStorage` keys. Bake final values into `DEFAULT_TILT_TUNING` (`controller/src/motion.ts`) and
+`defaultTuning()` (`host/src/physics/vehicle_tuning.ts`).
 
 ---
 
@@ -122,6 +171,8 @@ To clear a saved tune without touching code, run this in the browser console and
 
 | Value | File | Symbol |
 |---|---|---|
+| Driving Lab entry | `driving-lab/src/main.ts` | `main()` |
+| Driving Lab build (dedupes three/rapier) | `driving-lab/scripts/build.mjs` | `dedupeHostDeps` |
 | Phone tilt knobs | `controller/src/motion.ts` | `DEFAULT_TILT_TUNING` |
 | Phone panel ranges | `controller/src/tune.ts` | `SLIDERS` |
 | Host handling knobs | `host/src/physics/vehicle_tuning.ts` | `defaultTuning()` |

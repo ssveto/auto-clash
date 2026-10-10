@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AUTO: Clash — Driving Lab</title>
+    <style>
+      :root {
+        --accent: #37c871;
+        --panel: #12171f;
+        --line: rgba(255, 255, 255, 0.14);
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0e13;
+        font-family: system-ui, sans-serif;
+        color: #eef3fa;
+      }
+      #game {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      /* -------- HUD control bar + telemetry -------- */
+      #hud {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 20;
+        width: min(320px, 92vw);
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: rgba(8, 12, 18, 0.78);
+        border: 1px solid var(--line);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        font-size: 12px;
+      }
+      #hud-title {
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        margin-bottom: 8px;
+      }
+      #hud-title small {
+        font-weight: 500;
+        color: #93a2b6;
+        letter-spacing: normal;
+      }
+      .hud-label {
+        color: #93a2b6;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin: 8px 0 4px;
+      }
+      .hud-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .hud-buttons button {
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: rgba(20, 26, 36, 0.9);
+        color: #eef3fa;
+        font-size: 12px;
+      }
+      .hud-buttons button.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #06120b;
+        font-weight: 700;
+      }
+      #telemetry {
+        margin: 10px 0 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #cfd8e3;
+        font-variant-numeric: tabular-nums;
+        white-space: pre;
+      }
+      #telemetry b {
+        color: #fff;
+      }
+
+      /* -------- Phone join card -------- */
+      #join-card {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 21;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: rgba(8, 12, 18, 0.85);
+        border: 1px solid var(--line);
+      }
+      #join-qr {
+        width: 96px;
+        height: 96px;
+        background: #fff;
+        border-radius: 6px;
+      }
+      #join-meta {
+        font-size: 12px;
+      }
+      #join-code {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 0.18em;
+      }
+      #join-link {
+        color: #93a2b6;
+        max-width: 320px;
+        word-break: break-all;
+      }
+      #join-status {
+        color: #ffd766;
+        margin-top: 4px;
+      }
+
+      /* -------- Host handling panel (ui/handling_tune.ts) -------- */
+      /* The panel ships its own "Tune" pill; the lab drives it from the control bar instead. */
+      .tune-btn {
+        display: none !important;
+      }
+      .tune-panel {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        z-index: 30;
+        display: none;
+        flex-direction: column;
+        gap: 4px;
+        width: min(360px, 92vw);
+        max-height: 72vh;
+        overflow-y: auto;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: rgba(8, 12, 18, 0.94);
+        border: 1px solid var(--line);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        color: #eef3fa;
+        font-size: 12px;
+      }
+      .tune-panel.open {
+        display: flex;
+      }
+      .tune-panel .tune-title {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+      }
+      .tune-panel .tune-row {
+        display: grid;
+        grid-template-columns: 8.5rem 1fr 3rem;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      .tune-panel .tune-row label {
+        color: #b9c6d6;
+      }
+      .tune-panel .tune-row output {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .tune-panel .tune-row input[type="range"] {
+        width: 100%;
+        min-width: 0;
+      }
+      .tune-panel .tune-hint {
+        color: #7f8ea3;
+        font-size: 11px;
+        line-height: 1.25;
+        margin: 0 0 4px;
+      }
+      .tune-panel .tune-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .tune-panel .tune-actions button {
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: rgba(20, 26, 36, 0.9);
+        color: #eef3fa;
+        font-size: 12px;
+      }
+      .tune-panel .tune-snapshot {
+        margin-top: 6px;
+        color: #9fb0c4;
+        font-size: 11px;
+        word-break: break-word;
+      }
+
+      /* -------- Phone tilt panel (controller/src/tune.ts, id #tune-panel) -------- */
+      #tune-panel {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        left: auto;
+        bottom: auto;
+        z-index: 30;
+        width: min(360px, 92vw);
+        max-height: 80vh;
+        overflow-y: auto;
+        display: none;
+        flex-direction: column;
+        gap: 0.6rem;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: rgba(8, 12, 18, 0.94);
+        border: 1px solid var(--line);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        color: #eef3fa;
+        font-size: 12px;
+      }
+      #tune-panel.open {
+        display: flex;
+      }
+      #tune-panel .tune-title {
+        font-size: 0.85rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        color: #eef1f5;
+      }
+      #tune-panel .tune-row {
+        display: grid;
+        grid-template-columns: 7.5rem 1fr 3rem;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+      }
+      #tune-panel .tune-row label {
+        color: #9aa4b2;
+      }
+      #tune-panel .tune-row output {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      #tune-panel .tune-row input[type="range"] {
+        width: 100%;
+        min-width: 0;
+      }
+      #tune-meter {
+        position: relative;
+        height: 0.7rem;
+        border-radius: 999px;
+        background: #1b2029;
+        overflow: hidden;
+      }
+      #tune-meter-fill {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 0;
+        background: var(--accent);
+      }
+      #tune-reset {
+        align-self: flex-start;
+        padding: 6px 12px;
+        font-size: 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: rgba(20, 26, 36, 0.9);
+        color: #eef3fa;
+      }
+      input[type="range"] {
+        accent-color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div id="hud-title">Driving Lab <small>· real car physics</small></div>
+
+      <div class="hud-label">Steer source</div>
+      <div class="hud-buttons" id="sources">
+        <button data-source="keyboard">Keyboard</button>
+        <button data-source="analog">Analog (mouse)</button>
+        <button data-source="phone">Phone</button>
+      </div>
+
+      <div class="hud-label">Panels</div>
+      <div class="hud-buttons" id="hud-actions">
+        <button id="toggle-handling">Handling sliders</button>
+        <button id="toggle-tilt">Tilt sliders</button>
+        <button id="reset">Reset (R)</button>
+      </div>
+
+      <pre id="telemetry"></pre>
+    </div>
+
+    <div id="join-card" hidden>
+      <canvas id="join-qr" width="96" height="96"></canvas>
+      <div id="join-meta">
+        <div id="join-code">·····</div>
+        <div id="join-link"></div>
+        <div id="join-status">Scan to drive from your phone.</div>
+      </div>
+    </div>
+
+    <script src="./dist/main.js"></script>
+  </body>
+</html>

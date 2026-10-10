@@ -1285,6 +1285,29 @@ Running log of decisions and open issues. Update this at the end of every sessio
   from `AGENTS.md` (sources of truth, controller entry, host params + gotchas). No protocol change.
   Verified: `npm run typecheck && npm test` (147) `&& npm run build`.
 
+- **D132** **Driving Lab: standalone steering/handling tuning sandbox** (`driving-lab/`) (user
+  request: a separate folder project to "find the perfect balance between driving, steering on the
+  keyboard and tilting with the phone", + "cloudflare it too"). A new top-level project (own
+  `package.json`/tsconfig/build) that **imports the real code** — the car (`host/src/physics/*`),
+  its view (`render/vehicle_view`, `chase_camera`, `environment`), the `HandlingTunePanel`,
+  `KeyboardSource`/`PhoneInputSource`/`NetClient`, and the controller's `MotionController` +
+  `TunePanel` — so tuned values transfer 1:1. It builds a flat test course (skidpad circle, braking
+  straight, cone slalom), one car, chase camera, **live telemetry** (speed, yaw, slip angle,
+  lateral g, inputs) and **both slider panels**, with three **steer sources**: Keyboard, Analog
+  (mouse X through the *real* tilt curve) and Phone (hosts a relay room; the real controller at
+  `?room=CODE&tune=1` drives it, join QR shown). `npm run dev` serves `:8000`; `?relay=host:port`
+  hosts on the existing relay and `?join=<origin>` points the QR at a public origin, so
+  `serve.sh --tunnel` + the Lab gives the phone HTTPS/tilt with **no relay change** — `serve.sh`
+  and `dev.sh` are left untouched (user's request). **Build:** the Lab keeps its own three/rapier for
+  typechecking, but `scripts/build.mjs` (a `dedupeHostDeps` plugin) resolves both from
+  `host/node_modules` so only **one** instance is bundled — otherwise two Rapier wasm instances and
+  the host's stays uninitialised (`rawshape_cuboid`). **Small real-code change:** added
+  `MotionController.setOrientation(gamma, beta)` (`handleOrientation` delegates to it) so Analog
+  mode feeds the mouse through the real curve. Dev-only: no game/protocol/CSP change; `dist/`
+  git-ignored. Docs: `docs/TUNING.md` §0 + `driving-lab/README.md`; AGENTS layout. Verified:
+  typecheck + build clean; headless Chromium (hardware ANGLE) loads it with **no page errors**, both
+  panels render and the telemetry loop runs live (car settles 4/4 wheels grounded).
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);

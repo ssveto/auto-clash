@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 dist-tests/
+driving-lab/dist/
 
 # NFS content is converted locally and never committed or shipped.
 game/content/nfs/

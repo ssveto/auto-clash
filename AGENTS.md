@@ -69,7 +69,8 @@ change the doc first, then the code. Never silently deviate. Breaking protocol c
 ## Layout (actual)
 
 `/docs` · `/host` (three.js + Rapier, primary) · `/relay` (Node + TS + `ws`) ·
-`/controller` (TS + esbuild) · `/tools/nfs` (Python, deferred) ·
+`/controller` (TS + esbuild) · `/driving-lab` (standalone tuning sandbox, `docs/TUNING.md`) ·
+`/tools/nfs` (Python, deferred) ·
 `/tools/osm` (Python, stdlib-only) · `/tools/car_prep` (Blender helper, dev-only).
 
 ## Verifying host changes

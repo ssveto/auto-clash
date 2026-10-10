@@ -1,0 +1,22 @@
+{
+  "name": "auto-clash-driving-lab",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Standalone driving/steering tuning lab for AUTO: Clash — reuses the real car physics and the phone tilt curve.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --serve",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.186.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
