@@ -9,13 +9,15 @@
  *
  * Controls:
  *   WASD / arrows      drive (P1 bindings; Space = handbrake, E = item)
- *   Analog mode        mouse X = tilt (feeds the real phone curve)
- *   Phone mode         host a room; the real controller at <join>/?room=CODE&tune=1 drives it
+ *   Phone mode         host a room; the real controller at <join>/?room=CODE&tune=1 drives it,
+ *                      and the Lab's tilt panel pushes live tuning values to that phone
  *   R                  reset the car to the start
  *   `                  toggle the handling panel
  *
  * URL params:
- *   ?source=keyboard|analog|phone   initial steer source (default keyboard)
+ *   ?source=keyboard|phone          initial steer source (default keyboard)
+ *   ?track=<id>                     load a real CONTENT_FORMAT track (e.g. `monaco`) instead of
+ *                                   the flat test course; the Lab serves host/content at /content/
  *   ?relay=host:port                relay to host a room on, for Phone mode
  *   ?join=https://origin            public origin for the join QR (e.g. a Cloudflare tunnel)
  *   ?room=CODE                      (informational) prefill shown on the join card
@@ -28,6 +30,8 @@ import { PhoneInputSource } from "../../host/src/input/phone_input_source";
 import { createPlayerInput, type PlayerInput } from "../../host/src/input/player_input";
 import { NetClient } from "../../host/src/net/net_client";
 import type { InputMessage, PlayerJoined, PlayerLeft } from "../../host/src/net/protocol";
+import { loadManifest } from "../../host/src/content/manifest";
+import { applyDepthLayers, applyTextureQuality, loadTrack } from "../../host/src/content/track_loader";
 import { Vehicle } from "../../host/src/physics/vehicle";
 import { defaultTuning, type Vec3 } from "../../host/src/physics/vehicle_tuning";
 import { ChaseCamera } from "../../host/src/render/chase_camera";
@@ -43,7 +47,7 @@ const FIXED = 1 / 60;
 const SPAWN: Vec3 = { x: 0, y: 0.8, z: 70 };
 const SPAWN_YAW = 0; // heading -Z, towards the skidpad
 
-type SteerSource = "keyboard" | "analog" | "phone";
+type SteerSource = "keyboard" | "phone";
 
 function el<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -71,11 +75,54 @@ async function main(): Promise<void> {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED;
 
-  buildCourse(scene, world);
+  // Course: the flat test course by default, or a real CONTENT_FORMAT track via `?track=<id>`
+  // (e.g. `?track=monaco` for the tightest circuit — the best test of steering/turn-in). The Lab
+  // dev server maps `/content/*` to `host/content/`, so the game's own `loadTrack` runs unchanged;
+  // the car starts on the track's first grid slot.
+  const manifest = await loadManifest();
+  const trackId = param("track") ?? "";
+  let spawn: Vec3 = { ...SPAWN };
+  let spawnYaw = SPAWN_YAW;
+  let courseName = "Flat test course";
+  if (trackId !== "") {
+    const entry = manifest.find((track) => track.id === trackId);
+    const track = await loadTrack(trackId, entry?.path ?? trackId);
+    scene.add(track.scene);
+    track.addColliders(world);
+    const first = track.spawnPoints[0];
+    if (first !== undefined) {
+      spawn = { ...first.position };
+      spawnYaw = (first.yawDeg * Math.PI) / 180;
+    }
+    courseName = track.name;
+  } else {
+    buildCourse(scene, world);
+  }
+  applyDepthLayers(scene);
+  applyTextureQuality(scene, renderer.capabilities.getMaxAnisotropy());
+  el("course-name").textContent = courseName;
+
+  // Course picker: the flat course plus every track in the manifest. Switching reloads with
+  // `?track=<id>` (tuning values live in localStorage, so they survive the reload).
+  const courseSelect = el<HTMLSelectElement>("course");
+  courseSelect.add(new Option("Flat test course", ""));
+  for (const track of manifest) {
+    courseSelect.add(new Option(track.name, track.id));
+  }
+  courseSelect.value = trackId;
+  courseSelect.addEventListener("change", () => {
+    const url = new URL(location.href);
+    if (courseSelect.value === "") {
+      url.searchParams.delete("track");
+    } else {
+      url.searchParams.set("track", courseSelect.value);
+    }
+    location.href = url.toString();
+  });
 
   // One shared tuning object: the handling panel mutates it live and the car reads it each step.
   const tuning = defaultTuning();
-  const vehicle = new Vehicle(world, tuning, SPAWN, SPAWN_YAW);
+  const vehicle = new Vehicle(world, tuning, spawn, spawnYaw);
   const view = new VehicleView(vehicle, tuning, PLAYER_COLORS[0]);
   view.addTo(scene);
 
@@ -88,17 +135,13 @@ async function main(): Promise<void> {
   const phone = new PhoneInputSource();
   const input = createPlayerInput();
 
-  // The phone tilt curve, driven from the mouse in Analog mode (through the real mapping).
+  // The phone tilt curve. The Lab owns a `MotionController` so the tilt panel can read/write its
+  // knobs; changes are pushed live to the connected phone (see `sendTilt`).
   const motion = new MotionController();
-  motion.available = true;
-  motion.setOrientation(0, 0);
-  motion.calibrate();
-  let pointerFrac = 0.5; // 0 = left edge, 1 = right edge
 
   let source: SteerSource = "keyboard";
-  const requested = param("source");
-  if (requested === "analog" || requested === "phone") {
-    source = requested;
+  if (param("source") === "phone") {
+    source = "phone";
   }
 
   // --- Slider panels -------------------------------------------------------
@@ -117,9 +160,10 @@ async function main(): Promise<void> {
   const joinStatus = el("join-status");
   let phoneConnected = false;
   let activePlayerId: string | null = null;
+  let net: NetClient | null = null;
 
   if (networking) {
-    const net = new NetClient();
+    net = new NetClient();
     net.events.on("state", (state) => {
       joinStatus.textContent = `relay: ${String(state)}`;
     });
@@ -137,7 +181,8 @@ async function main(): Promise<void> {
       activePlayerId = joined.playerId;
       phoneConnected = true;
       phone.reset();
-      joinStatus.textContent = `${joined.name || "Player"} connected — set source to Phone.`;
+      sendTilt(true); // push the current tilt values to the phone immediately
+      joinStatus.textContent = `${joined.name || "Player"} connected — tilt values are live.`;
     });
     net.events.on("player_left", (message) => {
       const left = message as PlayerLeft;
@@ -173,7 +218,7 @@ async function main(): Promise<void> {
   for (const button of sourceButtons) {
     button.addEventListener("click", () => {
       const next = button.dataset.source;
-      if (next === "keyboard" || next === "analog" || next === "phone") {
+      if (next === "keyboard" || next === "phone") {
         source = next;
         paintSources();
       }
@@ -183,9 +228,6 @@ async function main(): Promise<void> {
   el<HTMLButtonElement>("toggle-tilt").addEventListener("click", () => tilt.toggle());
   el<HTMLButtonElement>("reset").addEventListener("click", () => reset());
 
-  window.addEventListener("pointermove", (event) => {
-    pointerFrac = Math.min(1, Math.max(0, event.clientX / window.innerWidth));
-  });
   window.addEventListener("keydown", (event) => {
     if (event.code === "KeyR") {
       reset();
@@ -198,7 +240,7 @@ async function main(): Promise<void> {
   });
 
   function reset(): void {
-    vehicle.placeAt(SPAWN, SPAWN_YAW);
+    vehicle.placeAt(spawn, spawnYaw);
   }
 
   function readInput(dt: number): PlayerInput {
@@ -207,12 +249,31 @@ async function main(): Promise<void> {
       return input;
     }
     keys.update(input, dt);
-    if (source === "analog") {
-      motion.setOrientation((pointerFrac - 0.5) * 120, 0);
-      motion.update(dt);
-      input.steer = motion.steer;
-    }
     return input;
+  }
+
+  // --- Live tilt push (Lab -> phone) ---------------------------------------
+  // The tilt panel mutates `motion`; when those values change we send a `tilt` event so the
+  // connected phone's tilt curve updates instantly (no need to open its own tune panel).
+  let lastTiltSent = "";
+  let lastTiltSentAt = 0;
+  function sendTilt(force = false): void {
+    if (net === null || activePlayerId === null) {
+      return;
+    }
+    const tuning = motion.getTuning();
+    const serialized = JSON.stringify(tuning);
+    if (!force && serialized === lastTiltSent) {
+      return;
+    }
+    const now = performance.now();
+    // Throttle: a slider drag fires many changes; stay well under the relay's 120 msg/s cap.
+    if (!force && now - lastTiltSentAt < 100) {
+      return;
+    }
+    lastTiltSent = serialized;
+    lastTiltSentAt = now;
+    net.sendEvent(activePlayerId, "tilt", { tuning });
   }
 
   // --- Loop ----------------------------------------------------------------
@@ -234,9 +295,12 @@ async function main(): Promise<void> {
     }
 
     view.sync();
+    // Feed the phone's live steer into the tilt panel's meter (the Lab doesn't steer locally).
+    motion.steer = phoneConnected ? phone.steer : 0;
     tilt.tick();
     camera.update(vehicle, dt);
     renderer.render(scene, camera.camera);
+    sendTilt();
     updateTelemetry();
     requestAnimationFrame(frame);
   }

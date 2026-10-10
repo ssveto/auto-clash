@@ -3,6 +3,8 @@
  * (not imported from the relay) so the controller stays a standalone static bundle — the
  * protocol doc is the shared contract, not a shared npm package.
  */
+import type { TiltTuning } from "./motion";
+
 export const PROTOCOL_VERSION = 1 as const;
 
 export interface InputMessage {
@@ -34,6 +36,8 @@ export interface ServerEvent {
   text?: string;
   ms?: number;
   position?: number;
+  /** `name: "tilt"` — the Lab pushing live tilt-tuning values to this phone. */
+  tuning?: TiltTuning;
 }
 
 export interface ServerError {

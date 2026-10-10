@@ -82,6 +82,16 @@
         color: #06120b;
         font-weight: 700;
       }
+      #course {
+        width: 100%;
+        margin-top: 2px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: rgba(20, 26, 36, 0.9);
+        color: #eef3fa;
+        font-size: 12px;
+      }
       #telemetry {
         margin: 10px 0 0;
         font-size: 12px;
@@ -291,12 +301,14 @@
     <canvas id="game"></canvas>
 
     <div id="hud">
-      <div id="hud-title">Driving Lab <small>· real car physics</small></div>
+      <div id="hud-title">Driving Lab <small>· <span id="course-name">Flat test course</span></small></div>
+
+      <div class="hud-label">Course</div>
+      <select id="course"></select>
 
       <div class="hud-label">Steer source</div>
       <div class="hud-buttons" id="sources">
         <button data-source="keyboard">Keyboard</button>
-        <button data-source="analog">Analog (mouse)</button>
         <button data-source="phone">Phone</button>
       </div>
 

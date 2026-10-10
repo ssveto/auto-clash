@@ -94,6 +94,7 @@ policy only — the relay is unaware of it.
 { "v":1, "type":"event", "playerId":"p1", "name":"vibrate", "ms":80 }
 { "v":1, "type":"event", "playerId":"p1", "name":"status", "text":"Lap 2/3" }
 { "v":1, "type":"event", "playerId":"p1", "name":"finished", "position":1 }
+{ "v":1, "type":"event", "playerId":"p1", "name":"tilt", "tuning":{"maxTiltDeg":30,"steerGain":0.9,"deadzone":0.04,"smoothing":9,"curveExponent":1.5} }
 ```
 
 | `name` | Extra fields | Phone behaviour |
@@ -101,10 +102,11 @@ policy only — the relay is unaware of it.
 | `vibrate` | `ms` (1..500) | `navigator.vibrate(ms)` if available |
 | `status` | `text` (≤ 40 chars) | show on screen |
 | `finished` | `position` | show result, release controls |
+| `tilt` | `tuning` (the five tilt knobs) | apply live to the phone's tilt curve (Driving Lab → phone) |
 
 The host may add events later; phones must ignore unknown `name` values. The relay clamps
 `vibrate.ms` to 1..500 and truncates `status.text` to 40 chars before forwarding (unknown names
-pass through verbatim).
+pass through verbatim, so `tilt` needs no relay change).
 
 ### 4.5 Keepalive
 

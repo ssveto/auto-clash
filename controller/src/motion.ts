@@ -63,16 +63,6 @@ export class MotionController {
     this.calibrated = true;
   }
 
-  /**
-   * Inject a raw device orientation (degrees). Production calls this from the
-   * `deviceorientation` event; the dev sandbox (`host/dev/sandbox.ts`) calls it to feed a
-   * synthetic "mouse tilt" through the same curve the phone uses.
-   */
-  setOrientation(gamma: number, beta: number): void {
-    this.gamma = gamma;
-    this.beta = beta;
-  }
-
   /** Merge a partial set of feel knobs (used by the tuning panel + persisted values). */
   setTuning(partial: Partial<TiltTuning>): void {
     Object.assign(this.tuning, partial);
@@ -122,7 +112,8 @@ export class MotionController {
   }
 
   private handleOrientation = (event: DeviceOrientationEvent): void => {
-    this.setOrientation(event.gamma ?? 0, event.beta ?? 0);
+    this.gamma = event.gamma ?? 0;
+    this.beta = event.beta ?? 0;
   };
 }
 

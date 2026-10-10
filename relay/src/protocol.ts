@@ -86,7 +86,7 @@ export interface InputMessage extends BaseMessage {
   ready: boolean;
 }
 
-export type EventName = "vibrate" | "status" | "finished";
+export type EventName = "vibrate" | "status" | "finished" | "tilt";
 
 export interface EventMessage extends BaseMessage {
   type: "event";

@@ -112,15 +112,19 @@
         display: flex;
         flex-direction: column;
       }
-      /* Slim header: connection status, event text, and the tilt controls. */
+      /* Slim footer: connection status, event text, and the tilt controls, as one centred cluster.
+         Sits below the pedals (not above) so BRAKE reaches the top of the window, and centred so no
+         tap target is under a resting thumb. */
       #topbar {
         position: relative;
         z-index: 20;
         flex: 0 0 auto;
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 0.5rem;
-        padding: max(0.4rem, env(safe-area-inset-top)) 0.8rem 0.4rem;
+        justify-content: center;
+        gap: 0.4rem 0.5rem;
+        padding: 0.4rem 0.8rem max(0.4rem, env(safe-area-inset-bottom));
         font-size: 0.8rem;
         color: #9aa4b2;
       }
@@ -129,12 +133,11 @@
         white-space: nowrap;
       }
       #event-text {
-        flex: 1 1 auto;
+        flex: 0 1 auto;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        text-align: center;
         color: #eef1f5;
         font-weight: 600;
       }
@@ -174,7 +177,7 @@
         grid-template-columns: 1fr 1fr;
         grid-template-rows: 1fr 1fr;
         gap: 0.6rem;
-        padding: 0 0.6rem max(0.6rem, env(safe-area-inset-bottom));
+        padding: max(0.6rem, env(safe-area-inset-top)) 0.6rem 0;
       }
       .pad {
         border-radius: 1.25rem;
@@ -297,17 +300,17 @@
     </div>
 
     <div id="drive" hidden>
+      <div id="controls">
+        <button class="pad" data-control="throttle">GAS</button>
+        <button class="pad" data-control="brake">BRAKE</button>
+        <button class="pad" data-control="use">ITEM</button>
+      </div>
       <div id="topbar">
         <span id="conn">…</span>
         <span id="event-text"></span>
         <button id="tilt" class="pill">Enable tilt</button>
         <button id="calibrate" class="pill" disabled>Calibrate</button>
         <button id="tune-btn" class="pill">Tune</button>
-      </div>
-      <div id="controls">
-        <button class="pad" data-control="throttle">GAS</button>
-        <button class="pad" data-control="brake">BRAKE</button>
-        <button class="pad" data-control="use">ITEM</button>
       </div>
       <div id="ready" class="ready-overlay">
         <button id="play">TAP TO PLAY</button>

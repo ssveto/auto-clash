@@ -186,6 +186,10 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
   (`?join=<phone-origin>`, vendored MIT `qrcode-generator`), shown until the green light. The tunnel
   serves a publicly-trusted cert, so **Android Chrome tilt works with no CA install** and it works
   off-LAN.
+- **Dev watch launcher** (D129): `scripts/dev.sh` — same one origin/tunnel as `serve.sh`, but it
+  builds once then **watches** (host/controller esbuild `--watch=forever`, relay `tsc -w` +
+  `node --watch`), so the phone/tunnel/driving loop is save → rebuild → reload. Dev-only; keeps one
+  tunnel for the whole session (edit changes don't move the URL).
 - **Network lobby (ready-up)** (D110): starting a networked race with **more than one player** holds
   the race in a `waiting` phase until every slot has a controller sending `ready:true` (the phone's
   **PLAY** button). The host shows `WAITING FOR PLAYERS x/N` and pushes `Ready x/N`; the countdown
@@ -353,3 +357,6 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
 - Building detail/textures and landmark curation level.
 - Whether to move Rapier physics into a Web Worker.
 - Whether 4-up split stays the target or a 2-up/shared fallback is offered per machine.
+- **Online (remote) play** — a *proposal* is captured in `docs/PLAN-ONLINE.md` (player-hosted
+  authority, thin remote browser client, interpolation-first, race mode only). For review; the
+  contract in `docs/PROTOCOL.md` changes only once it is approved.

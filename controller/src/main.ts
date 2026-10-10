@@ -129,6 +129,14 @@ function handleServerEvent(event: ServerEvent, eventText: HTMLElement): void {
       controls.state.throttle = 0;
       controls.state.brake = 0;
       break;
+    case "tilt":
+      // The Driving Lab pushed live tilt-tuning values: apply them and refresh the panel.
+      if (event.tuning !== undefined) {
+        motion.setTuning(event.tuning);
+        tunePanel?.refresh();
+        eventText.textContent = "Tilt tuned from the Lab";
+      }
+      break;
     default:
       break;
   }

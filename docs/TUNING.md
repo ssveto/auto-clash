@@ -37,13 +37,24 @@ npm run dev        # serves http://localhost:8000/ (rebuilds on change)
 It opens a flat test course (skidpad circle, a braking straight, a cone slalom) with one car, live
 **telemetry** (speed, yaw rate, slip angle, lateral g, inputs) and both slider panels open.
 
+**Courses.** A **Course** dropdown in the Lab's panel switches to any real track the game ships
+(`host/content/`) — **Circuit de Monaco** is the tightest and the best test of steering/turn-in. The
+choice is also a URL param: `?track=monaco` (see the game's `content/manifest.json` for ids). The
+car starts on the track's first grid slot and the game's own `loadTrack` supplies the visuals +
+collision; switching reloads the page (tuning lives in `localStorage`, so it survives). The Lab dev
+server maps `/content/*` to `../host/content/`, so no copy or game change is needed.
+
 **Steer source** (top-left buttons):
 
 | Button | What steers | Use it to tune |
 |---|---|---|
 | **Keyboard** | WASD/arrows (binary full lock, like real P1) | keyboard feel |
-| **Analog (mouse)** | mouse X feeds the *real phone tilt curve*; the **phone panel** (right) tunes it | the tilt curve without a phone |
 | **Phone** | the real controller over the network | real tilt on a real phone |
+
+**Tuning tilt from the Lab (fast path):** with a phone connected, the Lab's **tilt panel pushes its
+values to the phone live** — drag the sliders with the mouse and the phone's steering updates
+immediately, no need to open the tune panel on the phone. Full walkthrough:
+`driving-lab/INSTRUCTION.md`.
 
 **Driving from the phone:** start the Lab with a relay, then scan the QR it shows (or open the link)
 on your phone. The phone loads the normal controller (`?room=CODE&tune=1`) and its tilt panel.
@@ -176,6 +187,8 @@ To clear a saved tune without touching code, run this in the browser console and
 |---|---|---|
 | Driving Lab entry | `driving-lab/src/main.ts` | `main()` |
 | Driving Lab build (dedupes three/rapier) | `driving-lab/scripts/build.mjs` | `dedupeHostDeps` |
+| Driving Lab dev server (serves `host/content`) | `driving-lab/scripts/build.mjs` | `serveLab` |
+| Track loading (`?track=`) | `host/src/content/track_loader.ts` | `loadTrack` |
 | Phone tilt knobs | `controller/src/motion.ts` | `DEFAULT_TILT_TUNING` |
 | Phone panel ranges | `controller/src/tune.ts` | `SLIDERS` |
 | Host handling knobs | `host/src/physics/vehicle_tuning.ts` | `defaultTuning()` |

@@ -58,8 +58,9 @@ curated tracks remain.
 - `docs/DEPLOY.md` — LAN serving (relay serves `/`, `/game/`, `/ws`).
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig and the host budget (thresholds).
-- `docs/TUNING.md` — the live phone/host steering-tuning sliders and every knob they expose.
-- `docs/DECISIONS.md` — decision log (D001–D131).
+- `docs/TUNING.md` — the live phone/host steering-tuning sliders and every knob they expose
+  (the Driving Lab's phone walkthrough is `driving-lab/INSTRUCTION.md`).
+- `docs/DECISIONS.md` — decision log (D001–D134).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
@@ -113,9 +114,10 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   viewport/panel** (`RacingHudOptions.panelCount`) — they only show as dots on the minimaps. **Slipstream**
   is `gameplay/draft.ts` → `Vehicle.setDraft()` (raises the cap + cuts drag). **Gaps/best laps** come
   from `race/track_position.ts` + `Race` lap timing. **Catch-up items**: last place always draws nitro.
-  **Hazards** (`gameplay/obstacles.ts`, on by default, `?hazards=0`) are seeded cone/construction
-  spots that only appear once the leader is within 150 m, then get a fixed Rapier collider +
-  `render/hazard_view.ts` instanced draw. Params: `?ai=0..3`, `?hazards=0`.
+  **Hazards** (`gameplay/obstacles.ts`, on by default, `?hazards=0`) are seeded **construction
+  sites** — a chevron barricade + a cone triangle + an amber beacon, all one instanced draw
+  (`render/hazard_view.ts`) sized to read from 150 m. Each only appears once the leader is within
+  150 m, then gets a matching fixed Rapier collider. Params: `?ai=0..3`, `?hazards=0`.
 - **Live handling tuning (D131):** `?tune=1` adds a bottom-left **Tune** pill (or `` ` ``) opening
   sliders for the car's steering/braking physics. It works because `main.ts` builds **one shared
   `VehicleTuning`** (`defaultTuning()`) passed to every car, and the panel (`ui/handling_tune.ts`)

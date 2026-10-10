@@ -11,13 +11,21 @@
  *   node scripts/build.mjs            # one-shot build -> dist/main.js
  *   node scripts/build.mjs --watch    # rebuild on change
  *   node scripts/build.mjs --serve    # dev server on :8000 serving the lab dir
+ *
+ * `--serve` uses the small static server below instead of esbuild's own: the lab needs to ALSO
+ * serve the game's track content, which lives in `host/content/` (git-ignored, built by tools/osm).
+ * The server maps `/content/*` -> `host/content/*` so the host's `loadTrack` (`?track=<id>`) works
+ * in the lab unchanged. Everything else is served from the lab folder.
  */
 import { context } from "esbuild";
-import { dirname, resolve } from "node:path";
+import { createServer } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const labRoot = resolve(here, "..");
+const contentRoot = resolve(labRoot, "..", "host", "content");
 const hostModules = resolve(labRoot, "..", "host", "node_modules");
 const threeDir = resolve(hostModules, "three");
 const rapierDir = resolve(hostModules, "@dimforge/rapier3d-compat");
@@ -51,13 +59,79 @@ const options = {
   plugins: [dedupeHostDeps],
 };
 
+/** Minimal static server: `/content/*` -> host/content, everything else -> the lab folder. */
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".glb": "model/gltf-binary",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".wasm": "application/wasm",
+};
+
+/** Serve the lab (+ `/content` -> host/content) and resolve once listening. */
+function serveLab(port) {
+  const server = createServer(async (req, res) => {
+    let urlPath;
+    try {
+      urlPath = decodeURIComponent((req.url ?? "/").split("?")[0]);
+    } catch {
+      res.writeHead(400);
+      res.end("bad request");
+      return;
+    }
+    if (urlPath === "/" || urlPath === "") {
+      urlPath = "/index.html";
+    }
+    // Never serve dotfiles/dot-directories (keys, .git, ...).
+    if (urlPath.split("/").some((part) => part.startsWith(".") && part !== "." && part !== "..")) {
+      res.writeHead(404);
+      res.end("not found");
+      return;
+    }
+    const fromContent = urlPath === "/content" || urlPath.startsWith("/content/");
+    const root = fromContent ? contentRoot : labRoot;
+    const relative = fromContent ? urlPath.slice("/content".length) || "/" : urlPath;
+    const filePath = resolve(root, "." + relative);
+    if (filePath !== root && !filePath.startsWith(root + sep)) {
+      res.writeHead(403);
+      res.end("forbidden");
+      return;
+    }
+    try {
+      if (!(await stat(filePath)).isFile()) {
+        throw new Error("not a file");
+      }
+      const data = await readFile(filePath);
+      res.writeHead(200, {
+        "content-type": MIME[extname(filePath)] ?? "application/octet-stream",
+      });
+      res.end(data);
+    } catch {
+      res.writeHead(404);
+      res.end("not found");
+    }
+  });
+  return new Promise((ready) => server.listen(port, () => ready({ server, port })));
+}
+
 const mode = process.argv[2];
 const ctx = await context(options);
 
 if (mode === "--serve") {
   await ctx.watch();
-  const { port } = await ctx.serve({ servedir: labRoot, port: 8000 });
-  console.log(`Driving Lab serving on http://localhost:${port}/`);
+  const port = Number(process.env.PORT ?? 8000);
+  const served = await serveLab(port);
+  console.log(
+    `Driving Lab serving on http://localhost:${served.port}/  (tracks: /content/* -> host/content)`
+  );
 } else if (mode === "--watch") {
   await ctx.watch();
   console.log("Driving Lab watching for changes…");

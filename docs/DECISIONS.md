@@ -1244,7 +1244,28 @@ Running log of decisions and open issues. Update this at the end of every sessio
   is back to being physical. Same two instanced draws. Verified headlessly (`obstacles` +
   new `hazard_view` test: grounding, triangle spread, yaw, inactive-hidden) and in `npm run bench`
   (cones seen grounded in a triangle).
-
+- **D129** **Dev watch launcher (`scripts/dev.sh`)** (user request: a debugging companion to
+  `serve.sh` for the phone/Cloudflare-tunnel workflow, so a save is enough — no manual rebuild or
+  relaunch). Same one origin (and default cloudflared quick tunnel) as `serve.sh`, but the one-shot
+  build is replaced by **backgrounded watchers**: host and controller via the local `esbuild`
+  binary with `--watch=forever` (the controller additionally gets `--sourcemap`, which its normal
+  build lacks, so the phone bundle is debuggable through the tunnel page), and the relay via
+  `tsc -w` feeding a relay process run under **`node --watch dist/index.js`** so relay edits
+  respawn on the same port. Because the relay static server reads files from disk per request
+  (D113, no cache validators), a rebuild is picked up on a browser reload; there is **no
+  HMR/auto-reload**. The tunnel is started **once** and held for the session — a quick-tunnel
+  hostname is random per launch, so restarting it would force every phone to re-scan the QR; the
+  tunnel targets `localhost:$PORT`, so `node --watch` respawns don't move it. Two deliberate
+  choices: (1) `dev.sh` is **self-contained** — it copies `serve.sh`'s cloudflared verify/download
+  (pinned `CF_VERSION` + `--lan` fallback) and cert/cleanup blocks rather than refactoring the
+  audited `serve.sh` (D109/D112/D114/D118); a "keep in sync" note flags the shared `CF_VERSION`.
+  (2) `--watch=forever` is required because a backgrounded watcher has stdin closed and plain
+  esbuild `--watch` exits immediately — caught in the smoke test. Watcher PIDs are tracked and
+  killed on exit (the compiler binary is `exec`'d directly so the recorded PID *is* the tool).
+  Docs: `DEPLOY.md` §0 gains a dev-watch subsection; `PLAN.md` notes it. Verified: `bash -n` +
+  `--help`; running on a spare port, a source edit rebuilt the host and controller bundles and the
+  served bundle reflected it, and the relay respawned via `node --watch`; cleanup leaves no
+  processes and the user's running stack is untouched. `serve.sh` is unchanged.
 - **D130** **Live phone tilt-tuning panel (`?tune=1`)** (user request: "where are the adjustments
   ... so that I can do them myself and see the best driving experience"). The D119 feel knobs were
   hardcoded privates and the curve exponent `1.5` was inline, so every experiment meant
@@ -1262,7 +1283,6 @@ Running log of decisions and open issues. Update this at the end of every sessio
   user asked for strictly phone-side for now. Verified: `npm run typecheck && npm run build` pass.
   Once the user lands on final values, the plan is to fold them into `DEFAULT_TILT_TUNING` (superseding
   the D119 numbers) and keep the panel. Keyboard/overall (host-side) tuning remains future work.
-
 - **D131** **Live host handling-tuning panel + balanced braking-steer defaults** (user: "steering
   while braking" felt unresponsive; "make the balanced values baked in, also create the sliders …
   so I can further optimize", plus a reference doc). **(1) Balanced defaults** in
@@ -1284,7 +1304,6 @@ Running log of decisions and open issues. Update this at the end of every sessio
   and phone `&tune=1`) — how to enable each and a raise/lower explanation of **every** knob; linked
   from `AGENTS.md` (sources of truth, controller entry, host params + gotchas). No protocol change.
   Verified: `npm run typecheck && npm test` (147) `&& npm run build`.
-
 - **D132** **Driving Lab: standalone steering/handling tuning sandbox** (`driving-lab/`) (user
   request: a separate folder project to "find the perfect balance between driving, steering on the
   keyboard and tilting with the phone", + "cloudflare it too"). A new top-level project (own
@@ -1307,6 +1326,56 @@ Running log of decisions and open issues. Update this at the end of every sessio
   git-ignored. Docs: `docs/TUNING.md` §0 + `driving-lab/README.md`; AGENTS layout. Verified:
   typecheck + build clean; headless Chromium (hardware ANGLE) loads it with **no page errors**, both
   panels render and the telemetry loop runs live (car settles 4/4 wheels grounded).
+- **D133** **Driving Lab: real tracks (`?track=`, Monaco) + a Course picker** (user request: "implement
+  the circuit de monaco track in this driving lab — it's the best one for testing driving and
+  turning"). The Lab could only drive its flat test course; it now loads any **CONTENT_FORMAT**
+  track via `?track=<id>` (e.g. `?track=monaco`) using the game's own `loadTrack`
+  (`host/src/content/track_loader.ts`), adds the track scene + Rapier trimeshes, and starts the car
+  on `spawnPoints[0]` (its `yawDeg`, same convention as the host). A **Course** `<select>` in the
+  HUD lists the flat course + every `content/manifest.json` entry and switches by reloading with
+  `?track=` (tuning persists in `localStorage`, so values survive). Also calls
+  `applyDepthLayers`/`applyTextureQuality` so the loaded road/ground don't z-fight. **Serving:**
+  the Lab had to reach the game's git-ignored `host/content/`, which its esbuild `ctx.serve(
+  { servedir: labRoot })` could not mount. `scripts/build.mjs --serve` now starts a small static
+  server instead: `/content/*` → `../host/content/` (dotfile + lexical-traversal guarded), everything
+  else → the Lab folder — no game change, no committed copy/symlink; `PORT` overrides `:8000`.
+  Scope: `driving-lab/` only — the game, relay, protocol and CSP are untouched. Docs: `driving-lab/README.md`
+  (§Courses + params), `docs/TUNING.md` §0 + §4 and the `driving-lab/TUNING.md` copy. Verified:
+  typecheck + build clean; headless Chromium loads `?track=monaco` with **no console errors**, the
+  Course list shows all 15 tracks, the car spawns **4/4 wheels grounded** and drives/turns (matches
+  the game's Monaco grid: accelerates ~13→73 km/h then meets the first corner, vs Brands Hatch
+  reaching 104+ on its longer straight); raw `..`/`%2e%2e` traversal paths return 403.
+- **D134** **Driving Lab: live tilt push to the phone + drop mouse-analog** (user request: "connect
+  the tune tilt panel from the lab as the main one for phone … values modified in the lab be
+  instantaneous for the phone … delete the analog(mouse) option"). **(1) Live tilt push:** the Lab's
+  tilt panel now drives the connected phone. It sends a new additive host→phone `tilt` **event**
+  (`docs/PROTOCOL.md` §4.4) carrying the five `TiltTuning` knobs; the relay forwards unknown event
+  names verbatim, so **no relay logic change** (only `EventName` gained `"tilt"`). The controller
+  (`main.ts`) applies it via `motion.setTuning` and refreshes its panel (`tune.ts` `sync`→public
+  `refresh`); `protocol.ts` `ServerEvent` gains an optional `tuning`. The Lab pushes on change
+  (throttled to ~10/s, well under the relay's 120 msg/s cap) and immediately when a phone joins.
+  **2) Analog (mouse) removed:** the steer source is now just Keyboard | Phone; the `MotionController`
+  hook added for it (`setOrientation`, D132) is reverted. **Docs:** new `driving-lab/INSTRUCTION.md`
+  (full phone walkthrough); `driving-lab/README.md` + both `TUNING.md` copies updated. No `v` bump
+  (additive event). Verified: controller + Lab typecheck/build clean; relay `npm test` 27 pass; the
+  Lab loads and drives (0→61 km/h) headless with no errors. Scope: controller + relay protocol +
+  Lab + docs — game untouched.
+
+- **D135** **Hazards are one combined, larger construction site** (user: "the cones are barely
+  visible from the distance, can we increase them, or maybe we combine cones with construction so
+  that it's always together … no need to separate them"). **(1) One kind:** the `cone` /
+  `construction` split is gone — `HazardType` and every `type` field (`Hazard`, `HazardSpot`,
+  `HazardSpawn`, `HazardHit`) are removed. `hazardSpotsFromPath` no longer rolls a type. **(2) One
+  combined site:** every spot is a chevron barricade + a 3-cone triangle in front + an amber beacon
+  on top, merged into **a single vertex-coloured geometry** drawn by **one instanced mesh** (was two
+  — draws 21→20), `HazardView(scene, count)`. **(3) Readable from the reveal distance:** the site is
+  ~1.9 m wide × ~1.0 m tall (vs the old car-scale ~0.5 m cones), with a bright beacon and a warm
+  `emissive` so it pops against the tarmac; `HAZARD_FOOTPRINT` is exported and `main.ts` builds a
+  single matching `cuboid` collider (was a per-type cylinder/cuboid). Hit radius is the site
+  footprint (1.0) + car radius (0.7). Verified: `host` typecheck + `npm test` **148 pass**
+  (`hazard_view` rewritten for the single mesh + a "big enough to see" bounds check; `obstacles`
+  updated for the dropped type); `npm run bench` on the reference iGPU shows the sites grounded and
+  clearly legible on the road at 60 fps / 20 draws.
 
 ## Open issues (current)
 

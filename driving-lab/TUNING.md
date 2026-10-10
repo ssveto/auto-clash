@@ -17,10 +17,28 @@ the game uses — so a tune you find here carries over to the real game on the s
 
 ---
 
+## Courses — tune on a real track
+
+The Lab's **Course** dropdown (top-left) switches from the flat test course to any track the game
+ships (`../host/content/`, built by `../tools/osm`). **Circuit de Monaco** is the tightest circuit
+and the best place to feel steering/turn-in and braking-point changes. The pick is also a URL param:
+
+```
+http://localhost:8000/?track=monaco
+```
+
+The car starts on the track's first grid slot with the real road/kerb/wall collision loaded by the
+game's `loadTrack`; switching reloads the page (your sliders survive). If no tracks are built, the
+dropdown only shows the flat course. On a flat, short test course you're measuring the car in
+isolation; Monaco shows how those numbers behave on real corners — use both.
+
+---
+
 ## 1. Tilt panel — how tilt becomes `steer`
 
-This is the phone's tilt curve (`../controller/src/motion.ts`). In the Lab it's driven by **mouse X**
-in *Analog* mode, but it is the exact code the phone runs, so tuning it here tunes the phone.
+This is the phone's tilt curve (`../controller/src/motion.ts`). In the Lab you tune it with the
+mouse, and the values are **pushed live to the connected phone** (see `INSTRUCTION.md`) — it is the
+exact code the phone runs, so tuning it here tunes the phone.
 
 **The pipeline:** tilt (degrees, zeroed by Calibrate) → divided by **Max tilt** → **Deadzone** →
 `pow(|v|, Curve)` → × **Max steer** → low-pass smoothing with **Response** → the `steer` value sent
@@ -102,6 +120,8 @@ nonzero — planted, not plowing).
 |---|---|---|
 | Lab entry / steer-source switch | `src/main.ts` | `main()` |
 | Lab build (dedupes three/rapier) | `scripts/build.mjs` | `dedupeHostDeps` |
+| Lab dev server (serves `host/content`) | `scripts/build.mjs` | `serveLab` |
+| Track loading (`?track=`) | `../host/src/content/track_loader.ts` | `loadTrack` |
 | Phone tilt knobs | `../controller/src/motion.ts` | `DEFAULT_TILT_TUNING` |
 | Phone tilt panel ranges | `../controller/src/tune.ts` | `SLIDERS` |
 | Host handling knobs | `../host/src/physics/vehicle_tuning.ts` | `defaultTuning()` |

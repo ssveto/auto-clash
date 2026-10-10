@@ -36,6 +36,26 @@ The launcher opens the host at **localhost** (fast) and passes the phone-facing 
 Tunnel mode fetches `cloudflared` to `~/.cache/auto-clash/` on first run if it is not installed: a
 **pinned release with a verified SHA-256**, never an unverified `latest` binary.
 
+### Development watch mode
+
+`scripts/dev.sh` is a **dev-only** launcher that keeps the same one origin (and, by default, the
+Cloudflare tunnel) up while you edit source:
+
+```sh
+scripts/dev.sh            # same --tunnel/--lan/--http flags as serve.sh
+scripts/dev.sh --lan
+```
+
+It builds once, then watches: host/controller rebuild via esbuild `--watch=forever` (the
+controller also gets `--sourcemap` so you can debug the phone over the tunnel) and the relay via
+`tsc -w`, with the relay running under `node --watch` so relay edits respawn it on the same port.
+Because the relay's static server reads from disk on every request, a save is enough — just
+**reload the browser tab** (hard reload to be safe). There is **no HMR/auto-reload**.
+
+The tunnel is started once and kept for the whole session, so the phone URL/QR is stable across
+edits. A quick-tunnel hostname is still **random per launch**, so restarting the script means every
+phone must re-scan. The `--tunnel` secret warning applies exactly as in §0. `serve.sh` remains the
+one-shot "just run it" launcher; `dev.sh` is a self-contained copy of its tunnel/cert machinery.
 
 ## 1. Build the host and controller
 

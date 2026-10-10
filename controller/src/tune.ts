@@ -111,7 +111,7 @@ export class TunePanel {
     reset.textContent = "Reset defaults";
     reset.addEventListener("click", () => {
       this.motion.setTuning({ ...DEFAULT_TILT_TUNING });
-      this.sync();
+      this.refresh();
       this.persist();
     });
     this.panel.append(reset);
@@ -131,7 +131,8 @@ export class TunePanel {
     this.meter.style.width = `${width}%`;
   }
 
-  private sync(): void {
+  /** Re-read the motion's tuning into the sliders (e.g. after the Lab pushed new values). */
+  refresh(): void {
     for (const spec of SLIDERS) {
       const input = this.inputs.get(spec.key);
       if (input !== undefined) {
