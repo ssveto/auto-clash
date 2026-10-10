@@ -5,22 +5,42 @@
  * Raw gamma/beta are zeroed by calibrate(), then mapped to a single steering axis based on
  * the current screen orientation (landscape rotates which physical axis tilts "left/right").
  */
+
+/** Feel knobs for tilt steering. Tunable at runtime via the `?tune=1` panel (`tune.ts`). */
+export interface TiltTuning {
+  /** Tilt (deg) needed to reach the top of the input range — higher = less sensitive. */
+  maxTiltDeg: number;
+  /** Output ceiling: the most steering a full tilt commands (fraction of full lock). */
+  steerGain: number;
+  /** Ignore tilt below this (fraction of full range) — higher = steadier centre. */
+  deadzone: number;
+  /** Low-pass rate; higher = snappier, lower = calmer/laggier. */
+  smoothing: number;
+  /** Response curve exponent; 1 = linear, higher = softer near centre, sharper at the extremes. */
+  curveExponent: number;
+}
+
+/** D119 defaults (calmed from the initial 25° / 12 / no ceiling). */
+export const DEFAULT_TILT_TUNING: TiltTuning = {
+  maxTiltDeg: 30,
+  steerGain: 0.9,
+  deadzone: 0.04,
+  smoothing: 9,
+  curveExponent: 1.5,
+};
+
 export class MotionController {
   steer = 0;
   available = false;
   calibrated = false;
 
+  /** Live tilt feel; overwritten by `setTuning`/`setKnob` (the `?tune=1` panel and storage). */
+  readonly tuning: TiltTuning = { ...DEFAULT_TILT_TUNING };
+
   private gamma = 0;
   private beta = 0;
   private zeroGamma = 0;
   private zeroBeta = 0;
-  // Feel knobs: `maxTiltDeg` = tilt (deg) for full lock (higher = less sensitive), `steerGain`
-  // = output ceiling (fraction of full lock a max tilt commands), `smoothing` = low-pass rate
-  // (higher = snappier). Kept a touch calmer than the keyboard's binary full-lock (D119).
-  private maxTiltDeg = 30;
-  private steerGain = 0.9;
-  private deadzone = 0.04;
-  private smoothing = 9;
 
   async requestPermission(): Promise<boolean> {
     const doe = DeviceOrientationEvent as unknown as {
@@ -41,6 +61,21 @@ export class MotionController {
     this.zeroGamma = this.gamma;
     this.zeroBeta = this.beta;
     this.calibrated = true;
+  }
+
+  /** Merge a partial set of feel knobs (used by the tuning panel + persisted values). */
+  setTuning(partial: Partial<TiltTuning>): void {
+    Object.assign(this.tuning, partial);
+  }
+
+  /** Set one feel knob by name. */
+  setKnob(key: keyof TiltTuning, value: number): void {
+    this.tuning[key] = value;
+  }
+
+  /** A copy of the current feel knobs. */
+  getTuning(): TiltTuning {
+    return { ...this.tuning };
   }
 
   update(dt: number): void {
@@ -68,10 +103,11 @@ export class MotionController {
         break;
     }
 
-    let value = clamp(tilt / this.maxTiltDeg, -1, 1);
-    value = applyDeadzone(value, this.deadzone);
-    value = Math.sign(value) * Math.pow(Math.abs(value), 1.5) * this.steerGain;
-    const factor = clamp(dt * this.smoothing, 0, 1);
+    let value = clamp(tilt / this.tuning.maxTiltDeg, -1, 1);
+    value = applyDeadzone(value, this.tuning.deadzone);
+    value =
+      Math.sign(value) * Math.pow(Math.abs(value), this.tuning.curveExponent) * this.tuning.steerGain;
+    const factor = clamp(dt * this.tuning.smoothing, 0, 1);
     this.steer += (value - this.steer) * factor;
   }
 

@@ -2,10 +2,12 @@ import { TouchControls } from "./controls";
 import { MotionController } from "./motion";
 import { Net, type JoinedInfo } from "./net";
 import { PROTOCOL_VERSION, type InputMessage, type ServerEvent } from "./protocol";
+import { TunePanel, loadStoredTuning } from "./tune";
 
 const motion = new MotionController();
 const net = new Net();
 let controls: TouchControls;
+let tunePanel: TunePanel | undefined;
 
 let throttle = 0;
 let brake = 0;
@@ -40,6 +42,14 @@ function start(): void {
   const prefilledRoom = new URLSearchParams(location.search).get("room");
   if (prefilledRoom !== null) {
     codeInput.value = prefilledRoom.toUpperCase().slice(0, 5);
+  }
+
+  // Persisted tilt tuning (from a previous `?tune=1` session) applies before we ever move.
+  motion.setTuning(loadStoredTuning());
+  if (new URLSearchParams(location.search).has("tune")) {
+    document.body.classList.add("tuning");
+    tunePanel = new TunePanel(motion);
+    byId("tune-btn").addEventListener("click", () => tunePanel?.toggle());
   }
 
   controls = new TouchControls(document);
@@ -129,6 +139,7 @@ function frame(now: number): void {
   lastFrame = now;
 
   motion.update(dt);
+  tunePanel?.tick();
 
   const pedalFactor = Math.min(dt * 10, 1);
   throttle += (controls.state.throttle - throttle) * pedalFactor;

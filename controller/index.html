@@ -206,6 +206,83 @@
         background: #2a1c40;
         border-color: var(--item);
       }
+      /* Dev-only tilt tuning panel (revealed by ?tune=1). Kept out of the way otherwise. */
+      #tune-btn {
+        display: none;
+      }
+      body.tuning #tune-btn {
+        display: inline-block;
+      }
+      #tune-panel {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        max-height: 72vh;
+        overflow-y: auto;
+        display: none;
+        flex-direction: column;
+        gap: 0.6rem;
+        padding: 0.8rem 1rem max(0.8rem, env(safe-area-inset-bottom));
+        background: rgba(12, 16, 22, 0.97);
+        border-top: 1px solid #333c49;
+      }
+      #tune-panel.open {
+        display: flex;
+      }
+      .tune-title {
+        font-size: 0.85rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        color: #eef1f5;
+      }
+      .tune-row {
+        display: grid;
+        grid-template-columns: 7.5rem 1fr 3rem;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.82rem;
+      }
+      .tune-row label {
+        color: #9aa4b2;
+      }
+      .tune-row output {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      /* Override the global `input` rule (centred, uppercase) for the sliders. */
+      .tune-row input[type="range"] {
+        width: 100%;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        text-align: initial;
+        text-transform: none;
+        letter-spacing: normal;
+      }
+      #tune-meter {
+        position: relative;
+        height: 0.7rem;
+        border-radius: 999px;
+        background: #1b2029;
+        overflow: hidden;
+      }
+      #tune-meter-fill {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 0;
+        background: var(--accent);
+      }
+      #tune-reset {
+        align-self: flex-start;
+        padding: 0.5rem 0.9rem;
+        font-size: 0.8rem;
+        border-radius: 999px;
+      }
     </style>
   </head>
   <body>
@@ -225,6 +302,7 @@
         <span id="event-text"></span>
         <button id="tilt" class="pill">Enable tilt</button>
         <button id="calibrate" class="pill" disabled>Calibrate</button>
+        <button id="tune-btn" class="pill">Tune</button>
       </div>
       <div id="controls">
         <button class="pad" data-control="throttle">GAS</button>

@@ -1245,6 +1245,24 @@ Running log of decisions and open issues. Update this at the end of every sessio
   new `hazard_view` test: grounding, triangle spread, yaw, inactive-hidden) and in `npm run bench`
   (cones seen grounded in a triangle).
 
+- **D130** **Live phone tilt-tuning panel (`?tune=1`)** (user request: "where are the adjustments
+  ... so that I can do them myself and see the best driving experience"). The D119 feel knobs were
+  hardcoded privates and the curve exponent `1.5` was inline, so every experiment meant
+  edit → `npm run build` → reload. Now `controller/src/motion.ts` exposes a `TiltTuning` object
+  (`maxTiltDeg`, `steerGain`, `deadzone`, `smoothing`, new **`curveExponent`**) as the public
+  `MotionController.tuning`, with `setTuning`/`setKnob`/`getTuning` and `DEFAULT_TILT_TUNING` =
+  the D119 values. A new dev module `controller/src/tune.ts` (`TunePanel`) builds a bottom-sheet of
+  range sliders (one per knob, live numeric readout), a **Reset defaults** button and a **live steer
+  meter** driven from the render loop. It is **phone-side only** and gated behind **`?tune=1`**
+  (adds `body.tuning`, revealing a `Tune` pill in the topbar) so normal play is unchanged; the host
+  still just receives the normalized `steer` (`PROTOCOL.md` §4 unchanged, no `"v"` bump). Values
+  **persist to `localStorage`** (`autoclash.tilt-tune`, range-clamped on load) and are applied in
+  `start()` before the first frame, so a tune survives a reload/rebuild. Minimal CSS lives in
+  `controller/index.html`. Host-side `vehicle_tuning.ts` (`steerResponse` etc.) is untouched — the
+  user asked for strictly phone-side for now. Verified: `npm run typecheck && npm run build` pass.
+  Once the user lands on final values, the plan is to fold them into `DEFAULT_TILT_TUNING` (superseding
+  the D119 numbers) and keep the panel. Keyboard/overall (host-side) tuning remains future work.
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);
