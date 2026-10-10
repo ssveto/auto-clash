@@ -15,6 +15,9 @@ stack — a phone input passes through both.
 
 > All of these are **dev tools**. The two `?tune=1` panels only appear when you pass `?tune=1`, and
 > normal play (the menu, the HUD, phones) is unaffected.
+>
+> A self-contained copy of this whole reference lives in **`driving-lab/TUNING.md`** (paths adjusted
+> for that folder) so you can read it right next to the Lab.
 
 ---
 

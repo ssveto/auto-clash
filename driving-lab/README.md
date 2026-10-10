@@ -14,7 +14,8 @@ steer sources to compare:
 | **Analog (mouse)** | mouse X fed through the *real* phone tilt curve |
 | **Phone** | the real controller over the network (hosts a room, shows a join QR) |
 
-See **`../docs/TUNING.md`** for what every slider does.
+See **`TUNING.md`** in this folder for what every slider does and how changing it affects driving
+(a self-contained copy of `../docs/TUNING.md`).
 
 ## Run
 
