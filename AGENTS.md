@@ -194,7 +194,9 @@ hosts a room automatically) and `https://<lan-ip>:8443/?room=CODE` on each phone
   `wss://`. iOS requires `DeviceOrientationEvent.requestPermission()` from a user gesture.
 - **The primary host is three.js + Rapier** (`host/`). The car is a **custom raycast vehicle** on a
   Rapier dynamic body (`host/src/physics/vehicle.ts`); one chase camera per player via scissored
-  viewports on a single renderer. **No real-time shadows in split-screen** (baked/ambient +
+  viewports on a single renderer. The car's **visual** is a procedural box kit shaped like a boxy
+  1985 hatchback (`render/vehicle_view.ts`, D127) — one merged vertex-coloured mesh, not a loaded
+  model. **No real-time shadows in split-screen** (baked/ambient +
   directional): the world is submitted once per viewport, so merged geometry/LOD and low draw
   calls matter more than triangle count.
 - **Separation of concerns (do not break):**

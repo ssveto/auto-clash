@@ -135,18 +135,26 @@ export class VehicleView {
     scene.add(this.group, this.shadow);
   }
 
-  /** Body, glass and trim boxes merged into one vertex-coloured mesh. */
+  /** Body, glass and trim boxes merged into one vertex-coloured mesh. Shaped like a boxy 1985
+   *  hatchback: a tall flat-sided body, a long flat hood, an upright cabin and a near-vertical
+   *  hatch, with thin bumpers and a dark sill. (Front is -Z, matching the physics.) */
   private buildShell(tuning: VehicleTuning, bodyColor: number): THREE.Mesh {
     const w = tuning.bodySize.x;
-    const h = tuning.bodySize.y;
     const l = tuning.bodySize.z;
-    const s = CAR_SCALE;
     const shell = mergeGeometries([
-      paint(new THREE.BoxGeometry(w, h, l), bodyColor),
-      paint(new THREE.BoxGeometry(w * 0.92, h * 0.7, l * 0.2).translate(0, -h * 0.15, -l * 0.5), bodyColor),
-      paint(new THREE.BoxGeometry(w * 0.72, 0.07 * s, 0.16 * s).translate(0, h * 0.5 + 0.04 * s, l * 0.48), TRIM),
-      paint(taperedBox(w * 0.76, 0.38 * s, l * 0.44, 0.7, 0.62).translate(0, h * 0.5 + 0.19 * s, l * 0.02), GLASS),
-      paint(new THREE.BoxGeometry(w * 0.96, 0.16 * s, l * 0.06).translate(0, -h * 0.2, -l * 0.5), TRIM),
+      // Lower body — flat-sided and boxy.
+      paint(new THREE.BoxGeometry(w, 0.28, l), bodyColor),
+      // Cabin — upright, long greenhouse that tapers slightly toward the roof.
+      paint(taperedBox(w * 0.86, 0.3, 1.3, 0.9, 0.9).translate(0, 0.29, 0.25), GLASS),
+      // Body-coloured roof panel so the cabin is not all glass.
+      paint(new THREE.BoxGeometry(w * 0.8, 0.05, 1.06).translate(0, 0.465, 0.27), bodyColor),
+      // Front and rear bumpers.
+      paint(new THREE.BoxGeometry(w, 0.1, 0.14).translate(0, -0.1, -1.05), TRIM),
+      paint(new THREE.BoxGeometry(w, 0.1, 0.14).translate(0, -0.1, 1.05), TRIM),
+      // Sill / rocker strip.
+      paint(new THREE.BoxGeometry(w, 0.06, l * 0.58).translate(0, -0.16, 0), TRIM),
+      // Grille.
+      paint(new THREE.BoxGeometry(w * 0.46, 0.08, 0.05).translate(0, 0.05, -1.13), TRIM),
     ]);
     if (shell === null) {
       throw new Error("vehicle_view: failed to merge shell geometry");
@@ -161,16 +169,15 @@ export class VehicleView {
 
   private buildLights(tuning: VehicleTuning): THREE.Mesh[] {
     const w = tuning.bodySize.x;
-    const h = tuning.bodySize.y;
     const l = tuning.bodySize.z;
     const s = CAR_SCALE;
     const headGeometry = mergeGeometries([
-      new THREE.BoxGeometry(0.3 * s, 0.12 * s, 0.08 * s).translate(w * 0.32, h * 0.12, -l * 0.5),
-      new THREE.BoxGeometry(0.3 * s, 0.12 * s, 0.08 * s).translate(-w * 0.32, h * 0.12, -l * 0.5),
+      new THREE.BoxGeometry(0.3 * s, 0.12 * s, 0.08 * s).translate(w * 0.32, 0.0, -l * 0.49),
+      new THREE.BoxGeometry(0.3 * s, 0.12 * s, 0.08 * s).translate(-w * 0.32, 0.0, -l * 0.49),
     ]);
     const tailGeometry = mergeGeometries([
-      new THREE.BoxGeometry(0.32 * s, 0.1 * s, 0.06 * s).translate(w * 0.3, h * 0.1, l * 0.5),
-      new THREE.BoxGeometry(0.32 * s, 0.1 * s, 0.06 * s).translate(-w * 0.3, h * 0.1, l * 0.5),
+      new THREE.BoxGeometry(0.32 * s, 0.1 * s, 0.06 * s).translate(w * 0.3, 0.03, l * 0.49),
+      new THREE.BoxGeometry(0.32 * s, 0.1 * s, 0.06 * s).translate(-w * 0.3, 0.03, l * 0.49),
     ]);
     if (headGeometry === null || tailGeometry === null) {
       throw new Error("vehicle_view: failed to merge light geometry");
@@ -193,7 +200,6 @@ export class VehicleView {
   /** A roof light bar (red + blue) for police cars; the two halves flash alternately in `sync`. */
   private buildSiren(tuning: VehicleTuning): THREE.Mesh[] {
     const w = tuning.bodySize.x;
-    const h = tuning.bodySize.y;
     const s = CAR_SCALE;
     const geometry = new THREE.BoxGeometry(w * 0.42, 0.13 * s, 0.28 * s);
     const red = new THREE.MeshStandardMaterial({
@@ -210,9 +216,9 @@ export class VehicleView {
     });
     this.sirenMaterials.push(red, blue);
     const left = new THREE.Mesh(geometry, red);
-    left.position.set(-w * 0.26, h * 0.5 + 0.3 * s, 0.05 * s);
+    left.position.set(-w * 0.26, 0.52, 0.1);
     const right = new THREE.Mesh(geometry, blue);
-    right.position.set(w * 0.26, h * 0.5 + 0.3 * s, 0.05 * s);
+    right.position.set(w * 0.26, 0.52, 0.1);
     return [left, right];
   }
 

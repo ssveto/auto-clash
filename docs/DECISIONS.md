@@ -1213,6 +1213,18 @@ Running log of decisions and open issues. Update this at the end of every sessio
   wheels ±0.84 / ±1.40, r 0.358; `car.glb` 2.4 MB, zero materials) by re-importing and rendering it
   in Blender. Output lands in git-ignored `host/content/cars/<id>/`.
 
+- **D127** **The car is now a boxy 1985 hatchback (procedural box kit)** (user request: make the
+  in-game car take the shape of the prepared Yugo GV instead of the generic wedge, "the same way as
+  the current one"). The car is **not** a loaded glb — it stays the procedural, single-mesh,
+  vertex-coloured `VehicleView.buildShell` (`host/src/render/vehicle_view.ts`), with the boxes
+  reshaped: a tall flat-sided body, a long flat hood, an upright cabin with a body-coloured roof
+  panel over the glass, thin front/rear bumpers, a dark sill and a grille, plus repositioned
+  head/tail lights and a roof siren. Proportions come from the measured `car.json` (× `CAR_SCALE`).
+  The glb route (≈24k tris/car, a CC-BY asset and a loader) was rejected: the cost of this kit is
+  negligible — a clean uncapped 4-player arena A/B on the reference iGPU measured **+0.4k tris
+  total, identical 256 draws, 3.0 → 3.1 ms/frame**. Verified by rendering the kit in Blender
+  (side/front/top/3-4) and in the headless host (`npm run bench`).
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);
