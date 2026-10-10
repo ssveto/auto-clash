@@ -38,6 +38,7 @@ import { HazardView } from "./render/hazard_view";
 import { ItemView } from "./render/item_view";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { playerState, RacingHud, type HudTrackPath } from "./ui/hud";
+import { HandlingTunePanel } from "./ui/handling_tune";
 import { Lobby, type LobbyPlayer } from "./ui/lobby";
 import { Menu } from "./ui/menu";
 // Rapier's wasm init is cached: retrying after a failed start must not re-initialize it.
@@ -214,6 +215,9 @@ async function startGame(config: HostConfig): Promise<void> {
   applyTextureQuality(scene, renderer.renderer.capabilities.getMaxAnisotropy());
   const router = new InputRouter();
 
+  // One shared tuning object for every car: the `?tune=1` panel mutates it live (D131).
+  const tuning = defaultTuning();
+
   const phoneBySlot: PhoneInputSource[] = [];
   const phoneByPlayer = new Map<string, PhoneInputSource>();
   const vehicles: Vehicle[] = [];
@@ -236,10 +240,10 @@ async function startGame(config: HostConfig): Promise<void> {
     router.addPlayer(source);
 
     const spawn = spawnPoints[i % spawnPoints.length];
-    const vehicle = new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
+    const vehicle = new Vehicle(world, tuning, spawn.position, (spawn.yawDeg * Math.PI) / 180);
     const view = new VehicleView(
       vehicle,
-      defaultTuning(),
+      tuning,
       PLAYER_COLORS[i % PLAYER_COLORS.length]
     );
     view.addTo(scene);
@@ -263,10 +267,10 @@ async function startGame(config: HostConfig): Promise<void> {
     for (let i = 0; i < aiCount; i += 1) {
       const slot = humanCount + i;
       const spawn = spawnPoints[slot % spawnPoints.length];
-      const vehicle = new Vehicle(world, defaultTuning(), spawn.position, (spawn.yawDeg * Math.PI) / 180);
+      const vehicle = new Vehicle(world, tuning, spawn.position, (spawn.yawDeg * Math.PI) / 180);
       const view = new VehicleView(
         vehicle,
-        defaultTuning(),
+        tuning,
         PLAYER_COLORS[slot % PLAYER_COLORS.length]
       );
       view.addTo(scene);
@@ -295,11 +299,11 @@ async function startGame(config: HostConfig): Promise<void> {
     for (let i = 0; i < copCount; i += 1) {
       const cop = new Vehicle(
         world,
-        defaultTuning(),
+        tuning,
         { x: anchor.x, y: baseY + 0.5, z: anchor.z },
         0
       );
-      const view = new VehicleView(cop, defaultTuning(), POLICE_COLOR, { siren: true });
+      const view = new VehicleView(cop, tuning, POLICE_COLOR, { siren: true });
       view.addTo(scene);
       view.setVisible(false);
       cop.setEnabled(false);
@@ -321,6 +325,10 @@ async function startGame(config: HostConfig): Promise<void> {
   });
   if (config.debug) {
     document.body.classList.add("debug");
+  }
+  if (config.tune) {
+    // Live handling sliders (`?tune=1`). Mutates the shared `tuning` object every physics step reads.
+    new HandlingTunePanel(tuning, defaultTuning());
   }
   const playerIdBySlot: Array<string | undefined> = [];
   const playerNameBySlot: Array<string | undefined> = [];

@@ -1,0 +1,131 @@
+# TUNING — live steering & handling sliders
+
+AUTO: Clash ships **two dev-only slider panels** for dialling in the driving feel without editing
+code or rebuilding:
+
+| Panel | Where it runs | What it tunes | Enable with |
+|---|---|---|---|
+| **Controller (tilt)** | the phone | how tilt maps to the `steer` command | `?tune=1` (add `&tune=1` if the URL already has params) |
+| **Host (car)** | the desktop/browser host | the car's physical handling (steer/brake grip) | `?tune=1` |
+
+Both panels **persist to `localStorage`** so a setting survives a reload. Nothing is sent over the
+network: the phone tunes how it *builds* `steer`, the host tunes what the car *does* with it. They
+stack — a phone input passes through both.
+
+> Both panels are **dev tools**: they only appear when you pass `?tune=1`, and normal play (the
+> menu, the HUD, phones) is unaffected.
+
+---
+
+## 1. Controller panel — phone tilt feel
+
+**How to open (on the phone):**
+
+1. Open the controller with the tune flag, e.g.
+   `https://<host>:8443/?room=ABCDE&tune=1` (or `https://<host>:8443/?tune=1`).
+2. Tap **Enable tilt** → **Calibrate** (hold the phone where you like to hold it).
+3. A **Tune** pill appears in the top bar — tap it to open the bottom sheet.
+4. Adjust the sliders and watch the **live steer meter** update as you tilt. Close the sheet and
+   drive.
+
+Values live in `localStorage` under **`autoclash.tilt-tune`**. `Reset defaults` restores the
+baked values. When you land on values you like, bake them into `DEFAULT_TILT_TUNING` in
+`controller/src/motion.ts` and run `cd controller && npm run build`.
+
+### Knobs
+
+| Knob | Default | Range | Raise it → | Lower it → |
+|---|---|---|---|---|
+| **Max tilt (°)** | `30` | 15–60 | You must tilt *further* to reach full input — **calmer, easier to hold a line** | Full input arrives with a small tilt — **twitchy, very sensitive** |
+| **Max steer** | `0.9` | 0.3–1.0 | Full tilt commands *more* of the car's steering lock — **sharper, more turn** | Tilt can never ask for full lock — **gentle ceiling, harder to overdo** |
+| **Deadzone** | `0.04` | 0–0.15 | Small tilts near centre are ignored — **steadier on a straight, less jitter** | Even tiny tilts steer — **very responsive but nervous** |
+| **Response** | `9` | 2–20 | The output chases your tilt faster — **snappier, but twitchier** | Slower low-pass — **smooth and calm, a touch of lag** |
+| **Curve** | `1.5` | 1.0–2.5 | `1.0` is linear; higher makes *small* tilts produce *very* little steering and only big tilts bite — **soft centre, progressive, the main anti-twitch lever** | Toward linear/aggressive at small tilts |
+
+**Reading the pipeline:** tilt (deg, zeroed by Calibrate) → divided by `Max tilt` → deadzone →
+`pow(|v|, Curve)` → × `Max steer` → low-pass with `Response` → the `steer` sent to the host.
+
+**Suggested starting points**
+- *"Overdoes it, hard to control"*: Max tilt `40–45`, Max steer `0.7`, Curve `2.0`, Response `6`.
+- *"Too slow to react"*: lower Max tilt (`22–25`) and/or raise Response (`12–16`).
+
+---
+
+## 2. Host panel — car handling
+
+**How to open (in the browser):**
+
+1. Load the host with the tune flag, e.g.
+   `https://<host>:8443/game/?start=1&local=1&tune=1`.
+   (Any `/game/` URL works — `?tune=1` is enough. Without `?start=1` you go through the menu as
+   usual.)
+2. A **Tune** pill appears bottom-left. Click it, or press the **`` ` ``** (backquote/tilde) key,
+   to open the sheet.
+3. Drag a slider — the change applies **live, on the next physics step**, to **every car**
+   (players, AI rivals and police). No restart needed.
+4. `Reset defaults` restores the baked values; `Copy values` copies the current set (`key=value …`)
+   so you can paste it to bake in later.
+
+Values live in `localStorage` under **`autoclash.handling-tune`**. Bake chosen values into
+`defaultTuning()` in `host/src/physics/vehicle_tuning.ts` and run `cd host && npm run build`.
+
+> **Scope:** these are *host-side physics*, so they affect **keyboard, gamepad, phone and AI
+> equally**. AI *planning* (braking points) uses its own `ai_driver.ts` config, so a big
+> `maxLateralG` change can make AI corner more conservatively than the car can.
+
+### Knobs
+
+| Knob | Default | Range | Raise it → | Lower it → |
+|---|---|---|---|---|
+| **Brake yaw cut** | `0.15` | 0–0.40 | Braking suppresses the turn rate more — **stays planted/understeers when you brake into a corner** | Braking stops costing you cornering — **brake-to-steer bites hard** (`0` = no penalty at all) |
+| **Steer response** | `16` | 4–24 | The steering angle reaches your input faster — **snappier turn-in** | Steering builds slowly — **lazy, smooth, less instant** |
+| **Steer min (°)** | `8` | 3–16 | More steering authority at high speed (sets the floor under the speed-scaled lock) — **high-speed corners respond** | Less lock at speed — **stable/easy on fast straights, slow to turn** |
+| **Steer max (°)** | `32` | 20–45 | More low-speed lock — **tighter hairpins, twitchy at low speed** | Less low-speed lock — **calm at parking speeds, wider turns** |
+| **Max lateral G** | `1.9` | 1.4–2.4 | The car is allowed to corner harder (raises both the steering lock and the yaw-rate cap) — **more grip-limited turn-in** | Grippier-feeling but the car plows earlier — **safe, understeery** |
+| **Steer friction reserve** | `0.40` | 0–0.60 | Brake/engine force is held back more while steering — **less braking mid-corner, more lateral grip** | Brakes bite harder while turning — **stronger trail-braking, easier to overload the tyres** |
+| **Yaw damping** | `550` | 200–2200 | Rotation is damped more — **settles fast, very stable, less lively** | The car rotates freely — **lively, quicker to change direction, more spin-prone** |
+| **Tyre grip** | `1.9` | 1.2–2.6 | More mechanical grip front **and** rear — **more cornering + braking, but rollover risk** (see D093) | Slippery — **slides easily, good for drifting, slower** |
+| **Brake force (N)** | `24000` | 12000–36000 | Shorter stopping distances | Longer stops, more coasting |
+
+**How they combine for "steering while braking":** the nose can't rotate faster than
+`Max lateral G · g / v`, and **Brake yaw cut** lowers that ceiling while the brake is held. So the
+responsiveness you feel when you brake-and-turn is mainly **Brake yaw cut** (brake-specific) and
+**Max lateral G** (overall), with **Steer response** setting how fast the turn-in arrives and
+**Steer min/max** setting how much angle you can ask for.
+
+**Suggested starting points**
+- *"Brake-to-steer should react more"*: Brake yaw cut `0–0.1`, Steer response `18–22`, Steer min
+  `10–12`.
+- *"Too darty / spins when I brake"*: Brake yaw cut `0.2–0.3`, Yaw damping `800–1100`, Tyre grip
+  back to `1.9`.
+
+---
+
+## 3. Baking values in (making them permanent)
+
+The sliders are for finding values; the code holds the defaults.
+
+- **Phone:** edit `DEFAULT_TILT_TUNING` in `controller/src/motion.ts`, then
+  `cd controller && npm run build`.
+- **Host:** edit `defaultTuning()` in `host/src/physics/vehicle_tuning.ts`, then
+  `cd host && npm run build`. Keep the values sane — several are covered by regression tests in
+  `host/test/dynamics.test.ts` (e.g. braking distance, "still steers while braking", "braking into
+  a turn stays planted"). Run `cd host && npm test` after changing them.
+
+To clear a saved tune without touching code, run this in the browser console and reload:
+`localStorage.removeItem("autoclash.handling-tune")` (host) or
+`localStorage.removeItem("autoclash.tilt-tune")` (phone).
+
+---
+
+## 4. Where the values are defined (quick index)
+
+| Value | File | Symbol |
+|---|---|---|
+| Phone tilt knobs | `controller/src/motion.ts` | `DEFAULT_TILT_TUNING` |
+| Phone panel ranges | `controller/src/tune.ts` | `SLIDERS` |
+| Host handling knobs | `host/src/physics/vehicle_tuning.ts` | `defaultTuning()` |
+| Host panel ranges | `host/src/ui/handling_tune.ts` | `KNOBS` |
+| Steering lock + response | `host/src/physics/vehicle.ts` | `updateSteering()` |
+| Braking yaw cap | `host/src/physics/vehicle.ts` | `applyYawGripLimit()` |
+| Tyre friction circle | `host/src/physics/tyre.ts` | `clampLongitudinal()` |

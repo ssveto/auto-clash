@@ -193,9 +193,9 @@ export function defaultTuning(): VehicleTuning {
     reverseThreshold: 0.5,
 
     maxSteerDeg: 32,
-    steerResponse: 12,
+    steerResponse: 16,
     maxLateralG: 1.9,
-    brakeYawCut: 0.3,
-    steerMinDeg: 6,
+    brakeYawCut: 0.15,
+    steerMinDeg: 8,
   };
 }

@@ -19,7 +19,8 @@ converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
   connection/frame caps, a 10 s idle eviction and an origin-checked `/ws` (`docs/PROTOCOL.md` §5.1),
   tests, and an HTTP/HTTPS static server (dotfile/symlink-safe, CSP headers) serving controller
   (`/`), host (`/game/`) and `/ws`.
-- `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect.
+- `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect. The tilt feel is
+  tunable live with `?tune=1` (sliders) — see `docs/TUNING.md`.
 - `tools/nfs/` — CLI subcommand stubs (deferred).
 - `tools/osm/` — OSM → `CONTENT_FORMAT.md` converter (stdlib-only). `fetch` (Overpass),
   `inspect`, `preview` (route GeoJSON), `build` (→ `track.glb`/`track_collision.glb`/
@@ -57,7 +58,8 @@ curated tracks remain.
 - `docs/DEPLOY.md` — LAN serving (relay serves `/`, `/game/`, `/ws`).
 - `docs/HTTPS.md` — TLS/mkcert and phone CA trust.
 - `docs/BENCH.md` — perf measurement rig and the host budget (thresholds).
-- `docs/DECISIONS.md` — decision log (D001–D117).
+- `docs/TUNING.md` — the live phone/host steering-tuning sliders and every knob they expose.
+- `docs/DECISIONS.md` — decision log (D001–D131).
 - `docs/nfs-godot-plan.txt` — original draft plan, **historical**; superseded by `PLAN.md`.
 
 **Contract rule:** the docs are the contract. If a change needs something not described,
@@ -96,7 +98,8 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   **main menu** first. `?start=1` skips the menu and boots directly (the bench uses this).
   Add `?local=1` for keyboard. Params: `?players=1..4`, `?scale=0..2`, `?track=<id>`,
   `?mode=race|combat|pursuit`, `?relay=host:port`, `?camDist` / `?camHeight` / `?camFov` /
-  `?camSpeedFov` (chase camera).
+  `?camSpeedFov` (chase camera), `?tune=1` (live handling sliders — `docs/TUNING.md`). The
+  **controller** page has its own `?tune=1` for the phone tilt feel; see `docs/TUNING.md` for both.
 - The menu lists tracks from `content/manifest.json` (CONTENT_FORMAT.md §2). Regenerate it after
   building tracks: `cd tools/osm && python -m osmconv manifest --dir ../../host/content`.
   A missing/invalid manifest degrades to the arena only — never a crash. The menu's **layout
@@ -112,6 +115,14 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   **Hazards** (`gameplay/obstacles.ts`, on by default, `?hazards=0`) are seeded cone/construction
   spots that only appear once the leader is within 150 m, then get a fixed Rapier collider +
   `render/hazard_view.ts` instanced draw. Params: `?ai=0..3`, `?hazards=0`.
+- **Live handling tuning (D131):** `?tune=1` adds a bottom-left **Tune** pill (or `` ` ``) opening
+  sliders for the car's steering/braking physics. It works because `main.ts` builds **one shared
+  `VehicleTuning`** (`defaultTuning()`) passed to every car, and the panel (`ui/handling_tune.ts`)
+  **mutates that object live** — the vehicle reads it each step, so no restart. Values persist in
+  `localStorage` (`autoclash.handling-tune`), range-clamped. Baked defaults live in
+  `defaultTuning()`; D131 set `brakeYawCut` 0.3→**0.15**, `steerResponse` 12→**16**,
+  `steerMinDeg` 6→**8** (superseding D093/D096's planted-under-braking feel). The phone's own
+  tilt panel (`?tune=1` on the controller) shares the same doc: **`docs/TUNING.md`**.
 - **AI + pursuit state machine (D124):** `gameplay/ai_driver.ts` is a pure-pursuit controller with a
   **speed-scaled look-ahead**, a **grip-limited corner speed** (sharpest radius over an arc →
   `sqrt(maxLateralG·g·R)`), **separation** steering, **stuck reverse-recovery**, open/closed paths,

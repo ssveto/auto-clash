@@ -1263,6 +1263,28 @@ Running log of decisions and open issues. Update this at the end of every sessio
   Once the user lands on final values, the plan is to fold them into `DEFAULT_TILT_TUNING` (superseding
   the D119 numbers) and keep the panel. Keyboard/overall (host-side) tuning remains future work.
 
+- **D131** **Live host handling-tuning panel + balanced braking-steer defaults** (user: "steering
+  while braking" felt unresponsive; "make the balanced values baked in, also create the sliders …
+  so I can further optimize", plus a reference doc). **(1) Balanced defaults** in
+  `host/src/physics/vehicle_tuning.ts`: `brakeYawCut` 0.3 → **0.15**, `steerResponse` 12 → **16**,
+  `steerMinDeg` 6 → **8**. The yaw-grip governor (`vehicle.ts:applyYawGripLimit`) lowers the
+  turn-rate ceiling by `brakeYawCut` while braking, so 0.3 made brake-to-steer feel dead; halving it
+  keeps a modest "planted" feel while freeing cornering, and the other two sharpen turn-in and
+  high-speed authority. `maxLateralG`/grip left at 1.9 to avoid the D093 rollover trade-off.
+  Measured: `dynamics` brake-into-turn @100 km/h slip 3.6° → 5.2° (still < 12°), brake+steer yaw
+  1.89 → 1.92 rad/s; **all 147 host tests pass with no threshold changes**. **(2) Live sliders**:
+  new `host/src/ui/handling_tune.ts` (`HandlingTunePanel`) mutates the **shared** `VehicleTuning` —
+  `main.ts` now builds one `defaultTuning()` object passed to every `Vehicle`/`VehicleView` (was one
+  per car) — so a slider edit applies on the **next physics step, live, to all cars**. Gated by
+  `?tune=1` (`config.tune`); toggled by a bottom-left pill or the backtick key; persists to
+  `localStorage` (`autoclash.handling-tune`, range-clamped) with **Reset** + **Copy values**. Nine
+  knobs: `brakeYawCut`, `steerResponse`, `steerMinDeg`, `maxSteerDeg`, `maxLateralG`,
+  `steerFrictionReserve`, `yawDamping`, `grip` (sets front+rear), `brakeForce`. CSS in
+  `host/index.html`. **(3) Docs:** new **`docs/TUNING.md`** documents *both* panels (host `?tune=1`
+  and phone `&tune=1`) — how to enable each and a raise/lower explanation of **every** knob; linked
+  from `AGENTS.md` (sources of truth, controller entry, host params + gotchas). No protocol change.
+  Verified: `npm run typecheck && npm test` (147) `&& npm run build`.
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);

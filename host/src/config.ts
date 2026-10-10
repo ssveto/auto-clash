@@ -44,6 +44,8 @@ export interface HostConfig {
   adaptive: boolean;
   /** Show the frame-stats debug readout (set by `?debug=1`). */
   debug: boolean;
+  /** Show the live handling-tuning sliders (set by `?tune=1`). */
+  tune: boolean;
   /** Relay WebSocket URL. Empty = derive from the page origin on web, or local-only. */
   networkUrl: string;
   /** Public origin phones should open for the QR/link (e.g. a tunnel URL). Empty = page origin. */
@@ -77,6 +79,7 @@ export function defaultConfig(): HostConfig {
     adaptive: true,
     gameMode: "race",
     debug: false,
+    tune: false,
     networkUrl: "",
     joinOrigin: "",
     forceLocal: false,
@@ -128,6 +131,7 @@ export function configFromLocation(): HostConfig {
   }
   config.adaptive = params.get("adaptive") !== "0";
   config.debug = params.get("debug") === "1";
+  config.tune = params.get("tune") === "1";
   const relay = params.get("relay");
   if (relay !== null && relay !== "") {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
