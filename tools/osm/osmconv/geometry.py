@@ -380,6 +380,36 @@ def nearest_on_polyline(
     return best
 
 
+def forward_tangent(
+    anchor: tuple[float, float],
+    polyline: list[tuple[float, float]],
+    distance: float = 15.0,
+) -> tuple[float, float]:
+    """Unit direction of `polyline` a short `distance` ahead of the nearest point to `anchor`.
+
+    This is the local **tangent** of the road. Spawn headings use it instead of the chord from the
+    start/finish gate to the *next checkpoint* (~150 m ahead): that chord cuts the corner, so the
+    grid started angled off the start line. Falls back to the first segment when degenerate."""
+    if len(polyline) < 2:
+        return (0.0, -1.0)
+    n = len(polyline)
+    index = min(range(n), key=lambda i: _dist(polyline[i], anchor))
+    remaining = max(1.0, distance)
+    i = index
+    for _ in range(n):
+        a = polyline[i]
+        b = polyline[(i + 1) % n]
+        segment = _dist(a, b)
+        if segment >= remaining and segment > 1e-6:
+            return ((b[0] - a[0]) / segment, (b[1] - a[1]) / segment)
+        remaining -= segment
+        i = (i + 1) % n
+    a = polyline[index]
+    b = polyline[(index + 1) % n]
+    segment = _dist(a, b) or 1.0
+    return ((b[0] - a[0]) / segment, (b[1] - a[1]) / segment)
+
+
 def _first_arc(points: list[tuple[float, float]], length: float) -> list[tuple[float, float]]:
     if len(points) < 2:
         return list(points)

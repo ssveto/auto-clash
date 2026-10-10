@@ -1179,6 +1179,23 @@ Running log of decisions and open issues. Update this at the end of every sessio
   **deploy-and-engage** real-track check; `vehicle` gained a `setEnabled`/`placeAt` pool sanity test.
   **143 host tests**; `npm run typecheck`, `npm test`, `npm run build` pass.
 
+- **D125** **Start-line spawn heading fixed: use the road tangent, not the checkpoint chord** (user
+  report: "when the race starts the car is never exactly on the line, always turned to the left").
+  Root cause was in the OSM converter (`tools/osm/osmconv/build.py: _metadata`): the spawn
+  `yawDeg` was computed from the **chord from the start/finish gate to the next checkpoint**
+  (`gates[1] - gates[0]`), and checkpoints are resampled ~150 m apart (`checkpoint_spacing_m`). On
+  any circuit whose first 150 m bends, that chord **cuts the corner**, so the whole grid spawned
+  angled off the start line (leaning left on most layouts; up to ~54° on Monaco). The grid was
+  otherwise placed correctly. Fix: a new `geometry.forward_tangent(anchor, polyline, 15 m)` returns
+  the **local centreline tangent** at the start, and `_metadata` uses it for both the spawn yaw and
+  the grid's lateral `right` vector. (The checkpoint `yawDeg`s stay chord-based, matching
+  `race/race.ts`, which derives each gate's forward from consecutive checkpoint positions and
+  ignores the field.) Verified by rebuilding all 15 tracks and screenshotting the host: the car now
+  sits on the start/finish line pointing straight down the road (Brands/Suzuka/Monaco/…). New
+  `test_synthetic` assertion pins the spawn yaw to the centreline tangent (40 converter tests pass).
+  Content is git-ignored, so the rebuilt `host/content/*` is not committed. **No host change** —
+  the converter owns the conversion (hard constraint).
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);

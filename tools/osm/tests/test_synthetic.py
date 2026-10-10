@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import struct
 import tempfile
@@ -129,6 +130,32 @@ class TestSyntheticBuild(unittest.TestCase):
             self.assertGreaterEqual(len(meta["checkpoints"]), 2)
             self.assertTrue(meta["aiPath"]["closed"])
             self.assertGreater(stats["length_m"], 100)
+
+            # The grid points along the road: the spawn heading must be the local centreline
+            # tangent, not the chord to the next (far) checkpoint, which cut corners and left the
+            # car angled off the start line. Walk ~15 m forward from the spawn to match the
+            # converter's tangent.
+            points = meta["aiPath"]["points"]
+            spawn = meta["spawnPoints"][0]
+            best = min(
+                range(len(points)),
+                key=lambda i: (points[i]["pos"][0] - spawn["pos"][0]) ** 2
+                + (points[i]["pos"][2] - spawn["pos"][2]) ** 2,
+            )
+            remaining = 15.0
+            index = best
+            tangent = 0.0
+            for _ in range(len(points)):
+                a = points[index]["pos"]
+                b = points[(index + 1) % len(points)]["pos"]
+                segment = math.hypot(b[0] - a[0], b[2] - a[2])
+                if segment >= remaining and segment > 1e-6:
+                    tangent = math.degrees(math.atan2(-(b[0] - a[0]), -(b[2] - a[2])))
+                    break
+                remaining -= segment
+                index = (index + 1) % len(points)
+            off = (spawn["yawDeg"] - tangent + 180.0) % 360.0 - 180.0
+            self.assertLess(abs(off), 5.0, f"spawn yaw {spawn['yawDeg']} vs tangent {tangent:.1f}")
 
     def test_building_materials_are_baked_into_track_glb(self) -> None:
         payload, way_ids = _synthetic()

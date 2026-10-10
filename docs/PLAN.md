@@ -328,6 +328,9 @@ TLS_CERT=./cert.pem TLS_KEY=./cert-key.pem PORT=8443 npm start   # or plain npm 
 - **Buildings are kept off the racing line** (`building_road_clearance_m`, D071): a footprint that
   covers the road (or comes within road-half + margin) is dropped, so no OSM/Overture building is
   extruded over the start straight.
+- **Spawn headings are the local road tangent**, not the chord to the next checkpoint (D125): the
+  start/finish grid must point down the road, so `_metadata` uses `forward_tangent(start, points)`
+  (a ~15 m walk). The old checkpoint chord cut corners and angled the grid off the start line.
 - **Car forward is −Z.** The custom vehicle applies forces directly (no Rapier controller), so the
   engine/steering sign lives in `host/src/physics/vehicle.ts` and is regression-tested
   (`throttle drives forward (-Z) and steer +1 turns right`) — don't flip it.

@@ -14,6 +14,7 @@ from .geometry import (
     buildings_visual,
     curbs_mesh,
     dedupe,
+    forward_tangent,
     ground_mesh,
     markings_mesh,
     nearest_on_polyline,
@@ -343,10 +344,12 @@ def _metadata(
         gate_yaws.append(yaw_deg((gates[index][0] - previous[0], gates[index][1] - previous[1])))
 
     start = gates[0]
-    spawn_direction = (gates[1][0] - gates[0][0], gates[1][1] - gates[0][1])
+    # Spawn heading = the local road **tangent** at the start line. The old code used the chord to
+    # the next checkpoint (~150 m ahead), which cuts the corner and left the whole grid angled off
+    # the start line (leaning left on most circuits).
+    spawn_direction = forward_tangent(start, points, 15.0)
     spawn_yaw = yaw_deg(spawn_direction)
-    length = (spawn_direction[0] ** 2 + spawn_direction[1] ** 2) ** 0.5 or 1.0
-    right = (-spawn_direction[1] / length, spawn_direction[0] / length)
+    right = (-spawn_direction[1], spawn_direction[0])
 
     spawn_points = []
     for offset in (-1.5, -0.5, 0.5, 1.5):

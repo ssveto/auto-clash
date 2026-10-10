@@ -130,7 +130,7 @@ writes a red/white striped barrier wall down both sides of the centreline when `
 
 | Field | Rules |
 |---|---|
-| `spawnPoints` | at least 4, index = player `slot`; `yawDeg` rotation about Y, 0 faces -Z |
+| `spawnPoints` | at least 4, index = player `slot`; `yawDeg` rotation about Y, 0 faces -Z. It is the car's **heading along the track at the start line** (the local centreline tangent), so grid cars sit on the line pointing down the road |
 | `checkpoints` | ordered; index 0 is the start/finish line; `width` in metres across the road |
 | `aiPath` | ordered centreline for AI; `speedHint` in m/s is optional |
 | `policeSpawns` | optional |

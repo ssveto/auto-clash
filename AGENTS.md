@@ -33,7 +33,9 @@ converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
   **Overture Maps** bbox GeoJSON (`buildings_geojson`) instead of OSM. `fetch --roads-only` keeps
   Overpass light when buildings come from Overture; `genroute` generates a twisty loop from the
   road graph; `raceway` (real circuits) is drivable and `route_raceway` auto-detects a permanent
-  circuit's loop. Tests: `python -m unittest discover -s tests`.
+  circuit's loop. Spawn headings in `track.json` are the **local road tangent** at the start line
+  (`forward_tangent`), so the grid sits on the line pointing down the road — not the chord to the
+  next checkpoint (which cut corners, D125). Tests: `python -m unittest discover -s tests`.
   Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
