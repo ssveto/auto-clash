@@ -1,17 +1,15 @@
 /**
- * Random track hazards (traffic cones / construction barriers). Pure and engine-free, so it is
- * Node-tested (`host/test/obstacles.test.ts`).
+ * Random track hazards — a single **construction site** kind: a chevron barricade with a cone
+ * triangle and a beacon (see `render/hazard_view.ts`). Pure and engine-free, so it is Node-tested
+ * (`host/test/obstacles.test.ts`).
  *
  * Hazards are placed along the track's centreline at session start (seeded, so every player sees
  * the same ones), but they only **appear** once the leading car is within `leadVisibleM` — always
  * far enough to spot and dodge. A car that overlaps an active hazard produces a hit event; the host
  * turns that into a physical nudge, a dust puff and a phone buzz. Colliders are the host's job.
  */
-export type HazardType = "cone" | "construction";
-
 export interface Hazard {
   id: number;
-  type: HazardType;
   x: number;
   z: number;
   /** Ground height (m) at the spot, sampled from the track centreline. */
@@ -40,7 +38,6 @@ export function defaultHazardConfig(): HazardConfig {
 
 export interface HazardSpawn {
   id: number;
-  type: HazardType;
   x: number;
   y: number;
   z: number;
@@ -50,7 +47,6 @@ export interface HazardSpawn {
 export interface HazardHit {
   player: number;
   id: number;
-  type: HazardType;
 }
 
 export interface HazardSpot {
@@ -60,7 +56,6 @@ export interface HazardSpot {
   /** Road heading (rad) at the spot. */
   yaw: number;
   arc: number;
-  type: HazardType;
   radius: number;
 }
 
@@ -77,9 +72,9 @@ export function mulberry32(seed: number): () => number {
 }
 
 /**
- * Place hazard spots evenly by arc length along the centreline, alternating sides and picking the
- * type from the PRNG. A spot is skipped with probability `skipChance` so the field is not a
- * metronome. Pure; `[]` for a degenerate path.
+ * Place hazard spots evenly by arc length along the centreline, alternating sides. A spot is
+ * skipped with probability `skipChance` so the field is not a metronome. Pure; `[]` for a degenerate
+ * path.
  */
 export function hazardSpotsFromPath(
   path: { closed: boolean; points: Array<{ x: number; z: number; y?: number }> },
@@ -132,15 +127,13 @@ export function hazardSpotsFromPath(
     const rx = -dz;
     const rz = dx;
     const side = spots.length % 2 === 0 ? 1 : -1;
-    const construction = rng() < 0.3;
     spots.push({
       x: cx + rx * lateral * side,
       y: cy,
       z: cz + rz * lateral * side,
       yaw: Math.atan2(dx, dz),
       arc: target,
-      type: construction ? "construction" : "cone",
-      radius: construction ? 0.8 : 0.45,
+      radius: 1.0,
     });
   }
   return spots;
@@ -158,7 +151,6 @@ export class Obstacles {
     this.trackLength = Math.max(1, trackLength);
     this.list = spots.map((spot, index) => ({
       id: index,
-      type: spot.type,
       x: spot.x,
       y: spot.y,
       z: spot.z,
@@ -195,7 +187,6 @@ export class Obstacles {
         hazard.active = true;
         spawns.push({
           id: hazard.id,
-          type: hazard.type,
           x: hazard.x,
           y: hazard.y,
           z: hazard.z,
@@ -216,7 +207,7 @@ export class Obstacles {
           continue;
         }
         this.hitCooldown[player] = this.config.hitCooldownSeconds;
-        hits.push({ player, id: hazard.id, type: hazard.type });
+        hits.push({ player, id: hazard.id });
         break;
       }
     }

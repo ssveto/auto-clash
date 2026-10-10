@@ -1,24 +1,33 @@
 /**
- * Visuals for random track hazards: clusters of three traffic cones (one instanced mesh) and
- * chevron-striped construction barricades (one instanced mesh). Instancing keeps the whole hazard
- * system to two draw calls, which matters for the split-screen budget. Only hazards the host has
- * marked `active` (appeared) are drawn, and each is grounded at the hazard's own height + turned to
- * face down the road (both from the gameplay state).
+ * Visuals for track hazards: one **construction site** per spot — a chevron-striped barricade with
+ * a cone triangle in front and an amber beacon on top. Every hazard is the same combined site (no
+ * separate kinds), so the whole field is a single instanced mesh = one draw call, which matters for
+ * the split-screen budget. Only hazards the host has marked `active` (appeared) are drawn, and each
+ * is grounded at the hazard's own height + turned to face down the road (both from gameplay state).
  *
- * Everything is sized to the half-scale car (`CAR_SCALE`), so it reads at the right proportion in
- * the chase view.
+ * The site is sized to read clearly from the ~150 m reveal distance (a ~1.9 m wide, ~1 m tall
+ * silhouette) rather than to the half-scale car, and the beacon + warm emissive help it pop against
+ * the tarmac. `HAZARD_FOOTPRINT` is exported so `main.ts` builds a matching collider.
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Hazard } from "../gameplay/obstacles";
 
-/** Three cones per spot, laid out in a triangle (local x = lateral, z = along the road). */
+/** Half-extents (m) of the site's collision box, matching the geometry below. */
+export const HAZARD_FOOTPRINT = { halfWidth: 0.95, halfDepth: 1.0, halfHeight: 0.5 } as const;
+
+/** Cone triangle laid out on the approach side (local x = lateral, z = along the road, −Z = front). */
 const CONE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
-  [0, 0.24],
-  [-0.2, -0.12],
-  [0.2, -0.12],
+  [0, -0.8],
+  [-0.42, -0.45],
+  [0.42, -0.45],
 ];
+
+const CONE_HEIGHT = 0.58;
+const CONE_RADIUS = 0.24;
+const BOARD_Z = 0.3;
+const BOARD_TOP = 0.85;
 
 /** Paint every vertex of a geometry a flat colour (so parts merge into one vertex-coloured mesh). */
 function colorize(geometry: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
@@ -34,135 +43,93 @@ function colorize(geometry: THREE.BufferGeometry, color: number): THREE.BufferGe
   return geometry;
 }
 
-/** A cone + its square base, base resting on y = 0. */
-function buildConeGeometry(): THREE.BufferGeometry {
-  const cone = new THREE.ConeGeometry(0.18, 0.4, 12);
-  cone.translate(0, 0.2, 0);
-  colorize(cone, 0xff7a1a);
-  const base = new THREE.BoxGeometry(0.32, 0.05, 0.32);
-  base.translate(0, 0.025, 0);
-  colorize(base, 0x2b2b2b);
-  const merged = mergeGeometries([cone, base]);
-  if (merged === null) {
-    throw new Error("hazard_view: failed to merge cone geometry");
-  }
-  return merged;
+function box(
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  color: number
+): THREE.BufferGeometry {
+  return colorize(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
 }
 
-/** A red/white striped board on two grey legs, base resting on y = 0. */
-function buildBarricadeGeometry(): THREE.BufferGeometry {
+/** The whole site: striped barricade + legs, a cone triangle in front, and a beacon on top. */
+export function buildSiteGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const slatCount = 9;
-  const boardWidth = 1.15;
+
+  // Chevron-striped board (alternating red / white vertical slats).
+  const boardWidth = 1.7;
+  const slatCount = 11;
   const slat = boardWidth / slatCount;
   for (let i = 0; i < slatCount; i += 1) {
     const x = -boardWidth / 2 + slat * (i + 0.5);
-    const panel = new THREE.BoxGeometry(slat * 0.98, 0.32, 0.08);
-    panel.translate(x, 0.4, 0);
-    colorize(panel, i % 2 === 0 ? 0xd23b2e : 0xf2efe6);
-    parts.push(panel);
+    parts.push(box(slat * 0.96, 0.46, 0.1, x, 0.62, BOARD_Z, i % 2 === 0 ? 0xd23b2e : 0xf2efe6));
   }
-  for (const lx of [-0.5, 0.5]) {
-    const leg = new THREE.BoxGeometry(0.07, 0.44, 0.07);
-    leg.translate(lx, 0.22, 0);
-    colorize(leg, 0x565b60);
-    parts.push(leg);
-    const foot = new THREE.BoxGeometry(0.16, 0.06, 0.3);
-    foot.translate(lx, 0.03, 0);
-    colorize(foot, 0x565b60);
-    parts.push(foot);
+
+  // Legs and feet.
+  for (const lx of [-0.78, 0.78]) {
+    parts.push(box(0.09, 0.62, 0.09, lx, 0.31, BOARD_Z, 0x565b60));
+    parts.push(box(0.2, 0.07, 0.42, lx, 0.035, BOARD_Z, 0x565b60));
   }
+
+  // Cone triangle on the approach side, each with a square base.
+  for (const [ox, oz] of CONE_OFFSETS) {
+    const cone = new THREE.ConeGeometry(CONE_RADIUS, CONE_HEIGHT, 14);
+    cone.translate(ox, CONE_HEIGHT / 2, oz);
+    parts.push(colorize(cone, 0xff7a1a));
+    parts.push(box(CONE_RADIUS * 2.1, 0.06, CONE_RADIUS * 2.1, ox, 0.03, oz, 0x2b2b2b));
+  }
+
+  // Amber beacon on top of the board — the main thing seen from far away.
+  parts.push(box(0.2, 0.2, 0.2, 0, BOARD_TOP + 0.08, BOARD_Z, 0xffcc33));
+
   const merged = mergeGeometries(parts);
   if (merged === null) {
-    throw new Error("hazard_view: failed to merge barricade geometry");
+    throw new Error("hazard_view: failed to merge construction-site geometry");
   }
   return merged;
 }
 
 export class HazardView {
-  private readonly cones: THREE.InstancedMesh;
-  private readonly barriers: THREE.InstancedMesh;
+  private readonly sites: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene, coneCount: number, barrierCount: number) {
-    const coneMaterial = new THREE.MeshStandardMaterial({
+  constructor(scene: THREE.Scene, count: number) {
+    const material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      emissive: 0x5a2200,
-      emissiveIntensity: 0.3,
-      roughness: 0.6,
-    });
-    this.cones = new THREE.InstancedMesh(
-      buildConeGeometry(),
-      coneMaterial,
-      Math.max(1, coneCount * CONE_OFFSETS.length)
-    );
-    this.cones.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.cones.frustumCulled = false;
-    scene.add(this.cones);
-
-    const barrierMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.7,
+      emissive: 0x3a1c00,
+      emissiveIntensity: 0.5,
+      roughness: 0.65,
       metalness: 0.05,
     });
-    this.barriers = new THREE.InstancedMesh(
-      buildBarricadeGeometry(),
-      barrierMaterial,
-      Math.max(1, barrierCount)
-    );
-    this.barriers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.barriers.frustumCulled = false;
-    scene.add(this.barriers);
+    this.sites = new THREE.InstancedMesh(buildSiteGeometry(), material, Math.max(1, count));
+    this.sites.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sites.frustumCulled = false;
+    scene.add(this.sites);
   }
 
-  /** Sync the two instanced meshes from the hazard state (inactive hazards are scaled to 0). */
+  /** Sync the site instances from the hazard state (inactive hazards are scaled to 0). */
   sync(hazards: Hazard[]): void {
-    let coneIndex = 0;
-    let barrierIndex = 0;
+    let index = 0;
     for (const hazard of hazards) {
-      if (hazard.type === "cone") {
-        const cos = Math.cos(hazard.yaw);
-        const sin = Math.sin(hazard.yaw);
-        for (const [ox, oz] of CONE_OFFSETS) {
-          const index = coneIndex;
-          coneIndex += 1;
-          if (index >= this.cones.count) {
-            continue;
-          }
-          // Rotate the local triangle offset by the road heading.
-          const wx = ox * cos + oz * sin;
-          const wz = -ox * sin + oz * cos;
-          this.dummy.position.set(hazard.x + wx, hazard.y, hazard.z + wz);
-          this.dummy.rotation.set(0, hazard.yaw, 0);
-          this.dummy.scale.setScalar(hazard.active ? 1 : 0);
-          this.dummy.updateMatrix();
-          this.cones.setMatrixAt(index, this.dummy.matrix);
-        }
-      } else {
-        const index = barrierIndex;
-        barrierIndex += 1;
-        if (index >= this.barriers.count) {
-          continue;
-        }
-        this.dummy.position.set(hazard.x, hazard.y, hazard.z);
-        this.dummy.rotation.set(0, hazard.yaw, 0);
-        this.dummy.scale.setScalar(hazard.active ? 1 : 0);
-        this.dummy.updateMatrix();
-        this.barriers.setMatrixAt(index, this.dummy.matrix);
+      if (index >= this.sites.count) {
+        break;
       }
+      this.dummy.position.set(hazard.x, hazard.y, hazard.z);
+      this.dummy.rotation.set(0, hazard.yaw, 0);
+      this.dummy.scale.setScalar(hazard.active ? 1 : 0);
+      this.dummy.updateMatrix();
+      this.sites.setMatrixAt(index, this.dummy.matrix);
+      index += 1;
     }
-    // Hide any unused slots (types with fewer hazards than allocated).
-    for (let i = coneIndex; i < this.cones.count; i += 1) {
+    // Hide any unused slots.
+    for (let i = index; i < this.sites.count; i += 1) {
       this.dummy.scale.setScalar(0);
       this.dummy.updateMatrix();
-      this.cones.setMatrixAt(i, this.dummy.matrix);
+      this.sites.setMatrixAt(i, this.dummy.matrix);
     }
-    for (let i = barrierIndex; i < this.barriers.count; i += 1) {
-      this.dummy.scale.setScalar(0);
-      this.dummy.updateMatrix();
-      this.barriers.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.cones.instanceMatrix.needsUpdate = true;
-    this.barriers.instanceMatrix.needsUpdate = true;
+    this.sites.instanceMatrix.needsUpdate = true;
   }
 }

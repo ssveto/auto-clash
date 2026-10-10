@@ -34,7 +34,7 @@ import { AdaptiveScale } from "./render/adaptive_scale";
 import { addEnvironment } from "./render/environment";
 import { gridRects, ViewportRenderer } from "./render/renderer";
 import { BUST_COLOR, EffectView, HIT_COLOR, NITRO_COLOR, PICKUP_COLOR, SHIELD_COLOR } from "./render/effects";
-import { HazardView } from "./render/hazard_view";
+import { HazardView, HAZARD_FOOTPRINT } from "./render/hazard_view";
 import { ItemView } from "./render/item_view";
 import { PLAYER_COLORS, VehicleView } from "./render/vehicle_view";
 import { playerState, RacingHud, type HudTrackPath } from "./ui/hud";
@@ -175,9 +175,9 @@ async function startGame(config: HostConfig): Promise<void> {
       : null;
   const effects = new EffectView(scene);
 
-  // Random hazards: cones / construction, placed along the centreline and revealed ahead of the
-  // pack. Seeded so every player sees the same field. The ground height comes from the centreline
-  // (the spawn points sit at the car's start height, not the road).
+  // Random hazards: a construction site (barricade + cones + beacon) per spot, placed along the
+  // centreline and revealed ahead of the pack. Seeded so every player sees the same field. The
+  // ground height comes from the centreline (the spawn points sit at the car's start height).
   const obstacles =
     config.hazards && hudTrack !== undefined && hudTrack.points.length >= 2
       ? new Obstacles(
@@ -186,29 +186,23 @@ async function startGame(config: HostConfig): Promise<void> {
         )
       : null;
   const hazardView =
-    obstacles !== null
-      ? new HazardView(
-          scene,
-          obstacles.list.filter((hazard) => hazard.type === "cone").length,
-          obstacles.list.filter((hazard) => hazard.type === "construction").length
-        )
-      : null;
+    obstacles !== null ? new HazardView(scene, obstacles.list.length) : null;
   const addHazardBody = (spawn: HazardSpawn): void => {
+    // One box over the whole site (barricade + cone triangle), matching `HAZARD_FOOTPRINT`.
     const q = { x: 0, y: Math.sin(spawn.yaw / 2), z: 0, w: Math.cos(spawn.yaw / 2) };
-    if (spawn.type === "cone") {
-      // One low collider over the whole cone cluster.
-      const body = world.createRigidBody(
-        RAPIER.RigidBodyDesc.fixed().setTranslation(spawn.x, spawn.y + 0.2, spawn.z)
-      );
-      world.createCollider(RAPIER.ColliderDesc.cylinder(0.2, 0.42), body);
-    } else {
-      const body = world.createRigidBody(
-        RAPIER.RigidBodyDesc.fixed()
-          .setTranslation(spawn.x, spawn.y + 0.27, spawn.z)
-          .setRotation(q)
-      );
-      world.createCollider(RAPIER.ColliderDesc.cuboid(0.52, 0.27, 0.12), body);
-    }
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed()
+        .setTranslation(spawn.x, spawn.y, spawn.z)
+        .setRotation(q)
+    );
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(
+        HAZARD_FOOTPRINT.halfWidth,
+        HAZARD_FOOTPRINT.halfHeight,
+        HAZARD_FOOTPRINT.halfDepth
+      ).setTranslation(0, HAZARD_FOOTPRINT.halfHeight, -0.05),
+      body
+    );
   };
 
   applyDepthLayers(scene);
