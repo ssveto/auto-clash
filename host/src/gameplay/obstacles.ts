@@ -14,9 +14,13 @@ export interface Hazard {
   type: HazardType;
   x: number;
   z: number;
+  /** Ground height (m) at the spot, sampled from the track centreline. */
+  y: number;
+  /** Heading (rad) of the road at the spot (local +Z of the road tangent), for orientation. */
+  yaw: number;
   /** Distance along the track (m) — used to time the appearance. */
   arc: number;
-  /** Hit radius (m). */
+  /** Footprint radius (m) of the hazard itself (excludes the car). */
   radius: number;
   active: boolean;
 }
@@ -24,21 +28,23 @@ export interface Hazard {
 export interface HazardConfig {
   /** A hazard appears once the leading car is this far behind it (m). */
   leadVisibleM: number;
-  /** A car within this distance of a hazard's centre triggers a hit (m). */
+  /** Effective car radius (m) added to a hazard's own footprint for the hit test. */
   hitRadius: number;
   /** Minimum gap between hits for the same car (s). */
   hitCooldownSeconds: number;
 }
 
 export function defaultHazardConfig(): HazardConfig {
-  return { leadVisibleM: 150, hitRadius: 2.6, hitCooldownSeconds: 2.5 };
+  return { leadVisibleM: 150, hitRadius: 0.7, hitCooldownSeconds: 2.5 };
 }
 
 export interface HazardSpawn {
   id: number;
   type: HazardType;
   x: number;
+  y: number;
   z: number;
+  yaw: number;
 }
 
 export interface HazardHit {
@@ -49,7 +55,10 @@ export interface HazardHit {
 
 export interface HazardSpot {
   x: number;
+  y: number;
   z: number;
+  /** Road heading (rad) at the spot. */
+  yaw: number;
   arc: number;
   type: HazardType;
   radius: number;
@@ -73,7 +82,7 @@ export function mulberry32(seed: number): () => number {
  * metronome. Pure; `[]` for a degenerate path.
  */
 export function hazardSpotsFromPath(
-  path: { closed: boolean; points: Array<{ x: number; z: number }> },
+  path: { closed: boolean; points: Array<{ x: number; z: number; y?: number }> },
   spacing: number,
   seed: number,
   lateral = 2.6,
@@ -97,8 +106,7 @@ export function hazardSpotsFromPath(
   }
   const rng = mulberry32(seed);
   const spots: HazardSpot[] = [];
-  let k = 0;
-  for (let target = spacing * 0.75; target < total; target += spacing, k += 1) {
+  for (let target = spacing * 0.75; target < total; target += spacing) {
     if (rng() < skipChance) {
       continue;
     }
@@ -113,22 +121,26 @@ export function hazardSpotsFromPath(
     const t = end > start ? (target - start) / (end - start) : 0;
     const cx = a.x + (b.x - a.x) * t;
     const cz = a.z + (b.z - a.z) * t;
+    const cy = (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * t;
     let dx = b.x - a.x;
     let dz = b.z - a.z;
     const length = Math.hypot(dx, dz) || 1;
     dx /= length;
     dz /= length;
-    // Right of travel; alternate sides so both halves of the road get used.
+    // Right of travel; alternate sides by how many have actually been placed so a run of skips
+    // doesn't drift the pattern.
     const rx = -dz;
     const rz = dx;
-    const side = k % 2 === 0 ? 1 : -1;
+    const side = spots.length % 2 === 0 ? 1 : -1;
     const construction = rng() < 0.3;
     spots.push({
       x: cx + rx * lateral * side,
+      y: cy,
       z: cz + rz * lateral * side,
+      yaw: Math.atan2(dx, dz),
       arc: target,
       type: construction ? "construction" : "cone",
-      radius: construction ? 2.4 : 1.2,
+      radius: construction ? 0.8 : 0.45,
     });
   }
   return spots;
@@ -148,7 +160,9 @@ export class Obstacles {
       id: index,
       type: spot.type,
       x: spot.x,
+      y: spot.y,
       z: spot.z,
+      yaw: spot.yaw,
       arc: spot.arc,
       radius: spot.radius,
       active: false,
@@ -179,7 +193,14 @@ export class Obstacles {
       }
       if (ahead <= this.config.leadVisibleM) {
         hazard.active = true;
-        spawns.push({ id: hazard.id, type: hazard.type, x: hazard.x, z: hazard.z });
+        spawns.push({
+          id: hazard.id,
+          type: hazard.type,
+          x: hazard.x,
+          y: hazard.y,
+          z: hazard.z,
+          yaw: hazard.yaw,
+        });
       }
     }
 

@@ -1225,6 +1225,26 @@ Running log of decisions and open issues. Update this at the end of every sessio
   total, identical 256 draws, 3.0 → 3.1 ms/frame**. Verified by rendering the kit in Blender
   (side/front/top/3-4) and in the headless host (`npm run bench`).
 
+- **D128** **Hazards: grounded, correctly sized and readable** (user bug report: "hit area is not
+  working well", "the cones look really bad and simple, often hovering on the ground", "when I pass
+  close the yellow circle spawns but I just continue"). Two real bugs + a visual pass:
+  (1) **Grounding** — `main.ts` took the hazard base height from the **spawn point's** Y (0.5, the
+  car's start height), not the road surface (0.0). Every cone/barrier floated ~0.5 m and its fixed
+  collider sat above the half-scale car's chassis, so a "hit" only fired the puff and the car drove
+  through. The `aiPath` now carries Y through `track_path.ts`/`track_loader.ts`, each spot samples
+  its own ground height and both the collider and the instance sit on it.
+  (2) **Phantom hit ring** — the test used `hazard.radius + 2.6 m` from the hazard centre while
+  hazards sit 2.6 m off the racing line, so passing on the road triggered a hit with no contact.
+  `hitRadius` is now the effective **car** radius (0.7) and each spot's `radius` is its real
+  footprint (cone cluster 0.45, barricade 0.8) — only a genuine contact fires.
+  (3) **Look/orientation** — each cone spot is now **three cones in a triangle**, `construction`
+  is a **red/white chevron barricade** (slats + legs, vertex-coloured, merged), everything is scaled
+  to the half-size car, and `HazardSpot`/`Hazard` carry the road **yaw** (collider + instance are
+  rotated so the barricade faces down the road). Grounded fixed colliders (solid bump only) — a hit
+  is back to being physical. Same two instanced draws. Verified headlessly (`obstacles` +
+  new `hazard_view` test: grounding, triangle spread, yaw, inactive-hidden) and in `npm run bench`
+  (cones seen grounded in a triangle).
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);

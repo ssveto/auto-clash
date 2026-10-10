@@ -175,8 +175,8 @@ async function startGame(config: HostConfig): Promise<void> {
   const effects = new EffectView(scene);
 
   // Random hazards: cones / construction, placed along the centreline and revealed ahead of the
-  // pack. Seeded so every player sees the same field.
-  const hazardBaseY = spawnPoints[0]?.position.y ?? 0;
+  // pack. Seeded so every player sees the same field. The ground height comes from the centreline
+  // (the spawn points sit at the car's start height, not the road).
   const obstacles =
     config.hazards && hudTrack !== undefined && hudTrack.points.length >= 2
       ? new Obstacles(
@@ -189,20 +189,25 @@ async function startGame(config: HostConfig): Promise<void> {
       ? new HazardView(
           scene,
           obstacles.list.filter((hazard) => hazard.type === "cone").length,
-          obstacles.list.filter((hazard) => hazard.type === "construction").length,
-          hazardBaseY
+          obstacles.list.filter((hazard) => hazard.type === "construction").length
         )
       : null;
   const addHazardBody = (spawn: HazardSpawn): void => {
-    const y = hazardBaseY + (spawn.type === "cone" ? 0.36 : 0.48);
-    const body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed().setTranslation(spawn.x, y, spawn.z)
-    );
-    const desc =
-      spawn.type === "cone"
-        ? RAPIER.ColliderDesc.cylinder(0.36, 0.32)
-        : RAPIER.ColliderDesc.cuboid(1.2, 0.48, 0.2);
-    world.createCollider(desc, body);
+    const q = { x: 0, y: Math.sin(spawn.yaw / 2), z: 0, w: Math.cos(spawn.yaw / 2) };
+    if (spawn.type === "cone") {
+      // One low collider over the whole cone cluster.
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(spawn.x, spawn.y + 0.2, spawn.z)
+      );
+      world.createCollider(RAPIER.ColliderDesc.cylinder(0.2, 0.42), body);
+    } else {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed()
+          .setTranslation(spawn.x, spawn.y + 0.27, spawn.z)
+          .setRotation(q)
+      );
+      world.createCollider(RAPIER.ColliderDesc.cuboid(0.52, 0.27, 0.12), body);
+    }
   };
 
   applyDepthLayers(scene);

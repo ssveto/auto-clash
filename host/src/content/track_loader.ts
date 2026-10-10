@@ -30,8 +30,8 @@ export interface LoadedTrack {
   lapCount: number;
   spawnPoints: SpawnPoint[];
   checkpoints: Checkpoint[];
-  /** 2D centreline (XZ) for the HUD minimap, from `track.json` `aiPath`. */
-  aiPath: { closed: boolean; points: Array<{ x: number; z: number }> };
+  /** Centreline (XZ + ground Y) for the HUD minimap and hazards, from `track.json` `aiPath`. */
+  aiPath: { closed: boolean; points: Array<{ x: number; y: number; z: number }> };
   scene: THREE.Object3D;
   addColliders(world: RAPIER.World): void;
 }
@@ -101,7 +101,11 @@ export function buildTrack(
     })),
     aiPath: {
       closed: meta.aiPath?.closed ?? false,
-      points: (meta.aiPath?.points ?? []).map((point) => ({ x: point.pos[0], z: point.pos[2] })),
+      points: (meta.aiPath?.points ?? []).map((point) => ({
+        x: point.pos[0],
+        y: point.pos[1],
+        z: point.pos[2],
+      })),
     },
     scene: visual,
     addColliders(world: RAPIER.World): void {

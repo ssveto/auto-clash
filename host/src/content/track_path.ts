@@ -7,10 +7,10 @@
 
 import { isSafeContentPath } from "./content_path";
 
-/** A 2D centreline (XZ) as used by the HUD minimap and the menu layout preview. */
+/** A centreline (XZ, plus optional ground Y) used by the HUD minimap, menu preview and hazards. */
 export interface TrackPath {
   closed: boolean;
-  points: Array<{ x: number; z: number }>;
+  points: Array<{ x: number; z: number; y?: number }>;
 }
 
 /** The subset of `track.json` the menu preview needs. */
@@ -34,7 +34,7 @@ export function parseTrackPreview(raw: unknown): TrackPreview | null {
   if (!Array.isArray(pointsRaw)) {
     return null;
   }
-  const points: Array<{ x: number; z: number }> = [];
+  const points: Array<{ x: number; z: number; y: number }> = [];
   for (const point of pointsRaw) {
     if (typeof point !== "object" || point === null) {
       continue;
@@ -48,7 +48,8 @@ export function parseTrackPreview(raw: unknown): TrackPreview | null {
     if (!Number.isFinite(x) || !Number.isFinite(z)) {
       continue;
     }
-    points.push({ x, z });
+    const y = Number(pos[1]);
+    points.push({ x, z, y: Number.isFinite(y) ? y : 0 });
   }
   if (points.length < 2) {
     return null;

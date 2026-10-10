@@ -24,9 +24,9 @@ test("parseTrackPreview reads name, laps and the aiPath centreline", () => {
   assert.deepEqual(preview?.path, {
     closed: true,
     points: [
-      { x: 0, z: 0 },
-      { x: 10, z: 4 },
-      { x: 0, z: 8 },
+      { x: 0, z: 0, y: 0 },
+      { x: 10, z: 4, y: 0 },
+      { x: 0, z: 8, y: 0 },
     ],
   });
 });
@@ -50,8 +50,8 @@ test("parseTrackPreview skips malformed points and caps laps at >= 1", () => {
   assert.equal(preview?.lapCount, 1);
   assert.equal(preview?.path.closed, false);
   assert.deepEqual(preview?.path.points, [
-    { x: 0, z: 0 },
-    { x: 1, z: 1 },
+    { x: 0, z: 0, y: 0 },
+    { x: 1, z: 1, y: 0 },
   ]);
 });
 
