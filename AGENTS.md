@@ -37,6 +37,9 @@ converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
   (`forward_tangent`), so the grid sits on the line pointing down the road — not the chord to the
   next checkpoint (which cut corners, D125). Tests: `python -m unittest discover -s tests`.
   Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`.
+- `tools/car_prep/` — dev-only Blender CLI (`prepare_car.py`) that turns a raw car `.glb` into
+  `CONTENT_FORMAT.md` car content (strip materials/images, find the 4 wheels, orient nose to −Z,
+  scale to 4.5 m, write `car.glb` + `car.json`). See D126.
 - Git repo initialised on branch `main`. Commit after each passing sub-task.
 
 **Status, roadmap and next steps live in `docs/PLAN.md`.** The city host is verified in a browser
@@ -65,7 +68,7 @@ change the doc first, then the code. Never silently deviate. Breaking protocol c
 
 `/docs` · `/host` (three.js + Rapier, primary) · `/relay` (Node + TS + `ws`) ·
 `/controller` (TS + esbuild) · `/tools/nfs` (Python, deferred) ·
-`/tools/osm` (Python, stdlib-only).
+`/tools/osm` (Python, stdlib-only) · `/tools/car_prep` (Blender helper, dev-only).
 
 ## Verifying host changes
 

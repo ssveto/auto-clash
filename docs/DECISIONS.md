@@ -1196,6 +1196,23 @@ Running log of decisions and open issues. Update this at the end of every sessio
   Content is git-ignored, so the rebuilt `host/content/*` is not committed. **No host change** —
   the converter owns the conversion (hard constraint).
 
+- **D126** **`tools/car_prep/prepare_car.py`: raw `.glb` → CONTENT_FORMAT car content** (user
+  request: prepare the `1985_yugo_gv.glb` dev model without hand-editing it in Blender). A
+  standalone, headless Blender CLI (`blender --background --python tools/car_prep/prepare_car.py --
+  …`; dev-only, like `tools/osm`, no engine dependency) that imports the model, strips
+  materials/images (shape only — the game paints flat player colours), finds the four wheels,
+  auto-orients (long axis → nose at −Z) and scales to 4.5 m, names `Body` + `Wheel_FL/FR/RL/RR` with
+  the origin at each wheel centre, writes `car.json` (`dimensions`/`mass`/`centerOfMass`/`wheels`)
+  and exports a material-free `car.glb`. Wheels are found on a **welded** copy: many exporters
+  (Sketchfab included) split every face's vertices, so a naive loose-part split sees ~46 k one-face
+  islands — `bmesh.ops.remove_doubles` first, then the wheels are the four nearly-circular
+  components (thin axis = the axle, i.e. lateral) low at the corners; name hints
+  (`wheel|tyre|tire|rim`) seed the search. The nose sign is a heuristic (the tall cabin mass sits
+  toward the rear) with a `--nose` override; the origin is placed at the track midpoint / wheelbase
+  midpoint / ground so the wheel offsets are symmetric. Verified on the Yugo (4.50 × 2.14 × 1.79 m,
+  wheels ±0.84 / ±1.40, r 0.358; `car.glb` 2.4 MB, zero materials) by re-importing and rendering it
+  in Blender. Output lands in git-ignored `host/content/cars/<id>/`.
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);
