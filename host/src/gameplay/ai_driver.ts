@@ -103,6 +103,38 @@ export function defaultAiConfig(): AiConfig {
 }
 
 /**
+ * Config for the police squad (Pursuit). A cop corners **exactly like a rival** (`cornerSafety`
+ * 0.7, not the cautious 0.6) and is **pinned to 140 km/h** on a straight (`maxSpeedMs` 39) unless the
+ * host grants it a pursuit boost, so it can never outrun a flat-out player. It always aims at the
+ * player (long `pursueRangeM`) and gets a small lead on a moving target. The `pursueSpeedBonus` stays
+ * 0: the host raises the cop's pace explicitly when it is far and on a straight.
+ */
+export function copAiConfig(): AiConfig {
+  return {
+    lookAheadBaseM: 8,
+    lookAheadPerSpeedS: 0.75,
+    lookAheadMinM: 10,
+    lookAheadMaxM: 30,
+    steerGain: 1.8,
+    cornerArcM: 55,
+    maxLateralG: 1.9,
+    cornerSafety: 0.7,
+    maxSpeedMs: 39, // 140 km/h — the player's cap
+    minSpeedMs: 13,
+    brakeGain: 1 / 6,
+    pursueRangeM: 70,
+    pursueSpeedBonus: 0,
+    leadTimeS: 0.45,
+    separationRangeM: 10,
+    separationGain: 0.9,
+    stuckSpeedMs: 1.5,
+    stuckTriggerS: 1.3,
+    recoverS: 0.9,
+    closed: true,
+  };
+}
+
+/**
  * Config for AI **rival racers** (not police): a touch slower than a clean human car so the field
  * is beatable, with a long look-ahead for smooth lines. The `pursue*` fields are unused by racers
  * (they have no target); they stay at 0 so nothing rubber-bands by accident.
@@ -141,7 +173,7 @@ export class AiDriver {
   private recoverTimer = 0;
   /** Steering held while reversing out of a jam. */
   private recoverSteer = 1;
-  /** Speed multiplier for patrol / police-disengage (1 = full pace). */
+  /** Speed multiplier for the AI's pace (1 = full; police retreat below, boost above). */
   private speedScale = 1;
 
   constructor(
@@ -149,9 +181,9 @@ export class AiDriver {
     private readonly config: AiConfig = defaultAiConfig()
   ) {}
 
-  /** Scale the AI's pace (1 = full). Police drop to ~0.6 when they disengage. */
+  /** Scale the AI's pace (1 = full; police drop to <1 retreating, rise >1 for a pursuit boost). */
   setSpeedScale(scale: number): void {
-    this.speedScale = clamp(scale, 0, 1);
+    this.speedScale = clamp(scale, 0, 2);
   }
 
   /** Produce this step's input for `car`, pursuing `target` and avoiding `obstacles`. */
@@ -277,7 +309,8 @@ export class AiDriver {
     const n = this.path.length;
     if (!this.initialized) {
       this.initialized = true;
-      return this.fullScan(car);
+      this.index = this.fullScan(car);
+      return this.index;
     }
     let best = this.index;
     let bestDistance = Infinity;
@@ -292,11 +325,21 @@ export class AiDriver {
         best = i;
       }
     }
-    // Jumped far (respawn / teleport): re-find globally.
+    // Jumped far (respawn / deploy from the pool): re-find globally.
     if (bestDistance > 60 * 60) {
-      return this.fullScan(car);
+      best = this.fullScan(car);
     }
+    this.index = best;
     return best;
+  }
+
+  /** Sharpest corner radius (m) over the arc ahead of the car, or Infinity on a straight. Used by
+   *  the host to gate a police boost to straights only. */
+  upcomingRadius(car: AiCar): number {
+    if (this.path.length < 2) {
+      return Infinity;
+    }
+    return this.cornerRadius(this.nearestIndex(car));
   }
 
   private fullScan(car: AiCar): number {

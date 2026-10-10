@@ -16,7 +16,7 @@ import { KeyboardSource } from "./input/keyboard_source";
 import { PhoneInputSource } from "./input/phone_input_source";
 import { createPlayerInput, type PlayerInput } from "./input/player_input";
 import { AiInputSource } from "./input/ai_input_source";
-import { AiDriver, defaultAiConfig, racerAiConfig } from "./gameplay/ai_driver";
+import { AiDriver, copAiConfig, racerAiConfig } from "./gameplay/ai_driver";
 import { createGameDirector } from "./gameplay/director";
 import { draftStrength } from "./gameplay/draft";
 import { hazardSpotsFromPath, Obstacles, type HazardSpawn } from "./gameplay/obstacles";
@@ -45,6 +45,15 @@ let rapierReady: Promise<void> | null = null;
 
 /** Police-car paint: dark, distinct from the four player colours. */
 const POLICE_COLOR = 0x101a2e;
+
+/** Police deployment spacing (m) along the path between the pooled cops. */
+const COP_DEPLOY_SPACING_M = 14;
+/** Upcoming corner radius (m) above which a chasing cop may boost (i.e. a straight). */
+const COP_BOOST_STRAIGHT_M = 120;
+/** Cop AI pace multiplier while boosting on a straight (closes the gap, never outruns the player). */
+const COP_BOOST_SCALE = 1.15;
+/** Lateral offset (m) a retreating cop pulls to, away from the player. */
+const RETREAT_OFFSET_M = 12;
 
 /** Network lobby roster refresh interval (ms) — the DOM rebuild is cheap, but not per-frame. */
 const LOBBY_REFRESH_MS = 150;
@@ -266,32 +275,34 @@ async function startGame(config: HostConfig): Promise<void> {
     }
   }
 
-  // Pursuit-mode police: extra cars driven by the AI along the track's aiPath.
+  // Pursuit-mode police **pool**: cops are created disabled + hidden and only driven once the
+  // state machine deploys them behind a speeding player; they are re-parked on despawn (D124).
   const cops: Vehicle[] = [];
   const copViews: VehicleView[] = [];
   const copSources: AiInputSource[] = [];
   const copInputs: PlayerInput[] = [];
+  const copDrivers: AiDriver[] = [];
   if (director.pursuit !== null && hudTrack !== undefined && hudTrack.points.length >= 2) {
     const path = hudTrack.points;
     const baseY = spawnPoints[0]?.position.y ?? 0;
     const anchor = spawnPoints[0]?.position ?? { x: 0, y: 0, z: 0 };
-    const copCount = 2;
-    // Start well outside the governor radius so the lights don't trigger an instant engagement,
-    // then trail the pack on the racing line (never on top of a player's spawn).
-    const behind = director.pursuit.config.governorRadiusM + 8;
+    const copCount = director.pursuit.config.copCount;
     for (let i = 0; i < copCount; i += 1) {
-      const spot = pointBehind(path, anchor, behind + i * 14);
       const cop = new Vehicle(
         world,
         defaultTuning(),
-        { x: spot.x, y: baseY + 0.5, z: spot.z },
-        (spot.yawDeg * Math.PI) / 180
+        { x: anchor.x, y: baseY + 0.5, z: anchor.z },
+        0
       );
       const view = new VehicleView(cop, defaultTuning(), POLICE_COLOR, { siren: true });
       view.addTo(scene);
+      view.setVisible(false);
+      cop.setEnabled(false);
       cops.push(cop);
       copViews.push(view);
-      copSources.push(new AiInputSource(new AiDriver(path, { ...defaultAiConfig(), closed: hudTrack.closed })));
+      const driver = new AiDriver(path, { ...copAiConfig(), closed: hudTrack.closed });
+      copDrivers.push(driver);
+      copSources.push(new AiInputSource(driver));
       copInputs.push(createPlayerInput());
     }
   }
@@ -416,31 +427,43 @@ async function startGame(config: HostConfig): Promise<void> {
         i < humanCount ? router.players[i] : aiRacers[i - humanCount].input
       );
 
-      // Police: box the governed player ("ahead" interceptor / "alongside" side drag) or patrol
-      // with hazards when disengaged. Frozen on the grid like everyone else.
-      const humanSnapshots = carSnapshots.slice(0, humanCount);
+      // Police: only deployed (chasing / caught / retreating) cops are driven. The state machine
+      // decides when to deploy, when to catch and when to recycle them into the pool (D124).
+      const pursuit = director.pursuit;
       for (let c = 0; c < cops.length; c += 1) {
+        if (pursuit === null) break;
+        const state = pursuit.stateOf(c);
+        if (state === "idle") {
+          continue;
+        }
         const cop = cops[c];
         const position = cop.position();
-        copSources[c].setCar({
+        const forward = cop.forward();
+        const copCar = {
           x: position.x,
           z: position.z,
-          forwardX: cop.forward().x,
-          forwardZ: cop.forward().z,
+          forwardX: forward.x,
+          forwardZ: forward.z,
           speedMs: cop.speedMs(),
-        });
-        const plan = copPlan(position, humanSnapshots, (player) => director.isEngaged(player), {
-          patrolRangeM: 70,
-          engageSpeedKph: director.pursuit?.config.engageSpeedKph ?? 120,
+        };
+        copSources[c].setCar(copCar);
+        const plan = copPlan(position, carSnapshots, state, pursuit.targetOf(c), {
+          retreatOffsetM: RETREAT_OFFSET_M,
         });
         copSources[c].setTarget(plan.target);
         copSources[c].setObstacles(carSnapshots.filter((_, i) => i !== plan.player));
-        copSources[c].setPatrol(plan.patrol);
-        copViews[c].setHazard(plan.patrol);
-        // A chasing cop that is still behind gets a pursuit boost so it can actually catch a
-        // speeding player (the base car cap is the same for everyone). It eases once it is close.
-        if (!plan.patrol && plan.distance > 8) {
-          cop.applyBoost(0.2);
+        const retreat = plan.patrol;
+        copViews[c].setHazard(retreat);
+        copSources[c].setSpeedScale(retreat ? pursuit.config.retreatSpeedScale : 1);
+        // Boost only when far and on a straight: closes the gap, but never close, where the cop is
+        // pinned to the player's 140 km/h cap.
+        if (
+          !retreat &&
+          plan.distance > pursuit.config.catchupRangeM &&
+          copDrivers[c].upcomingRadius(copCar) > COP_BOOST_STRAIGHT_M
+        ) {
+          cop.applyBoost(0.25);
+          copSources[c].setSpeedScale(COP_BOOST_SCALE);
         }
         copSources[c].update(copInputs[c], fixed);
         cop.update(fixed, frozen ? frozenInput : copInputs[c]);
@@ -488,15 +511,34 @@ async function startGame(config: HostConfig): Promise<void> {
       for (const slip of events.slips) {
         vehicles[slip.target]?.applyGripScale(slip.gripScale, slip.duration);
       }
-      // Pursuit "catch & slow": governor, side drag and the pit nudge.
+      // Pursuit: the one-shot catch penalty, the pit nudge, and the cop pool deploy/despawn.
       for (const slow of events.slows) {
         vehicles[slow.player]?.applySlow(slow.scale, slow.duration);
       }
-      for (const drag of events.drags) {
-        vehicles[drag.player]?.applyGripScale(drag.gripScale, drag.duration);
-      }
       for (const nudge of events.nudges) {
         vehicles[nudge.player]?.applyImpulse({ x: nudge.impulseX, y: 0, z: nudge.impulseZ });
+      }
+      for (let e = 0; e < events.deploy.length; e += 1) {
+        const deploy = events.deploy[e];
+        const cop = cops[deploy.cop];
+        const target = vehicles[deploy.player];
+        if (cop === undefined || target === undefined || hudTrack === undefined) continue;
+        const baseY = spawnPoints[0]?.position.y ?? 0;
+        const spot = pointBehind(
+          hudTrack.points,
+          target.position(),
+          (director.pursuit?.config.deployDistanceM ?? 70) + e * COP_DEPLOY_SPACING_M
+        );
+        cop.placeAt(
+          { x: spot.x, y: baseY + 0.5, z: spot.z },
+          (spot.yawDeg * Math.PI) / 180
+        );
+        cop.setEnabled(true);
+        copViews[deploy.cop]?.setVisible(true);
+      }
+      for (const despawn of events.despawn) {
+        cops[despawn.cop]?.setEnabled(false);
+        copViews[despawn.cop]?.setVisible(false);
       }
       for (const use of events.uses) {
         // Nitro is an item: using it grants a timed boost (the other items self-apply in `Items`).

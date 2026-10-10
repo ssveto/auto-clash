@@ -73,7 +73,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps (136 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps (143 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -107,17 +107,20 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   **Hazards** (`gameplay/obstacles.ts`, on by default, `?hazards=0`) are seeded cone/construction
   spots that only appear once the leader is within 150 m, then get a fixed Rapier collider +
   `render/hazard_view.ts` instanced draw. Params: `?ai=0..3`, `?hazards=0`.
-- **AI + pursuit (D122):** `gameplay/ai_driver.ts` is a pure-pursuit controller with a **speed-scaled
-  look-ahead**, a **grip-limited corner speed** (sharpest radius over an arc → `sqrt(maxLateralG·g·R)`),
-  **separation** steering, **stuck reverse-recovery**, open/closed paths, lead pursuit and a patrol
-  `setSpeedScale`. Pursuit (`gameplay/pursuit.ts`) is **"catch & slow"**, not freeze: a near cop
-  engages a player over `engageSpeedKph` and applies a **speed governor** (`Vehicle.applySlow` =
-  engine/accel cap + drag), **side drag** (grip cut) and a **pit nudge** (lateral impulse); it
-  **disengages** (hazards on, `copPlan` patrol) below `disengageSpeedKph` or after
-  `disengageHoldSeconds`, with a re-engage cooldown. A **start grace** + cops spawning outside the
-  governor radius prevent the old spawn-time freeze. "Caught" is feedback only. Cops get a pursuit
-  boost so they can catch up (the car cap is shared). `VehicleView.setHazard()` blinks the siren
-  amber when disengaged. Two cops spawn behind the grid on `aiPath`.
+- **AI + pursuit state machine (D124):** `gameplay/ai_driver.ts` is a pure-pursuit controller with a
+  **speed-scaled look-ahead**, a **grip-limited corner speed** (sharpest radius over an arc →
+  `sqrt(maxLateralG·g·R)`), **separation** steering, **stuck reverse-recovery**, open/closed paths,
+  lead pursuit and a `setSpeedScale` (also driven >1 to boost). `copAiConfig()` pins a cop to
+  **140 km/h** (`maxSpeedMs` 39) with rival-level cornering (`cornerSafety` 0.7). Pursuit
+  (`gameplay/pursuit.ts`) is a **per-cop state machine** — `IDLE →(player >120, past 3 s grace)→
+  CHASE →(catchRadius 4.5 m)→ CAUGHT → RETREAT →(gap >60 m, after 3.5 s)→ despawn → IDLE` — not a
+  continuous freeze: a cop **deploys ~70 m behind** on `aiPath`, chases (boost only when far >35 m
+  *and* on a straight, else pinned to the player's 140), and a **catch** applies the **only** speed
+  penalty (`applySlow(0.7, 2 s)`, 140 → ~98) plus feedback; a clean break (>45 m for 13 s) makes it
+  give up. The old continuous governor/side-drag are gone; pit **nudges** remain as physics flavour.
+  `copPlan()` gains a **retreat** tactic (pulls to the outer side, hazards on). `Vehicle.setEnabled`
+  / `placeAt` and `VehicleView.setVisible` implement the **pool** (2 cops, created disabled + hidden).
+  `VehicleView.setHazard()` blinks the siren amber while retreating.
 - The car is a **custom four-wheel raycast vehicle** (`src/physics/vehicle.ts` + `tyre.ts`), not
   Rapier's `DynamicRayCastVehicleController` (which has no tyre model and felt floaty). Forward is
   **−Z**; engine/steering sign lives in `vehicle.ts` and is regression-tested — don't flip it.

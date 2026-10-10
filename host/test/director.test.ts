@@ -66,18 +66,24 @@ test("items stay idle until the race is green", () => {
   assert.equal(pickups, 1, "the pad is collected once racing");
 });
 
-test("only Pursuit builds a pursuit layer, and a speeding player is governed", () => {
+test("only Pursuit builds a pursuit layer; the pool deploys and a catch slows", () => {
   const race = new Race({ checkpoints: CPS, lapCount: 1, playerCount: 1, countdownSeconds: 0 });
   const director = createGameDirector("pursuit", race, { playerCount: 1 });
   assert.notEqual(director.pursuit, null);
   assert.equal(createGameDirector("race", race).pursuit, null);
 
   const sped = frame(150);
-  const cop = [{ x: 3, z: 0 }];
-  let slows = 0;
-  for (let i = 0; i < 220; i += 1) {
-    slows += director.update(1 / 60, [sped], cop).slows.length;
+  const far = [{ x: 0, z: -400 }];
+  // Past the 3 s start grace, the pool deploys against the speeding player.
+  let deployed = 0;
+  for (let i = 0; i < 60 * 4; i += 1) {
+    deployed += director.update(1 / 60, [sped], far).deploy.length;
   }
-  assert.ok(slows > 0, "the police governor slows the speeding player");
+  assert.ok(deployed > 0, "the pool deploys against the speeding player");
   assert.equal(director.isEngaged(0), true);
+
+  // Drop the cop onto the player: the next step catches and fires the one-shot slow.
+  const caught = director.update(1 / 60, [sped], [{ x: 3, z: 0 }]);
+  assert.ok(caught.slows.length > 0, "the catch penalty slows the player");
+  assert.ok(caught.caught.length > 0, "a catch is reported");
 });

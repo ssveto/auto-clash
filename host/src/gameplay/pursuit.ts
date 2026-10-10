@@ -1,73 +1,89 @@
 /**
- * Pursuit-mode police rules (PLAN Phase E, reworked to "catch & slow"). Pure and engine-free: it
- * consumes each car's position/heading/speed and the cop positions every step and produces the
- * **slow / grip / nudge / caught** events the host applies. Police cars themselves are driven by
- * `AiDriver`; this layer decides *when* they pressure a player and *how hard*.
+ * Pursuit-mode police rules (PLAN Phase E, reworked to a per-cop **state machine**, D124). Pure and
+ * engine-free: it consumes each player's position/heading/speed and the cop positions every step and
+ * produces the **deploy / slow / nudge / caught / despawn** events the host applies. The police cars
+ * themselves are ordinary `Vehicle`s driven by `AiDriver`; this layer decides *when* they chase,
+ * catch, retreat and get recycled into the pool.
  *
- * The design avoids the old "full heat → freeze" frustrating fail state:
+ * The state machine (one per cop):
  *
- *  - A cop **intercepts** a player who is speeding (over `engageSpeedKph`).
- *  - While engaged and a cop is near, the player gets a **speed governor** — engine/accel capped and
- *    extra drag (`slowScale`) — so the police scrub speed instead of dead-stopping the car.
- *  - A cop alongside applies **side drag** (a grip cut) and, occasionally, a **pit nudge** (a lateral
- *    impulse) that forces the player to counter-steer and shed speed.
- *  - Once the player is slow again (`disengageSpeedKph`, or below `engageSpeedKph` for
- *    `disengageHoldSeconds`) the police **disengage** (the host switches them to patrol + hazards).
- *  - A **caught** event is feedback only (vibrate + red pulse): no input freeze, no hard stop.
+ * ```
+ *   IDLE ──(player > engageSpeedKph, past the start grace)──▶ CHASE   (deploy)
+ *   CHASE ──(cop ≤ catchRadiusM / touches player)──▶ CAUGHT
+ *   CHASE ──(> farRangeM for lostContactSeconds)──▶ RETREAT            (LOST_CONTACT)
+ *   CAUGHT ──(player applySlow; one-step feedback state)──▶ RETREAT
+ *   RETREAT ──(gap > despawnRangeM after retreatSeconds, or retreatMaxSeconds)──▶ IDLE  (despawn)
+ * ```
+ *
+ * There is **no continuous speed governor** and **no side drag** any more — the only speed penalty is
+ * the one-shot catch `applySlow(0.7, 2 s)`. Pit **nudges** remain, purely as physics flavour: a cop
+ * alongside the player may shove it sideways so the driver must counter-steer. Engagement is
+ * speed-driven (a player over 120 km/h lights the squad up); below 120 there are no cops.
  */
+export type CopState = "idle" | "chase" | "caught" | "retreat";
+
 export interface PursuitConfig {
-  /** Player speed (km/h) above which a near cop engages. */
+  /** Player speed (km/h) above which the pool deploys against them. */
   engageSpeedKph: number;
-  /** Player speed (km/h) at which the police disengage. */
-  disengageSpeedKph: number;
-  /** Continuous seconds below `engageSpeedKph` before disengaging. */
-  disengageHoldSeconds: number;
-  /** Seconds after a disengage before the same player can be engaged again (anti-flicker). */
-  reengageCooldownS: number;
-  /** A cop within this distance can govern the player (m). */
-  governorRadiusM: number;
-  /** Distance within which the cop is "on" the player and tactics apply (m). */
+  /** Distance (m) at which a chasing cop catches the player (covers a physical touch). */
+  catchRadiusM: number;
+  /** Engine/accel scale of the one-shot catch penalty (0..1; 0.7 ≈ 140 → 98 km/h). */
+  catchSlowScale: number;
+  /** Seconds the catch penalty lingers. */
+  catchSlowSeconds: number;
+  /** Distance (m) beyond which a chasing cop boosts to close the gap. */
+  catchupRangeM: number;
+  /** Distance (m) beyond which the cop is losing contact (starts the lost-contact timer). */
+  farRangeM: number;
+  /** Continuous seconds beyond `farRangeM` before a chasing cop gives up (RETREAT). */
+  lostContactSeconds: number;
+  /** Retreat pace scale (0..1; 0.57 ≈ 80 km/h). */
+  retreatSpeedScale: number;
+  /** Minimum seconds of retreat before the despawn-by-distance rule can fire. */
+  retreatSeconds: number;
+  /** Hard cap (s) on a retreat, so a parked player can't pin a cop forever. */
+  retreatMaxSeconds: number;
+  /** Gap (m) beyond which a retreating cop despawns (off-camera). */
+  despawnRangeM: number;
+  /** Distance (m) behind the player (on the `aiPath`) at which the pool deploys. */
+  deployDistanceM: number;
+  /** Cops in the pool. */
+  copCount: number;
+  /** Grace (s) after the green light during which the pool cannot deploy. */
+  startGraceSeconds: number;
+  /** Distance (m) within which an alongside cop may pit-nudge the player (flavour). */
   contactRadiusM: number;
-  /** Engine/accel and top-speed scale applied while governed (1 = none). */
-  slowScale: number;
-  /** Grip scale applied while an interceptor drags alongside (1 = none). */
-  sideGripScale: number;
   /** Lateral impulse (N·s) of a pit nudge. */
   pitImpulse: number;
   /** Minimum seconds between pit nudges on the same player. */
   pitCooldownS: number;
-  /** Seconds each governor/grip effect lasts (re-applied every step while engaged). */
-  effectSeconds: number;
-  /** Speed (km/h) below which, right next to a cop, the player counts as caught (feedback). */
-  caughtSpeedKph: number;
-  /** Seconds pinned below `caughtSpeedKph` before a caught event fires. */
-  caughtHoldSeconds: number;
-  /** Heat gain per second while engaged and governed, for the HUD threat meter. */
+  /** Heat gain per second while a cop is engaged, for the HUD threat meter. */
   heatPerSecond: number;
   /** Heat decay per second otherwise. */
   heatDecayPerSecond: number;
-  /** Grace (s) after the green light during which heat cannot rise (no spawn-time bust). */
-  startGraceSeconds: number;
 }
 
 export function defaultPursuitConfig(): PursuitConfig {
   return {
     engageSpeedKph: 120,
-    disengageSpeedKph: 100,
-    disengageHoldSeconds: 5,
-    reengageCooldownS: 2.5,
-    governorRadiusM: 32,
+    catchRadiusM: 4.5,
+    catchSlowScale: 0.7,
+    catchSlowSeconds: 2,
+    catchupRangeM: 35,
+    farRangeM: 45,
+    lostContactSeconds: 13,
+    retreatSpeedScale: 0.57,
+    retreatSeconds: 3.5,
+    retreatMaxSeconds: 8,
+    despawnRangeM: 60,
+    deployDistanceM: 70,
+    copCount: 2,
+    startGraceSeconds: 3,
     contactRadiusM: 12,
-    slowScale: 0.7,
-    sideGripScale: 0.8,
     pitImpulse: 5500,
     pitCooldownS: 1.6,
-    effectSeconds: 0.25,
-    caughtSpeedKph: 20,
-    caughtHoldSeconds: 2,
     heatPerSecond: 0.8,
     heatDecayPerSecond: 0.5,
-    startGraceSeconds: 3,
   };
 }
 
@@ -80,15 +96,17 @@ export interface PursuitPlayer {
   speedKph: number;
 }
 
+/** Per-cop snapshot the host feeds in: position, plus an optional physics contact flag. */
+export interface PursuitCop {
+  x: number;
+  z: number;
+  /** True when the cop physically touches the player this step (a Rapier contact). */
+  contact?: boolean;
+}
+
 export interface SlowEvent {
   player: number;
   scale: number;
-  duration: number;
-}
-
-export interface DragEvent {
-  player: number;
-  gripScale: number;
   duration: number;
 }
 
@@ -100,153 +118,263 @@ export interface NudgeEvent {
 
 export interface CaughtEvent {
   player: number;
+  cop: number;
+}
+
+/** The pool should send cop `cop` after player `player`: enable it and place it behind on the path. */
+export interface DeployEvent {
+  cop: number;
+  player: number;
+}
+
+/** The pool should park cop `cop`: disable it and hide it. */
+export interface DespawnEvent {
+  cop: number;
 }
 
 export interface PursuitUpdate {
   slows: SlowEvent[];
-  drags: DragEvent[];
   nudges: NudgeEvent[];
   caught: CaughtEvent[];
+  deploy: DeployEvent[];
+  despawn: DespawnEvent[];
+}
+
+interface CopRuntime {
+  state: CopState;
+  /** Target player index, or -1 when idle. */
+  target: number;
+  lostTimer: number;
+  retreatTimer: number;
+  pitCooldown: number;
+}
+
+/** True while a cop is actively pressuring (chasing or in the one-step caught feedback state). */
+function isEngagedState(state: CopState): boolean {
+  return state === "chase" || state === "caught";
 }
 
 export class Pursuit {
   readonly config: PursuitConfig;
 
-  private readonly engaged: boolean[];
+  private readonly cops: CopRuntime[];
   private readonly heat: number[];
-  private readonly belowTimer: number[];
-  private readonly pitCooldown: number[];
-  private readonly caughtTimer: number[];
-  /** Seconds left before the player can be re-engaged after a disengage. */
-  private readonly reengage: number[];
   /** Seconds since the green light; gates the start grace. */
   private elapsed = 0;
 
   constructor(playerCount: number, config: PursuitConfig = defaultPursuitConfig()) {
     this.config = config;
-    this.engaged = new Array<boolean>(playerCount).fill(false);
     this.heat = new Array<number>(playerCount).fill(0);
-    this.belowTimer = new Array<number>(playerCount).fill(0);
-    this.pitCooldown = new Array<number>(playerCount).fill(0);
-    this.caughtTimer = new Array<number>(playerCount).fill(0);
-    this.reengage = new Array<number>(playerCount).fill(0);
+    const count = Math.max(0, Math.floor(config.copCount));
+    this.cops = [];
+    for (let i = 0; i < count; i += 1) {
+      this.cops.push({ state: "idle", target: -1, lostTimer: 0, retreatTimer: 0, pitCooldown: 0 });
+    }
   }
 
-  update(dt: number, players: PursuitPlayer[], cops: Array<{ x: number; z: number }>): PursuitUpdate {
-    const out: PursuitUpdate = { slows: [], drags: [], nudges: [], caught: [] };
+  update(dt: number, players: PursuitPlayer[], cops: PursuitCop[]): PursuitUpdate {
+    const out: PursuitUpdate = { slows: [], nudges: [], caught: [], deploy: [], despawn: [] };
     this.elapsed += dt;
     const inStartGrace = this.elapsed < this.config.startGraceSeconds;
 
-    for (let player = 0; player < players.length; player += 1) {
-      const car = players[player];
-      if (car === undefined) continue;
+    // Heat decays by default; a cop that is engaged this step raises it again below.
+    for (let p = 0; p < this.heat.length; p += 1) {
+      this.heat[p] = Math.max(0, this.heat[p] - this.config.heatDecayPerSecond * dt);
+    }
 
-      let nearest = -1;
-      let nearestDistance = Infinity;
-      for (let c = 0; c < cops.length; c += 1) {
-        const distance = Math.hypot(cops[c].x - car.x, cops[c].z - car.z);
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearest = c;
+    for (let cop = 0; cop < this.cops.length; cop += 1) {
+      const runtime = this.cops[cop];
+      const position = cops[cop];
+      if (position === undefined) continue;
+
+      if (runtime.pitCooldown > 0) {
+        runtime.pitCooldown = Math.max(0, runtime.pitCooldown - dt);
+      }
+
+      switch (runtime.state) {
+        case "idle":
+          this.stepIdle(cop, runtime, position, players, inStartGrace, out);
+          break;
+        case "chase":
+          this.stepChase(cop, runtime, position, players, dt, out);
+          break;
+        case "caught":
+          // Feedback state: the catch already fired last step; now back off.
+          runtime.state = "retreat";
+          runtime.retreatTimer = 0;
+          runtime.lostTimer = 0;
+          break;
+        case "retreat":
+          this.stepRetreat(cop, runtime, position, players, dt, out);
+          break;
+      }
+
+      // Heat: a cop that is actively chasing (or just caught) a player keeps them hot.
+      if (isEngagedState(runtime.state) && runtime.target >= 0) {
+        const heat = this.heat[runtime.target];
+        if (heat !== undefined) {
+          this.heat[runtime.target] = Math.min(1, heat + this.config.heatPerSecond * dt);
         }
-      }
-      const governed = nearest >= 0 && nearestDistance <= this.config.governorRadiusM;
-      const contact = nearest >= 0 && nearestDistance <= this.config.contactRadiusM;
-
-      if (this.reengage[player] > 0) {
-        this.reengage[player] = Math.max(0, this.reengage[player] - dt);
-      }
-
-      // Engagement is speed-driven: speed up and a nearby cop lights you up; slow down and it lets go.
-      if (this.engaged[player]) {
-        if (car.speedKph < this.config.disengageSpeedKph) {
-          this.engaged[player] = false;
-          this.belowTimer[player] = 0;
-          this.reengage[player] = this.config.reengageCooldownS;
-        } else if (car.speedKph < this.config.engageSpeedKph) {
-          this.belowTimer[player] += dt;
-          if (this.belowTimer[player] >= this.config.disengageHoldSeconds) {
-            this.engaged[player] = false;
-            this.belowTimer[player] = 0;
-            this.reengage[player] = this.config.reengageCooldownS;
-          }
-        } else {
-          this.belowTimer[player] = 0;
-        }
-      } else if (
-        !inStartGrace &&
-        governed &&
-        this.reengage[player] <= 0 &&
-        car.speedKph > this.config.engageSpeedKph
-      ) {
-        this.engaged[player] = true;
-        this.belowTimer[player] = 0;
-      }
-
-      const governedNow = this.engaged[player] && governed;
-      if (governedNow) {
-        this.heat[player] = Math.min(1, this.heat[player] + this.config.heatPerSecond * dt);
-        out.slows.push({ player, scale: this.config.slowScale, duration: this.config.effectSeconds });
-        if (contact) {
-          this.contactTactics(player, car, cops[nearest], out);
-        }
-      } else {
-        this.heat[player] = Math.max(0, this.heat[player] - this.config.heatDecayPerSecond * dt);
-      }
-
-      if (this.pitCooldown[player] > 0) {
-        this.pitCooldown[player] = Math.max(0, this.pitCooldown[player] - dt);
-      }
-
-      // "Caught" is feedback only (vibrate + a red pulse): a crawling player right next to a cop.
-      if (contact && car.speedKph < this.config.caughtSpeedKph) {
-        this.caughtTimer[player] += dt;
-        if (this.caughtTimer[player] >= this.config.caughtHoldSeconds) {
-          out.caught.push({ player });
-          this.caughtTimer[player] = 0;
-        }
-      } else {
-        this.caughtTimer[player] = 0;
       }
     }
     return out;
   }
 
-  /** Side drag and the pit nudge, based on where the nearest cop sits relative to the player. */
-  private contactTactics(
-    player: number,
-    car: PursuitPlayer,
-    cop: { x: number; z: number },
+  /** IDLE: deploy against the nearest player who is over the engage speed (past the start grace). */
+  private stepIdle(
+    cop: number,
+    runtime: CopRuntime,
+    position: PursuitCop,
+    players: PursuitPlayer[],
+    inStartGrace: boolean,
     out: PursuitUpdate
   ): void {
-    const relx = cop.x - car.x;
-    const relz = cop.z - car.z;
-    const forward = relx * car.forwardX + relz * car.forwardZ;
-    const lateral = relx * -car.forwardZ + relz * car.forwardX;
-    const alongside = Math.abs(lateral) > Math.abs(forward) * 0.8;
-    if (!alongside) {
+    if (inStartGrace) {
       return;
     }
-    out.drags.push({ player, gripScale: this.config.sideGripScale, duration: this.config.effectSeconds });
-    if (
-      this.pitCooldown[player] <= 0 &&
-      forward < 1 &&
-      car.speedKph > this.config.disengageSpeedKph
-    ) {
-      const side = Math.sign(lateral) || 1;
-      const impulse = this.config.pitImpulse;
-      out.nudges.push({
-        player,
-        impulseX: -car.forwardZ * side * impulse,
-        impulseZ: car.forwardX * side * impulse,
+    let best = -1;
+    let bestDistance = Infinity;
+    for (let p = 0; p < players.length; p += 1) {
+      const player = players[p];
+      if (player === undefined || player.speedKph <= this.config.engageSpeedKph) continue;
+      const distance = Math.hypot(player.x - position.x, player.z - position.z);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = p;
+      }
+    }
+    if (best < 0) {
+      return;
+    }
+    runtime.state = "chase";
+    runtime.target = best;
+    runtime.lostTimer = 0;
+    runtime.retreatTimer = 0;
+    out.deploy.push({ cop, player: best });
+  }
+
+  /** CHASE: catch when close/touching; give up after a long clean break; nudge when alongside. */
+  private stepChase(
+    cop: number,
+    runtime: CopRuntime,
+    position: PursuitCop,
+    players: PursuitPlayer[],
+    dt: number,
+    out: PursuitUpdate
+  ): void {
+    const player = players[runtime.target];
+    if (player === undefined) {
+      runtime.state = "retreat";
+      runtime.retreatTimer = 0;
+      return;
+    }
+    const distance = Math.hypot(player.x - position.x, player.z - position.z);
+
+    if (distance <= this.config.catchRadiusM || position.contact === true) {
+      out.slows.push({
+        player: runtime.target,
+        scale: this.config.catchSlowScale,
+        duration: this.config.catchSlowSeconds,
       });
-      this.pitCooldown[player] = this.config.pitCooldownS;
+      out.caught.push({ player: runtime.target, cop });
+      runtime.state = "caught";
+      runtime.lostTimer = 0;
+      return;
+    }
+
+    if (distance > this.config.farRangeM) {
+      runtime.lostTimer += dt;
+      if (runtime.lostTimer >= this.config.lostContactSeconds) {
+        runtime.state = "retreat";
+        runtime.retreatTimer = 0;
+        runtime.lostTimer = 0;
+        runtime.target = -1;
+        return;
+      }
+    } else {
+      runtime.lostTimer = 0;
+    }
+
+    // Flavour only: a cop alongside may pit-nudge (no continuous drag or grip cut).
+    this.pitNudge(runtime, player, position, out);
+  }
+
+  /** RETREAT: hazards on in the host; despawn once clear (or at the hard cap). */
+  private stepRetreat(
+    cop: number,
+    runtime: CopRuntime,
+    position: PursuitCop,
+    players: PursuitPlayer[],
+    dt: number,
+    out: PursuitUpdate
+  ): void {
+    runtime.retreatTimer += dt;
+    const player = players[runtime.target];
+    const distance =
+      player === undefined ? Infinity : Math.hypot(player.x - position.x, player.z - position.z);
+    const clear = runtime.retreatTimer >= this.config.retreatSeconds && distance > this.config.despawnRangeM;
+    if (clear || runtime.retreatTimer >= this.config.retreatMaxSeconds) {
+      runtime.state = "idle";
+      runtime.target = -1;
+      runtime.lostTimer = 0;
+      runtime.retreatTimer = 0;
+      out.despawn.push({ cop });
     }
   }
 
-  /** True while a cop is actively pressuring this player (HUD/phone threat). */
+  /** A lateral shove when the cop sits alongside the player (physics flavour, no grip cut). */
+  private pitNudge(
+    runtime: CopRuntime,
+    player: PursuitPlayer,
+    position: PursuitCop,
+    out: PursuitUpdate
+  ): void {
+    if (runtime.pitCooldown > 0) {
+      return;
+    }
+    const relx = position.x - player.x;
+    const relz = position.z - player.z;
+    const distance = Math.hypot(relx, relz);
+    if (distance > this.config.contactRadiusM) {
+      return;
+    }
+    const forward = relx * player.forwardX + relz * player.forwardZ;
+    const lateral = relx * -player.forwardZ + relz * player.forwardX;
+    // Alongside: mostly lateral offset, not directly in front or behind.
+    if (Math.abs(lateral) <= Math.abs(forward) * 0.8) {
+      return;
+    }
+    if (player.speedKph <= this.config.engageSpeedKph * 0.5) {
+      return;
+    }
+    const side = Math.sign(lateral) || 1;
+    const impulse = this.config.pitImpulse;
+    out.nudges.push({
+      player: runtime.target,
+      impulseX: -player.forwardZ * side * impulse,
+      impulseZ: player.forwardX * side * impulse,
+    });
+    runtime.pitCooldown = this.config.pitCooldownS;
+  }
+
+  /** Per-cop state (HUD / host driving). */
+  stateOf(cop: number): CopState {
+    return this.cops[cop]?.state ?? "idle";
+  }
+
+  /** The player a cop is after, or -1 when idle. */
+  targetOf(cop: number): number {
+    return this.cops[cop]?.target ?? -1;
+  }
+
+  /** True while any cop is actively chasing (or just caught) this player (HUD/phone threat). */
   isEngaged(player: number): boolean {
-    return this.engaged[player] ?? false;
+    for (const cop of this.cops) {
+      if ((cop.state === "chase" || cop.state === "caught") && cop.target === player) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** 0..1 threat, for the HUD meter and the phone readout. */
@@ -270,54 +398,66 @@ export interface CopPlan {
   distance: number;
 }
 
+export interface CopPlanOptions {
+  /** Lateral offset (m) a retreating cop pulls to, away from the player. Default 12. */
+  retreatOffsetM?: number;
+}
+
 /**
- * Where a police car should aim this step, from the nearest human player and whether that player is
- * being governed. "Ahead" (interceptor brake-check) and "alongside" (side drag) are relative to the
- * player's heading; otherwise the cop just chases. When the player is slow and the cop is close, the
- * cop **patrols** the racing line (hazards on) instead of shoving; otherwise it closes in so a
- * speeding player can be intercepted. Pure, so it is unit-tested in Node.
+ * Where a police car should aim this step, given its state and its target player. While chasing it
+ * boxes the player ("ahead" interceptor / "alongside" side drag / straight chase); while retreating
+ * it pulls to the **outer side** (lateral offset away from the player) with hazards on. Pure, so it
+ * is unit-tested in Node.
  */
 export function copPlan(
   copPos: { x: number; z: number },
   players: CopPlayer[],
-  isEngaged: (player: number) => boolean,
-  options: { patrolRangeM: number; engageSpeedKph: number }
+  state: CopState,
+  player: number,
+  options: CopPlanOptions = {}
 ): CopPlan {
-  let player = -1;
-  let best = Infinity;
-  for (let i = 0; i < players.length; i += 1) {
-    const distance = Math.hypot(players[i].x - copPos.x, players[i].z - copPos.z);
-    if (distance < best) {
-      best = distance;
-      player = i;
-    }
-  }
-  if (player < 0) {
+  const p = players[player];
+  if (p === undefined) {
     return { target: undefined, player: -1, patrol: true, distance: Infinity };
   }
-  const p = players[player];
-  const engaged = isEngaged(player);
-  if (!engaged && p.speedMs * 3.6 < options.engageSpeedKph && best <= options.patrolRangeM) {
-    // Disengaged: the player is slow and we're close — ease off with hazards (no more shoving).
-    return { target: undefined, player, patrol: true, distance: best };
-  }
+  const distance = Math.hypot(p.x - copPos.x, p.z - copPos.z);
   const vx = p.forwardX * p.speedMs;
   const vz = p.forwardZ * p.speedMs;
+
+  if (state === "retreat") {
+    // Pull off to whichever side of the player we're already on (outer side), easing off.
+    const relx = copPos.x - p.x;
+    const relz = copPos.z - p.z;
+    const lateral = relx * -p.forwardZ + relz * p.forwardX;
+    const side = Math.sign(lateral) || 1;
+    const offset = options.retreatOffsetM ?? 12;
+    return {
+      target: {
+        x: p.x - p.forwardZ * side * offset,
+        z: p.z + p.forwardX * side * offset,
+        vx,
+        vz,
+      },
+      player,
+      patrol: true,
+      distance,
+    };
+  }
+
+  // Chase: intercept from ahead, hold station alongside, else run at the player.
   const relx = copPos.x - p.x;
   const relz = copPos.z - p.z;
   const forward = relx * p.forwardX + relz * p.forwardZ;
   const lateral = relx * -p.forwardZ + relz * p.forwardX;
-  if (engaged && forward > 2) {
-    // Interceptor: pull in front and ease off to brake-check the player.
+  if (forward > 2) {
     return {
       target: { x: p.x + p.forwardX * 10, z: p.z + p.forwardZ * 10, vx, vz },
       player,
       patrol: false,
-      distance: best,
+      distance,
     };
   }
-  if (engaged && Math.abs(lateral) > 2) {
-    // Side drag: hold station alongside for the grip cut.
+  if (Math.abs(lateral) > 2) {
     const side = Math.sign(lateral) || 1;
     return {
       target: {
@@ -328,8 +468,8 @@ export function copPlan(
       },
       player,
       patrol: false,
-      distance: best,
+      distance,
     };
   }
-  return { target: { x: p.x, z: p.z, vx, vz }, player, patrol: false, distance: best };
+  return { target: { x: p.x, z: p.z, vx, vz }, player, patrol: false, distance };
 }

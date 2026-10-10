@@ -27,9 +27,9 @@ export class AiInputSource implements InputSource {
     this.obstacles = obstacles;
   }
 
-  /** Patrol / police-disengage pace (1 = full, <1 = easing off). */
-  setPatrol(on: boolean): void {
-    this.driver.setSpeedScale(on ? 0.6 : 1);
+  /** Pace scale for the driver (1 = full; police retreat <1, boost >1). */
+  setSpeedScale(scale: number): void {
+    this.driver.setSpeedScale(scale);
   }
 
   update(input: PlayerInput, dt: number): void {

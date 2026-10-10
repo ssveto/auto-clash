@@ -590,6 +590,31 @@ export class Vehicle {
   }
 
   /**
+   * Enable or disable the body for the cop pool (D124). A disabled body is parked out of the
+   * simulation (no collisions, no integration). Enabling clears any leftover motion so a
+   * redeployed car starts clean — set the pose with `placeAt` first.
+   */
+  setEnabled(enabled: boolean): void {
+    this.body.setEnabled(enabled);
+    if (enabled) {
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+  }
+
+  isEnabled(): boolean {
+    return this.body.isEnabled();
+  }
+
+  /** Teleport the car to a pose and clear its motion — deploying/recycling a pooled cop. */
+  placeAt(position: Vec3, yaw = 0): void {
+    this.body.setTranslation({ x: position.x, y: position.y, z: position.z }, true);
+    this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+
+  /**
    * Cap engine force / top speed and add drag for `duration` seconds — the police **speed
    * governor**. `scale` (0..1) is the fraction of full pace left; the strongest cut wins while
    * several overlap, so a player can't be slowed below the configured floor by stacking.

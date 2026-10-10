@@ -17,8 +17,10 @@ import {
 import {
   Pursuit,
   type CaughtEvent,
-  type DragEvent,
+  type DeployEvent,
+  type DespawnEvent,
   type NudgeEvent,
+  type PursuitCop,
   type SlowEvent,
 } from "./pursuit";
 import type { Vec3 } from "../physics/vehicle_tuning";
@@ -41,14 +43,16 @@ export interface GameUpdate {
   hits: HitEvent[];
   slips: SlipEvent[];
   shieldBlocks: number[];
-  /** Pursuit: engine/accel governor on a sped-up player. */
+  /** Pursuit: the one-shot catch speed penalty (no continuous governor). */
   slows: SlowEvent[];
-  /** Pursuit: side drag (grip cut) while an interceptor is alongside. */
-  drags: DragEvent[];
-  /** Pursuit: pit nudge (lateral shove) that forces a counter-steer. */
+  /** Pursuit: pit nudge (lateral shove) that forces a counter-steer (physics flavour). */
   nudges: NudgeEvent[];
-  /** Pursuit: feedback when a player is pinned next to a cop (no freeze). */
+  /** Pursuit: feedback when a cop catches a player. */
   caught: CaughtEvent[];
+  /** Pursuit: pool → place a cop behind a player and enable it. */
+  deploy: DeployEvent[];
+  /** Pursuit: park a cop back in the pool (disable + hide). */
+  despawn: DespawnEvent[];
 }
 
 export interface DirectorOptions {
@@ -66,7 +70,7 @@ export interface GameDirector {
   /** The pursuit rules, or null outside Pursuit mode. */
   readonly pursuit: Pursuit | null;
   /** Advance one fixed step with the current car frames and cop positions. */
-  update(dt: number, players: PlayerFrame[], cops?: Array<{ x: number; z: number }>): GameUpdate;
+  update(dt: number, players: PlayerFrame[], cops?: PursuitCop[]): GameUpdate;
   /** True while a player is being actively pressured by police (HUD). */
   isEngaged(player: number): boolean;
 }
@@ -90,7 +94,7 @@ export function createGameDirector(
     update(
       dt: number,
       players: PlayerFrame[],
-      cops: Array<{ x: number; z: number }> = []
+      cops: PursuitCop[] = []
     ): GameUpdate {
       race?.update(
         dt,
@@ -103,9 +107,10 @@ export function createGameDirector(
         slips: [],
         shieldBlocks: [],
         slows: [],
-        drags: [],
         nudges: [],
         caught: [],
+        deploy: [],
+        despawn: [],
       };
 
       // Items only run while racing — not on the grid, not after the flag.
@@ -143,9 +148,10 @@ export function createGameDirector(
           cops
         );
         update.slows = pursuitUpdate.slows;
-        update.drags = pursuitUpdate.drags;
         update.nudges = pursuitUpdate.nudges;
         update.caught = pursuitUpdate.caught;
+        update.deploy = pursuitUpdate.deploy;
+        update.despawn = pursuitUpdate.despawn;
       }
 
       return update;

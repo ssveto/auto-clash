@@ -1151,6 +1151,34 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `PLAN.md` and an earlier DECISIONS entry stay as history). No protocol change (`"v":1`); host
   136 / relay 27 tests and the controller build pass unchanged.
 
+- **D124** **Pursuit reworked to a per-cop state machine + cop pool** (user request: replace the
+  continuous "catch & slow" governor with a clear, per-cop AI that deploys, chases, catches once,
+  and can be escaped). Supersedes the D122 pursuit rules (the AI driver and `copAiConfig` idea carry
+  over). (1) **`gameplay/pursuit.ts`** is now a pure **state machine**, one per cop:
+  `IDLE →(player > engageSpeedKph 120, past startGraceSeconds 3)→ CHASE →(≤ catchRadiusM 4.5 /
+  physical contact)→ CAUGHT →(one-shot player applySlow(0.7, 2 s); 140 → ~98 km/h)→ RETREAT →
+  (gap > despawnRangeM 60 after retreatSeconds 3.5, or retreatMaxSeconds 8)→ despawn → IDLE`.
+  `CHASE → RETREAT` also fires on **LOST_CONTACT** (> farRangeM 45 for lostContactSeconds 13). The
+  continuous **speed governor** and **side drag** are **removed** — the catch penalty is the *only*
+  speed effect; a cop **alongside** may still **pit-nudge** as physics flavour. Accessors
+  `stateOf(cop)` / `targetOf(cop)` / `heatOf` / `isEngaged`; events `slows / nudges / caught /
+  deploy / despawn`. (2) **`gameplay/ai_driver.ts`**: new **`copAiConfig()`** — a cop corners like a
+  rival (`cornerSafety` 0.7) and is **pinned to 140 km/h** (`maxSpeedMs` 39, the player cap), always
+  aiming at the player; `setSpeedScale` accepts >1 for the boost; a public **`upcomingRadius()`**
+  lets the host gate the boost to straights. `nearestIndex` now records its result so a bootstrap
+  scan isn't repeated inconsistently. (3) **`copPlan()`** takes the cop **state** + target player;
+  its **retreat** tactic pulls to the **outer side** (lateral offset away from the player) with
+  hazards on. (4) **Pool** — `Vehicle.setEnabled()` (zeroes motion on enable) + `placeAt()`, and
+  `VehicleView.setVisible()`; `main.ts` builds **2 cops disabled + hidden**, deploys each ~70 m
+  behind the target on the `aiPath` when the machine says so (`pointBehind`), drives chase
+  (`copPlan` + a boost only when far >35 m **and** on a straight), drives retreat (hazards + 80 km/h
+  + outer offset) and parks them on despawn. (5) **Tests**: pursuit rules rewritten for the
+  transitions (deploy over 120 / none below; catch → slow + retreat; despawn past 60 m; hard-cap
+  despawn; lost-contact retreat; heat; `copPlan` chase/retreat), director updated to deploy + catch,
+  and `ai_track` gained a deterministic **straight escape + catch-on-slow** sim plus a
+  **deploy-and-engage** real-track check; `vehicle` gained a `setEnabled`/`placeAt` pool sanity test.
+  **143 host tests**; `npm run typecheck`, `npm test`, `npm run build` pass.
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);

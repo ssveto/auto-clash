@@ -221,6 +221,12 @@ export class VehicleView {
     this.hazard = on;
   }
 
+  /** Show/hide the whole car (body + fake shadow) — a pooled cop that is parked. */
+  setVisible(visible: boolean): void {
+    this.group.visible = visible;
+    this.shadow.visible = visible;
+  }
+
   sync(phase = 0): void {
     const position = this.vehicle.position();
     const rotation = this.vehicle.rotation();

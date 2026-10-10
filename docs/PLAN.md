@@ -155,13 +155,16 @@ The relay, controller and wire protocol (`docs/PROTOCOL.md`) are unchanged by en
 - **Oil slick** (D103): the third item — dropped behind, it cuts the grip of any car that crosses
   it (`Vehicle.applyGripScale`, bounded so the no-spin governor holds). Rendered as one more
   instanced draw. Verified 60 fps headless.
-- **Pursuit police** (D104, reworked **D122**): `gameplay/ai_driver.ts` (pure-pursuit, speed-scaled
-  look-ahead + grip-limited corner speed + separation/stuck recovery) + `gameplay/pursuit.ts`
-  (**catch & slow** speed governor, side drag, pit nudge, disengage-with-hazards) +
-  `input/ai_input_source.ts`; a cop is a `Vehicle` driven through the input seam. Two cops spawn
-  behind the grid (outside the governor radius, plus a start grace) and chase/box the nearest player;
-  a full heat meter **slows** rather than freezes. `VehicleView` gained a flashing siren light bar and
-  a disengage **hazard** (amber) mode; the HUD shows HEAT %. Verified 60 fps headless.
+- **Pursuit police** (D104, reworked **D122** then **D124**): `gameplay/ai_driver.ts` (pure-pursuit,
+  speed-scaled look-ahead + grip-limited corner speed + separation/stuck recovery; `copAiConfig()`
+  pins a cop to 140 km/h with rival-level cornering) + `gameplay/pursuit.ts` (**per-cop state
+  machine** `IDLE → CHASE → CAUGHT → RETREAT → IDLE`: deploy ~70 m behind on a >120 player, one-shot
+  catch `applySlow(0.7, 2 s)`, lost-contact give-up, outer-side retreat with hazards) +
+  `input/ai_input_source.ts`; a cop is a `Vehicle` driven through the input seam. Two cops live in a
+  **pool** (`Vehicle.setEnabled`/`placeAt` + `VehicleView.setVisible`), created disabled + hidden and
+  recycled on despawn. Continuous governor/side-drag are gone; pit nudges remain. `VehicleView` has a
+  flashing siren light bar and a retreat **hazard** (amber) mode; the HUD shows HEAT %. Verified
+  60 fps headless.
 - **Host → phone events** (D105): `vibrate` on hits/busts, `finished` with position, and a
   `status` line (`Lap x/y` + item/HEAT) on change — the phone shows the readout and buzzes.
 - **Gameplay polish** (D106): instanced **effect pulses** (hit/shield/pickup/bust) + per-mode
