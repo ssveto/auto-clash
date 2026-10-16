@@ -16,8 +16,10 @@ converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
   (Network / Keyboard) and render scale, then start. Network mode opens a **lobby popup**
   (`src/ui/lobby.ts`) with the join QR + the roster of joined players.
 - `relay/` — Node + TS: `RoomManager` (rooms, slots, reconnect), validation, rate limiting,
-  connection/frame caps, a 10 s idle eviction and an origin-checked `/ws` (`docs/PROTOCOL.md` §5.1),
-  tests, and an HTTP/HTTPS static server (dotfile/symlink-safe, CSP headers) serving controller
+  connection/frame caps, a 10 s idle eviction, a failed-join lockout and an origin-checked `/ws`
+  (`docs/PROTOCOL.md` §5.1), tests, and an HTTP/HTTPS static server (dotfile/symlink-safe,
+  allow-listed to `index.html` + `dist/` + `content/` so project files and keys are unreachable,
+  CSP headers) serving controller
   (`/`), host (`/game/`) and `/ws`.
 - `controller/` — TS + esbuild phone app: tilt steering, touch pedals, reconnect. The tilt feel is
   tunable live with `?tune=1` (sliders) — see `docs/TUNING.md`.
@@ -82,7 +84,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps (143 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps + track projector (152 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -118,6 +120,9 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   sites** — a chevron barricade + a cone triangle + an amber beacon, all one instanced draw
   (`render/hazard_view.ts`) sized to read from 150 m. Each only appears once the leader is within
   150 m, then gets a matching fixed Rapier collider. Params: `?ai=0..3`, `?hazards=0`.
+  **Track projection** (gaps, hazard reveal) uses the windowed `TrackProjector`
+  (`race/track_position.ts`, D136): it seeds each car's search from last step's segment, so the
+  old per-car-per-step full centreline scan (`projectToTrack`) and per-frame `trackLength` are gone.
 - **Live handling tuning (D131):** `?tune=1` adds a bottom-left **Tune** pill (or `` ` ``) opening
   sliders for the car's steering/braking physics. It works because `main.ts` builds **one shared
   `VehicleTuning`** (`defaultTuning()`) passed to every car, and the panel (`ui/handling_tune.ts`)
@@ -125,7 +130,9 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   `localStorage` (`autoclash.handling-tune`), range-clamped. Baked defaults live in
   `defaultTuning()`; D131 set `brakeYawCut` 0.3→**0.15**, `steerResponse` 12→**16**,
   `steerMinDeg` 6→**8** (superseding D093/D096's planted-under-braking feel). The phone's own
-  tilt panel (`?tune=1` on the controller) shares the same doc: **`docs/TUNING.md`**.
+  tilt panel (`?tune=1` on the controller) shares the same doc: **`docs/TUNING.md`**. Phone-side
+  knobs are clamped to `TILT_RANGES` (`controller/src/motion.ts`, D136) — the panel, `localStorage`
+  and the Lab's pushed values all share those bounds, so a pushed `NaN`/`0` can't freeze steering.
 - **AI + pursuit state machine (D124):** `gameplay/ai_driver.ts` is a pure-pursuit controller with a
   **speed-scaled look-ahead**, a **grip-limited corner speed** (sharpest radius over an arc →
   `sqrt(maxLateralG·g·R)`), **separation** steering, **stuck reverse-recovery**, open/closed paths,

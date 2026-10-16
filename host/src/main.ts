@@ -28,7 +28,7 @@ import type { InputMessage, PlayerJoined, PlayerLeft } from "./net/protocol";
 import { Vehicle } from "./physics/vehicle";
 import { defaultTuning } from "./physics/vehicle_tuning";
 import { Race, type RaceCheckpoint } from "./race/race";
-import { gapSeconds, projectToTrack, trackLength } from "./race/track_position";
+import { gapSeconds, TrackProjector, trackLength } from "./race/track_position";
 import { ChaseCamera } from "./render/chase_camera";
 import { AdaptiveScale } from "./render/adaptive_scale";
 import { addEnvironment } from "./render/environment";
@@ -145,6 +145,14 @@ async function startGame(config: HostConfig): Promise<void> {
     buildArena(scene, world);
   }
 
+  // Coherence-aware projection for the sim loop (D135): cars move along the centreline, so a
+  // windowed search around the previous index replaces a full O(n) centreline scan per car per
+  // step — and the arc length is computed here once instead of every frame.
+  const projector =
+    hudTrack !== undefined && hudTrack.points.length >= 2
+      ? new TrackProjector(hudTrack.points, hudTrack.closed)
+      : null;
+
   // Grid: human players (keyboard/gamepad or phone slots) + AI rivals filling the leftover slots.
   // The grid holds 4 cars; AI needs a centreline to follow, so it is dropped on the bare arena.
   const humanCount = config.playerCount;
@@ -182,7 +190,7 @@ async function startGame(config: HostConfig): Promise<void> {
     config.hazards && hudTrack !== undefined && hudTrack.points.length >= 2
       ? new Obstacles(
           hazardSpotsFromPath(hudTrack, 90, 0x51ce),
-          trackLength(hudTrack.points, hudTrack.closed)
+          projector?.length ?? trackLength(hudTrack.points, hudTrack.closed)
         )
       : null;
   const hazardView =
@@ -379,6 +387,17 @@ async function startGame(config: HostConfig): Promise<void> {
   const frameWindow: number[] = [];
   const FRAME_WINDOW = 90;
 
+  // Pools reused by every physics step (the car set is fixed for the race, so allocate once).
+  // The AI/cop input sources only read these snapshot objects — they never retain them.
+  const carSnapshots = vehicles.map(() => ({ x: 0, z: 0, forwardX: 0, forwardZ: 0, speedMs: 0 }));
+  const obstaclesFor = carSnapshots.map((_, i) => carSnapshots.filter((__, j) => j !== i));
+  const playerPositions = vehicles.map(() => ({ x: 0, y: 0, z: 0 }));
+  const playerForwards = vehicles.map(() => ({ x: 0, y: 0, z: -1 }));
+  const draftCars = vehicles.map(() => ({ x: 0, z: 0, forwardX: 0, forwardZ: 0 }));
+  const draftSpeeds = new Array<number>(vehicles.length).fill(0);
+  /** Last projected centreline segment per car; seeds the windowed projection (D135). */
+  const trackHints = new Array<number>(vehicles.length).fill(-1);
+
   function frame(now: number): void {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
@@ -412,22 +431,31 @@ async function startGame(config: HostConfig): Promise<void> {
       router.update(fixed);
 
       // Snapshot every car (position + heading + speed) once: drives the AI, cops and drafting.
-      const playerPositions = vehicles.map((vehicle) => vehicle.position());
-      const playerForwards = vehicles.map((vehicle) => vehicle.forward());
-      const carSnapshots = vehicles.map((_, i) => ({
-        x: playerPositions[i].x,
-        z: playerPositions[i].z,
-        forwardX: playerForwards[i].x,
-        forwardZ: playerForwards[i].z,
-        speedMs: vehicles[i].speedMs(),
-      }));
+      // The arrays are pooled (allocated once, above) — this runs for every physics step.
+      for (let i = 0; i < vehicles.length; i += 1) {
+        const vehicle = vehicles[i];
+        const position = vehicle.position();
+        const forward = vehicle.forward();
+        playerPositions[i].x = position.x;
+        playerPositions[i].y = position.y;
+        playerPositions[i].z = position.z;
+        playerForwards[i].x = forward.x;
+        playerForwards[i].y = forward.y;
+        playerForwards[i].z = forward.z;
+        const snapshot = carSnapshots[i];
+        snapshot.x = position.x;
+        snapshot.z = position.z;
+        snapshot.forwardX = forward.x;
+        snapshot.forwardZ = forward.z;
+        snapshot.speedMs = vehicle.speedMs();
+      }
 
       // AI rivals: hand each its own state plus the other cars to avoid, then drive.
       for (let r = 0; r < aiRacers.length; r += 1) {
         const racer = aiRacers[r];
         const slot = humanCount + r;
         racer.source.setCar(carSnapshots[slot]);
-        racer.source.setObstacles(carSnapshots.filter((_, i) => i !== slot));
+        racer.source.setObstacles(obstaclesFor[slot]);
         racer.source.update(racer.input, fixed);
       }
       const inputs = vehicles.map((_, i) =>
@@ -458,7 +486,7 @@ async function startGame(config: HostConfig): Promise<void> {
           retreatOffsetM: RETREAT_OFFSET_M,
         });
         copSources[c].setTarget(plan.target);
-        copSources[c].setObstacles(carSnapshots.filter((_, i) => i !== plan.player));
+        copSources[c].setObstacles(obstaclesFor[plan.player]);
         const retreat = plan.patrol;
         copViews[c].setHazard(retreat);
         copSources[c].setSpeedScale(retreat ? pursuit.config.retreatSpeedScale : 1);
@@ -478,16 +506,15 @@ async function startGame(config: HostConfig): Promise<void> {
 
       // Slipstream: a car tucked behind another drafts. Applied just before the step.
       if (hudTrack !== undefined) {
-        const draftCars = vehicles.map((vehicle, i) => {
-          const forward = vehicle.forward();
-          return {
-            x: playerPositions[i].x,
-            z: playerPositions[i].z,
-            forwardX: forward.x,
-            forwardZ: forward.z,
-          };
-        });
-        const draft = draftStrength(draftCars, vehicles.map((vehicle) => vehicle.speedMs()));
+        for (let i = 0; i < vehicles.length; i += 1) {
+          const car = draftCars[i];
+          car.x = playerPositions[i].x;
+          car.z = playerPositions[i].z;
+          car.forwardX = playerForwards[i].x;
+          car.forwardZ = playerForwards[i].z;
+          draftSpeeds[i] = carSnapshots[i].speedMs;
+        }
+        const draft = draftStrength(draftCars, draftSpeeds);
         for (let i = 0; i < vehicles.length; i += 1) {
           vehicles[i].setDraft(draft[i]);
         }
@@ -584,13 +611,16 @@ async function startGame(config: HostConfig): Promise<void> {
 
       // Hazards: reveal ahead of the pack, then register hits (a physical collider is added when a
       // hazard appears, so the car actually bumps it; the hit event is the feedback).
-      if (obstacles !== null && hudTrack !== undefined) {
+      if (obstacles !== null && hudTrack !== undefined && projector !== null) {
         let leaderArc = 0;
-        for (const position of playerPositions) {
-          const projection = projectToTrack(hudTrack.points, hudTrack.closed, position.x, position.z);
-          if (projection !== null) {
-            leaderArc = Math.max(leaderArc, projection.distance);
+        for (let i = 0; i < playerPositions.length; i += 1) {
+          const position = playerPositions[i];
+          const projection = projector.project(position.x, position.z, trackHints[i]);
+          if (projection === null) {
+            continue;
           }
+          trackHints[i] = projection.index;
+          leaderArc = Math.max(leaderArc, projection.distance);
         }
         const hazardUpdate = obstacles.update(fixed, leaderArc, playerPositions);
         for (const spawn of hazardUpdate.spawns) {
@@ -606,6 +636,11 @@ async function startGame(config: HostConfig): Promise<void> {
       world.step();
       accumulator -= fixed;
       steps += 1;
+    }
+    // Backlog guard: after a long stall (hidden tab, GC pause, a GPU hiccup) drop the debt rather
+    // than replay it forever, which would pin every frame at the 5-step cap in permanent slow motion.
+    if (accumulator > 0.25) {
+      accumulator = 0.25;
     }
     const simMs = performance.now() - simStart;
 
@@ -641,6 +676,9 @@ async function startGame(config: HostConfig): Promise<void> {
     );
     const stats = renderer.stats();
     const raceState = director.race;
+    // Race standings once per frame: `progress()` sorts + allocates, so it is computed here and
+    // reused by the phone-status block, the gap estimate and the HUD.
+    const raceProgress = raceState?.progress() ?? null;
 
     // Network lobby popup: QR + joined roster. Shown until the grid is full (arena / single
     // player) or the race leaves its `waiting` phase, then hidden so the countdown is clear.
@@ -677,12 +715,11 @@ async function startGame(config: HostConfig): Promise<void> {
     }
 
     // Host → phone: lap + item/HEAT status on change, and a one-shot finish event.
-    if (net !== null && raceState !== null) {
-      const progress = raceState.progress();
-      for (let i = 0; i < progress.length; i += 1) {
+    if (net !== null && raceState !== null && raceProgress !== null) {
+      for (let i = 0; i < raceProgress.length; i += 1) {
         const id = playerIdBySlot[i];
         if (id === undefined) continue;
-        const info = progress[i];
+        const info = raceProgress[i];
         if (info.finished) {
           if (!finishSent[i]) {
             finishSent[i] = true;
@@ -703,15 +740,17 @@ async function startGame(config: HostConfig): Promise<void> {
       }
     }
     // Gap to the leader (arc-length estimate) + best laps for the HUD.
-    const raceProgress = raceState?.progress();
     let gaps: number[] = [];
-    if (raceProgress !== undefined && hudTrack !== undefined) {
-      const length = trackLength(hudTrack.points, hudTrack.closed);
+    if (raceProgress !== null && hudTrack !== undefined && projector !== null) {
+      const length = projector.length;
       const distances = vehicles.map((vehicle, i) => {
         const info = raceProgress[i];
         const lapsDone = info?.finished ? lapCount : Math.max(0, (info?.lap ?? 1) - 1);
         const position = vehicle.position();
-        const projection = projectToTrack(hudTrack.points, hudTrack.closed, position.x, position.z);
+        const projection = projector.project(position.x, position.z, trackHints[i]);
+        if (projection !== null) {
+          trackHints[i] = projection.index;
+        }
         return lapsDone * length + (projection?.distance ?? 0);
       });
       gaps = gapSeconds(distances, GAP_REF_SPEED_MS);
@@ -745,7 +784,7 @@ async function startGame(config: HostConfig): Promise<void> {
             raceTime: raceState.raceTime,
             ready: readyPlayerCount(),
             total: humanCount,
-            progress: raceState.progress().map((entry, i) => ({
+            progress: (raceProgress ?? []).map((entry, i) => ({
               position: entry.position,
               lap: entry.lap,
               laps: entry.laps,
@@ -786,6 +825,22 @@ function startNetwork(
   });
   net.events.on("player_joined", (message) => {
     const joined = message as PlayerJoined;
+    // Wire data is not trusted to be well-formed: a bad slot must never index our arrays (a
+    // string key like "__proto__" would even hit the prototype rather than read undefined).
+    if (
+      typeof joined.playerId !== "string" ||
+      typeof joined.name !== "string" ||
+      !Number.isInteger(joined.slot) ||
+      joined.slot < 0 ||
+      joined.slot >= phoneBySlot.length
+    ) {
+      // The relay admits MAX_PLAYERS (4) phones into any room; with fewer configured slots there
+      // is no car for this phone — tell it rather than leaving it connected to nothing.
+      if (typeof joined.playerId === "string" && joined.playerId !== "") {
+        net.sendEvent(joined.playerId, "status", { text: "No car available — room is full" });
+      }
+      return;
+    }
     const source = phoneBySlot[joined.slot];
     if (source !== undefined) {
       phoneByPlayer.set(joined.playerId, source);
@@ -795,14 +850,21 @@ function startNetwork(
   });
   net.events.on("player_left", (message) => {
     const left = message as PlayerLeft;
+    if (typeof left.playerId !== "string") {
+      return;
+    }
     phoneByPlayer.get(left.playerId)?.reset();
-    if (playerIdBySlot[left.slot] === left.playerId) {
+    phoneByPlayer.delete(left.playerId); // never leave a stale id→source entry behind
+    if (Number.isInteger(left.slot) && playerIdBySlot[left.slot] === left.playerId) {
       playerIdBySlot[left.slot] = undefined;
       playerNameBySlot[left.slot] = undefined;
     }
   });
   net.events.on("input", (message) => {
     const input = message as InputMessage;
+    if (typeof input.playerId !== "string") {
+      return;
+    }
     phoneByPlayer.get(input.playerId)?.setFromMessage(input as unknown as Record<string, unknown>);
   });
   net.events.on("error", (message) => {

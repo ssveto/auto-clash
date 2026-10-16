@@ -1,4 +1,4 @@
-import { DEFAULT_TILT_TUNING, type MotionController, type TiltTuning } from "./motion";
+import { DEFAULT_TILT_TUNING, TILT_RANGES, type MotionController, type TiltTuning } from "./motion";
 
 /**
  * Dev-only tilt-tuning panel (enabled by `?tune=1`). Sliders write straight to the
@@ -15,12 +15,14 @@ interface SliderSpec {
   step: number;
 }
 
+/** Slider ranges come from `TILT_RANGES` (motion.ts) so the panel, `localStorage` and the wire
+ *  all clamp to the same bounds. */
 const SLIDERS: SliderSpec[] = [
-  { key: "maxTiltDeg", label: "Max tilt (°)", min: 15, max: 60, step: 1 },
-  { key: "steerGain", label: "Max steer", min: 0.3, max: 1, step: 0.05 },
-  { key: "deadzone", label: "Deadzone", min: 0, max: 0.15, step: 0.01 },
-  { key: "smoothing", label: "Response", min: 2, max: 20, step: 1 },
-  { key: "curveExponent", label: "Curve", min: 1, max: 2.5, step: 0.1 },
+  { key: "maxTiltDeg", label: "Max tilt (°)", ...TILT_RANGES.maxTiltDeg, step: 1 },
+  { key: "steerGain", label: "Max steer", ...TILT_RANGES.steerGain, step: 0.05 },
+  { key: "deadzone", label: "Deadzone", ...TILT_RANGES.deadzone, step: 0.01 },
+  { key: "smoothing", label: "Response", ...TILT_RANGES.smoothing, step: 1 },
+  { key: "curveExponent", label: "Curve", ...TILT_RANGES.curveExponent, step: 0.1 },
 ];
 
 /** Read saved knobs from `localStorage`, clamped to the slider ranges. */

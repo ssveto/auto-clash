@@ -29,6 +29,20 @@ export const DEFAULT_TILT_TUNING: TiltTuning = {
   curveExponent: 1.5,
 };
 
+/**
+ * Safe range for every knob, shared by the `?tune=1` sliders (`tune.ts`), the persisted values and
+ * anything pushed over the wire (the Driving Lab's `tilt` event). Anything outside is clamped, and
+ * non-finite values are ignored: a `0` max-tilt divides by zero (full lock forever) and a `NaN`
+ * makes every input frame non-finite, which the relay rejects — a dead controller.
+ */
+export const TILT_RANGES: Record<keyof TiltTuning, { min: number; max: number }> = {
+  maxTiltDeg: { min: 15, max: 60 },
+  steerGain: { min: 0.3, max: 1 },
+  deadzone: { min: 0, max: 0.15 },
+  smoothing: { min: 2, max: 20 },
+  curveExponent: { min: 1, max: 2.5 },
+};
+
 export class MotionController {
   steer = 0;
   available = false;
@@ -63,14 +77,30 @@ export class MotionController {
     this.calibrated = true;
   }
 
-  /** Merge a partial set of feel knobs (used by the tuning panel + persisted values). */
+  /**
+   * Merge a partial set of feel knobs (used by the tuning panel, persisted values, and the
+   * Driving Lab's `tilt` event over the wire). Unknown keys are ignored and every value is
+   * range-clamped: this is the single choke point for untrusted tuning input, so a bad value can
+   * never freeze or NaN the steering.
+   */
   setTuning(partial: Partial<TiltTuning>): void {
-    Object.assign(this.tuning, partial);
+    for (const key of Object.keys(TILT_RANGES) as Array<keyof TiltTuning>) {
+      const value = partial[key];
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        continue;
+      }
+      const range = TILT_RANGES[key];
+      this.tuning[key] = clamp(value, range.min, range.max);
+    }
   }
 
-  /** Set one feel knob by name. */
+  /** Set one feel knob by name, clamped to its safe range. */
   setKnob(key: keyof TiltTuning, value: number): void {
-    this.tuning[key] = value;
+    const range = TILT_RANGES[key];
+    if (range === undefined || !Number.isFinite(value)) {
+      return;
+    }
+    this.tuning[key] = clamp(value, range.min, range.max);
   }
 
   /** A copy of the current feel knobs. */

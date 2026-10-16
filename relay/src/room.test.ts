@@ -8,6 +8,8 @@ class FakeConnection implements Connection {
   readonly sent: Record<string, unknown>[] = [];
   closed = false;
 
+  constructor(readonly key?: string) {}
+
   send(payload: string): void {
     this.sent.push(JSON.parse(payload) as Record<string, unknown>);
   }
@@ -322,4 +324,50 @@ test("an unknown event name is forwarded verbatim for forward-compatibility", ()
 
 test("default reconnect window matches the protocol", () => {
   assert.equal(RECONNECT_WINDOW_MS, 30_000);
+});
+
+test("a client that guesses many wrong codes is locked out", () => {
+  const manager = makeManager();
+  createRoom(manager); // occupies the first code ("AAAAA")
+  const guesser = new FakeConnection("10.0.0.9");
+
+  // Wrong codes only exist as a guess; after a window's worth of them the client is locked out.
+  for (let i = 0; i < 8; i += 1) {
+    manager.handleMessage(guesser, frame({ type: "join", code: "BBBBB", name: "guess" }));
+  }
+  assert.equal(guesser.last("error").code, "room_not_found");
+
+  // Locked out: even the real code is refused, and the response is indistinguishable.
+  manager.handleMessage(guesser, frame({ type: "join", code: "AAAAA", name: "guess" }));
+  assert.equal(guesser.last("error").code, "room_not_found");
+});
+
+test("the join lockout is per client, not global", () => {
+  const manager = makeManager();
+  const { code } = createRoom(manager);
+  const attacker = new FakeConnection("10.0.0.9");
+  for (let i = 0; i < 9; i += 1) {
+    manager.handleMessage(attacker, frame({ type: "join", code: "BBBBB", name: "guess" }));
+  }
+
+  // A different player, from a different address, still joins normally.
+  const honest = new FakeConnection("10.0.0.10");
+  manager.handleMessage(honest, frame({ type: "join", code, name: "Sveto" }));
+  assert.equal(honest.last("joined").slot, 0);
+});
+
+test("a second socket presenting a live token takes the slot and the stale socket is closed", () => {
+  const manager = makeManager({ reconnectWindowMs: 1000 });
+  const { host, code } = createRoom(manager);
+  const first = new FakeConnection();
+  manager.handleMessage(first, frame({ type: "join", code, name: "Sveto" }));
+  const token = first.last("joined").resumeToken as string;
+
+  const second = new FakeConnection();
+  manager.handleMessage(second, frame({ type: "join", code, name: "Sveto", resumeToken: token }));
+
+  assert.equal(second.last("joined").playerId, "p1");
+  assert.equal(first.closed, true, "the stale socket is closed, so only one drives the car");
+  assert.equal(host.last("player_joined").resumed, true);
+  assert.equal(manager.roomCount(), 1);
 });

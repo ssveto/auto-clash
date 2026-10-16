@@ -185,8 +185,9 @@ export class Vehicle {
     const handbrake = input.handbrake;
     const steerInput = clamp(input.steer, -1, 1);
     const steerAmount = Math.abs(steerInput);
-    // A drift is physical, not input-driven: it starts only when the rear tyres pass their grip peak
-    // (or on a hard brake into a turn), so ordinary cornering keeps full grip.
+    // A drift is physical, not input-driven: it starts only when the rear tyres pass their grip
+    // peak or when the handbrake is pulled into a turn (D088/D092) — braking alone never does — so
+    // ordinary cornering keeps full grip.
     this.updateDrift(dt, steerInput, handbrake, this.speedMs());
     const wheelCount = this.wheels.length;
     const poweredCount = this.wheels.reduce((n, wheel) => n + (wheel.powered ? 1 : 0), 0) || 1;
@@ -590,13 +591,37 @@ export class Vehicle {
   }
 
   /**
+   * Clear controller state that `update()` normally decays. A recycled pooled car must not resume
+   * a stale drift / nitrous / governor: `update()` is what decays those timers, and an idle pooled
+   * car is not updated — so without this a cop redeployed mid-drift would snap sideways.
+   */
+  private resetTransientState(): void {
+    this.steer = 0;
+    this.driftAmount = 0;
+    this.driftDir = 0;
+    this.rearSlipDeg = 0;
+    this.travelYaw = NaN;
+    this.driftSpeedRef = 0;
+    this.gripScale = 1;
+    this.gripTimer = 0;
+    this.boostTimer = 0;
+    this.slowScale = 1;
+    this.slowTimer = 0;
+    this.draft = 0;
+  }
+
+  /**
    * Enable or disable the body for the cop pool (D124). A disabled body is parked out of the
-   * simulation (no collisions, no integration). Enabling clears any leftover motion so a
-   * redeployed car starts clean — set the pose with `placeAt` first.
+   * simulation (no collisions, no integration). Enabling clears any leftover motion *and* leftover
+   * controller state so a redeployed car starts clean — set the pose with `placeAt` first.
    */
   setEnabled(enabled: boolean): void {
+    const wasEnabled = this.body.isEnabled();
     this.body.setEnabled(enabled);
     if (enabled) {
+      if (!wasEnabled) {
+        this.resetTransientState();
+      }
       this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     }
@@ -612,6 +637,7 @@ export class Vehicle {
     this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.resetTransientState();
   }
 
   /**

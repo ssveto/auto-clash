@@ -19,10 +19,22 @@ const PORT = Number(process.env.PORT ?? 8443);
 // Interface to bind. Unset keeps Node's default (all interfaces) for direct LAN use; behind a
 // reverse proxy set BIND=127.0.0.1 so only nginx can reach it (docs/DEPLOY-VPS.md §4.2).
 const BIND = process.env.BIND;
-// Key the per-IP connection cap off X-Forwarded-For instead of the proxy's address.
+// Key the per-IP connection cap off X-Forwarded-For instead of the proxy's address. The proxy
+// must *set* the header (`proxy_set_header X-Forwarded-For $remote_addr`), not append to a
+// client-supplied one: only the last hop is trusted (docs/DEPLOY-VPS.md §4.2).
 const TRUST_PROXY = process.env.TRUST_PROXY === "1";
 /** How often the idle sweep runs (and the granularity of SOCKET_IDLE_TIMEOUT_MS). */
 const HEARTBEAT_INTERVAL_MS = 5_000;
+
+// The relay holds no state worth dying for: a bug handling one frame or one request must never
+// take down every room on the box. The real fixes are the validation and the per-handler
+// try/catch below; this is the last line of defence.
+process.on("uncaughtException", (error) => {
+  console.error("relay uncaught exception:", error);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("relay unhandled rejection:", reason);
+});
 
 const CONTROLLER_ROOT =
   process.env.CONTROLLER_ROOT ?? resolve(import.meta.dirname, "..", "..", "controller");
@@ -116,10 +128,16 @@ let connectionCount = 0;
 function clientIp(request: IncomingMessage, trustProxy: boolean): string {
   if (trustProxy) {
     const header = request.headers["x-forwarded-for"];
-    const value = Array.isArray(header) ? header[0] : header;
-    const first = value?.split(",")[0]?.trim();
-    if (first !== undefined && first !== "") {
-      return first;
+    const value = Array.isArray(header) ? header[header.length - 1] : header;
+    const hops = (value ?? "")
+      .split(",")
+      .map((hop) => hop.trim())
+      .filter((hop) => hop !== "");
+    // A trusted proxy appends the peer it saw last; earlier entries are client-supplied and
+    // would let an attacker pick their own bucket (evading the per-IP cap and the join limiter).
+    const last = hops[hops.length - 1];
+    if (last !== undefined) {
+      return last;
     }
   }
   return request.socket.remoteAddress ?? "unknown";
@@ -153,6 +171,7 @@ wss.on("connection", (socket: WebSocket, request: IncomingMessage) => {
   socketStates.set(socket, { ip, lastSeen: Date.now() });
 
   const connection: Connection = {
+    key: ip,
     send(payload: string): void {
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(payload);
@@ -187,7 +206,13 @@ wss.on("connection", (socket: WebSocket, request: IncomingMessage) => {
       socket.close(1003, "binary frames are not supported");
       return;
     }
-    manager.handleMessage(connection, data as Buffer);
+    try {
+      manager.handleMessage(connection, data as Buffer);
+    } catch (error) {
+      // One malformed frame must not kill the relay (an escaped throw is an uncaughtException).
+      console.error("relay frame handler error:", error);
+      socket.close(1011, "internal error");
+    }
   });
   socket.on("close", cleanup);
   socket.on("error", cleanup);

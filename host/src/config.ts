@@ -137,7 +137,7 @@ export function configFromLocation(): HostConfig {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     config.networkUrl = relay.startsWith("ws") ? relay : `${scheme}://${relay}/ws`;
   }
-  config.joinOrigin = params.get("join") ?? "";
+  config.joinOrigin = joinOriginParam(params.get("join"));
   // Only accept a well-formed content path; a crafted `?track=../../x` degrades to the arena
   // rather than traversing the origin (see content/content_path.ts).
   const track = params.get("track") ?? "";
@@ -156,6 +156,21 @@ export function configFromLocation(): HostConfig {
 function positive(value: string | null, fallback: number): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/** The public origin phones should open (`?join=`), or "" to use the page origin. Only an
+ *  http(s) origin is accepted: the value goes into the join QR the lobby draws, so arbitrary
+ *  text (or an unbounded string) must not reach it. */
+function joinOriginParam(value: string | null): string {
+  if (value === null || value === "") {
+    return "";
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin : "";
+  } catch {
+    return "";
+  }
 }
 
 function nonNegative(value: string | null, fallback: number): number {

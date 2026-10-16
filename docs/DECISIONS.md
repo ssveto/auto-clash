@@ -11,7 +11,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **Where things are:** the host is three.js + Rapier (`host/`); the OSM converter, host track
   loader, race rules and `/game/` main menu are implemented. The earlier Godot host has been
   **removed** (D117). Current content: the arena + built OSM circuits in `host/content/`.
-- **Verified:** relay 27 tests, host 111 tests; a loaded circuit renders 4-player at **60 fps** on
+- **Verified:** relay 33 tests, host 152 tests; a loaded circuit renders 4-player at **60 fps** on
   the reference iGPU (`docs/BENCH.md` §7).
 - **Next gate (needs a browser):** real-device phone pass over TLS; results screen + host→phone
   race events. See `docs/PLAN.md`.
@@ -1376,6 +1376,51 @@ Running log of decisions and open issues. Update this at the end of every sessio
   (`hazard_view` rewritten for the single mesh + a "big enough to see" bounds check; `obstacles`
   updated for the dropped type); `npm run bench` on the reference iGPU shows the sites grounded and
   clearly legible on the road at 60 fps / 20 draws.
+
+- **D136** **Security/correctness review fixes: static-server hardening, join backoff, sim-loop
+  projection** (user request: "conduct a rigorous code review … execute the changes following the
+  self audit"). **(1) Static server** (`relay/src/static.ts`): a **NUL byte** in the request path
+  made `fs.realpath` throw *synchronously* inside a callback → uncaughtException → **the whole relay
+  died from one unauthenticated `GET /%00`** (reproduced twice, exit 1). Control bytes (C0/DEL) are
+  now rejected with 400 *before* anything touches `fs`; the handler is promise-based with one
+  `try/catch` boundary, so no failure path can throw out of a request. The mounts (project roots)
+  are now behind a **strict allow-list** — `index.html`/`favicon.ico` at the root plus real files
+  under `dist/`/`content/` — which closes full source disclosure (`/src/main.ts`, `/package.json`,
+  `/tsconfig.json`), the `node_modules/` mirror, sourcemaps, and accidental publication of a stray
+  TLS private key (`.pem`/`.key` refused; `.crt`/`.cer` still served for phone trust, superseding
+  the `.pem` part of D963). Non-GET/HEAD methods get 405, and mounts are normalized once instead of
+  per request. **(2) Relay boundary** (`relay/src/index.ts`): `uncaughtException`/
+  `unhandledRejection` guards (the relay is stateless routing — one bad frame or request must never
+  take down every room), a `try/catch` around `handleMessage`, `Connection.key = ip`, and
+  `X-Forwarded-For` now reads the **last** (trusted-proxy) hop instead of the first, which a client
+  could spoof to evade the per-IP caps. **(3) `relay/src/room.ts`:** the room code is the only room
+  secret, so a wrong code now costs the client — **8 failed `join`s per 10 s per IP → 5 s lockout
+  doubling to 5 min**, with responses byte-identical to a wrong code (no oracle); `allocateCode`
+  returns `""` → `server_busy` instead of throwing into the frame handler; and a second socket
+  presenting a live `resumeToken` now takes the slot while the stale socket is closed (previously
+  both sockets could drive the same car). **(4) Sim loop** (`host/src/main.ts`,
+  `host/src/race/track_position.ts`): new `TrackProjector` (windowed, coherence-aware projection
+  seeded by the previous segment + precomputed arc length, global-scan fallback on a >60 m jump)
+  replaces the per-car per-step O(n) `projectToTrack` and the per-frame `trackLength`; the step
+  snapshots are pooled and the per-step `filter`/"others" arrays precomputed; `progress()` is
+  computed once per frame; the fixed-step accumulator is clamped to 0.25 s. **(5) Host boundaries:**
+  relay frames are shape-checked before indexing arrays; a phone with no free car gets a `status`
+  event instead of silence (the relay admits 4 controllers into any room); `phoneByPlayer` entries
+  are deleted on `player_left` (was a slow leak); `?join=` is validated to an http(s) origin before
+  it reaches the QR encoder; and wire-pushed tilt tuning is clamped
+  (`motion.setTuning`/`setKnob` share `TILT_RANGES` with `tune.ts`), with the controller never
+  emitting a non-finite `steer` (a `NaN` becomes `null` on the wire → every frame rejected).
+  **(6)** `vehicle.ts`: pooled cops clear transient controller state on `placeAt`/re-enable (a
+  redeployed cop could resume a stale drift/boost/governor, since idle cars are not updated), and
+  the stale D092 comment is fixed. **Docs:** `docs/PROTOCOL.md` §5.1 (join backoff + slot
+  exhaustion). **Deferred:** host reconnect (a host disconnect still ends the room) — `PROTOCOL.md`
+  §6 documents it as unsupported in v1, so it needs its own session and a protocol decision, not a
+  drive-by fix. Verified: relay **33 tests** + host **152 tests** pass, both typechecks clean,
+  controller build clean; a live curl matrix on the real trees (NUL → 400 with the relay still
+  serving after, sources/metadata/`node_modules`/sourcemap → 404, pages + bundle + `rootCA.crt` +
+  `content/` → 200, POST → 405); and a live ws smoke (host creates a room → phone joins → input
+  reaches the host → event reaches the phone → 12 wrong-code guesses refused → the same phone keeps
+  driving). Scope: relay + host + controller + docs.
 
 ## Open issues (current)
 

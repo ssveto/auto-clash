@@ -156,6 +156,13 @@ parsing anything:
   are closed with code 1013). Behind a reverse proxy, set `TRUST_PROXY=1` so the limit keys off
   `X-Forwarded-For` instead of the proxy's address.
 - A socket that sends nothing for **10 s** is closed (§4.5). Every client pings every 2 s.
+- The room code is the only secret guarding a room, so a wrong code must cost the client: **8
+  failed or refused `join`s within 10 s lock the client out** for a growing interval (5 s, doubling,
+  capped at 5 min). A locked-out client receives exactly the same
+  `error {code:"room_not_found"}` a wrong code gets, so the lockout is never confirmed. The budget
+  is per client IP (see `TRUST_PROXY` above) and never affects other players.
+- The relay admits up to `MAX_PLAYERS` (4) controllers regardless of how many cars the host
+  configured; a phone with no free car is told over the host's `status` event.
 
 ## 6. Reconnect
 

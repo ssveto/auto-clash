@@ -95,8 +95,22 @@ function start(): void {
     }, 1200);
   });
 
+  /** A dead or refused connection must not strand the player on the drive screen: come back to the
+   *  join form (with the PLAY prompt reset) so they can retry or fix the room code. */
+  const showJoinScreen = (message: string): void => {
+    joinScreen.hidden = false;
+    driveScreen.hidden = true;
+    ready = false;
+    byId("ready").hidden = false;
+    status.textContent = message;
+    conn.textContent = "";
+  };
+
   net.events.on("status", (value) => {
     conn.textContent = String(value);
+    if (String(value) === "reconnect failed") {
+      showJoinScreen("Connection lost — enter the room code to rejoin.");
+    }
   });
   net.events.on("joined", (value) => {
     const info = value as JoinedInfo;
@@ -105,6 +119,16 @@ function start(): void {
   net.events.on("error", (value) => {
     const message = value as { code: string; message: string };
     conn.textContent = `${message.code}: ${message.message}`;
+    // These will not fix themselves by retrying: send the player back to the join form.
+    if (
+      message.code === "room_closed" ||
+      message.code === "room_full" ||
+      message.code === "room_not_found" ||
+      message.code === "name_invalid"
+    ) {
+      net.disconnect();
+      showJoinScreen(`${message.message} — rejoin with the room code.`);
+    }
   });
   net.events.on("event", (value) => {
     handleServerEvent(value as ServerEvent, eventText);
@@ -158,7 +182,9 @@ function frame(now: number): void {
       v: PROTOCOL_VERSION,
       type: "input",
       t: Math.round(now),
-      steer: Math.round(motion.steer * 1000) / 1000,
+      // Never emit a non-finite control value: JSON.stringify turns NaN into null, which the relay
+      // rejects — and a rejected frame is resent every frame, so the car would go dead.
+      steer: finite(motion.steer),
       throttle: Math.round(throttle * 1000) / 1000,
       brake: Math.round(brake * 1000) / 1000,
       handbrake: controls.state.handbrake,
@@ -170,6 +196,11 @@ function frame(now: number): void {
   }
 
   requestAnimationFrame(frame);
+}
+
+/** A finite, 3-decimal control value (0 for NaN/Infinity). */
+function finite(value: number): number {
+  return Number.isFinite(value) ? Math.round(value * 1000) / 1000 : 0;
 }
 
 window.addEventListener("DOMContentLoaded", start);
