@@ -92,6 +92,9 @@ export class Race {
   private readonly lapStart: number[];
   private readonly lastLap: Array<number | null>;
   private readonly bestLap: Array<number | null>;
+  /** Reused buffers for `ranks()` (the per-step items path). */
+  private readonly rankOrder: number[];
+  private readonly rankOf: number[];
 
   constructor(config: RaceConfig) {
     if (config.checkpoints.length < 2) {
@@ -118,6 +121,8 @@ export class Race {
     this.lapStart = new Array<number>(this.playerCount).fill(0);
     this.lastLap = new Array<number | null>(this.playerCount).fill(null);
     this.bestLap = new Array<number | null>(this.playerCount).fill(null);
+    this.rankOrder = new Array<number>(this.playerCount).fill(0);
+    this.rankOf = new Array<number>(this.playerCount).fill(0);
   }
 
   get phase(): RacePhase {
@@ -185,16 +190,49 @@ export class Race {
   /** Live standings, best first; index list of player ids. */
   standings(): number[] {
     const order = Array.from({ length: this.playerCount }, (_, i) => i);
-    order.sort((a, b) => {
-      if (this.finished[a] && this.finished[b]) {
-        return (this.finishTime[a] ?? 0) - (this.finishTime[b] ?? 0);
-      }
-      if (this.finished[a]) return -1;
-      if (this.finished[b]) return 1;
-      const delta = this.progressScore(b) - this.progressScore(a);
-      return delta !== 0 ? delta : this.distanceToNext(a) - this.distanceToNext(b);
-    });
+    order.sort((a, b) => this.compare(a, b));
     return order;
+  }
+
+  /**
+   * 1-based race position per player, filled into a **reused buffer** (no allocation).
+   *
+   * `progress()` is fine once per frame, but the Items layer needs the ranks once per *physics
+   * step* for its catch-up rule, and that path used to sort and build one object per player every
+   * step. The returned array is the internal buffer: read it and let it go (do not retain it).
+   */
+  ranks(): number[] {
+    const n = this.playerCount;
+    const order = this.rankOrder;
+    for (let i = 0; i < n; i += 1) {
+      order[i] = i;
+    }
+    // Insertion sort: four cars, and — unlike `Array#sort` on a fresh array — allocation-free.
+    // Stable, like the `Array#sort` above, so ties order identically.
+    for (let i = 1; i < n; i += 1) {
+      const value = order[i];
+      let j = i - 1;
+      while (j >= 0 && this.compare(order[j], value) > 0) {
+        order[j + 1] = order[j];
+        j -= 1;
+      }
+      order[j + 1] = value;
+    }
+    for (let i = 0; i < n; i += 1) {
+      this.rankOf[order[i]] = i + 1;
+    }
+    return this.rankOf;
+  }
+
+  /** Standings ordering rule — the single source of truth for `standings()` and `ranks()`. */
+  private compare(a: number, b: number): number {
+    if (this.finished[a] && this.finished[b]) {
+      return (this.finishTime[a] ?? 0) - (this.finishTime[b] ?? 0);
+    }
+    if (this.finished[a]) return -1;
+    if (this.finished[b]) return 1;
+    const delta = this.progressScore(b) - this.progressScore(a);
+    return delta !== 0 ? delta : this.distanceToNext(a) - this.distanceToNext(b);
   }
 
   /** Per-player position/lap progress, in player order (index === player id). */

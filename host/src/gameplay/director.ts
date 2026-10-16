@@ -10,6 +10,7 @@ import { Race } from "../race/race";
 import {
   Items,
   type HitEvent,
+  type ItemPlayerState,
   type PickupEvent,
   type SlipEvent,
   type UseEvent,
@@ -21,8 +22,10 @@ import {
   type DespawnEvent,
   type NudgeEvent,
   type PursuitCop,
+  type PursuitPlayer,
   type SlowEvent,
 } from "./pursuit";
+import type { PlayerSnapshot } from "../race/race";
 import type { Vec3 } from "../physics/vehicle_tuning";
 
 /** Per-car snapshot the director reads each step. */
@@ -86,6 +89,18 @@ export function createGameDirector(
     mode === "combat" ? new Items(options.pickupPads ?? [], playerCount) : null;
   const pursuit = mode === "pursuit" ? new Pursuit(playerCount) : null;
 
+  // Per-step views of the incoming frames, pooled once: `update` runs every physics step, so
+  // mapping three fresh arrays per step was pure churn. The rules read these and release them
+  // within the call (nothing retains them), and the grid size is fixed for the game.
+  const raceView: PlayerSnapshot[] = [];
+  const itemView: ItemPlayerState[] = [];
+  const pursuitView: PursuitPlayer[] = [];
+  for (let i = 0; i < playerCount; i += 1) {
+    raceView.push({ position: { x: 0, y: 0, z: 0 } });
+    itemView.push({ x: 0, z: 0, forwardX: 0, forwardZ: -1, use: false });
+    pursuitView.push({ x: 0, z: 0, forwardX: 0, forwardZ: -1, speedKph: 0 });
+  }
+
   return {
     mode,
     race,
@@ -96,10 +111,25 @@ export function createGameDirector(
       players: PlayerFrame[],
       cops: PursuitCop[] = []
     ): GameUpdate {
-      race?.update(
-        dt,
-        players.map((player) => ({ position: player.position }))
-      );
+      const count = Math.min(players.length, playerCount);
+      for (let i = 0; i < count; i += 1) {
+        const player = players[i];
+        raceView[i].position = player.position;
+        const item = itemView[i];
+        item.x = player.position.x;
+        item.z = player.position.z;
+        item.forwardX = player.forward.x;
+        item.forwardZ = player.forward.z;
+        item.use = player.use;
+        const cop = pursuitView[i];
+        cop.x = player.position.x;
+        cop.z = player.position.z;
+        cop.forwardX = player.forward.x;
+        cop.forwardZ = player.forward.z;
+        cop.speedKph = player.speedKph;
+      }
+
+      race?.update(dt, raceView);
       const update: GameUpdate = {
         pickups: [],
         uses: [],
@@ -115,18 +145,7 @@ export function createGameDirector(
 
       // Items only run while racing — not on the grid, not after the flag.
       if (items !== null && race !== null && race.phase === "racing") {
-        const positions = race.progress().map((entry) => entry.position);
-        const itemsUpdate = items.update(
-          dt,
-          players.map((player) => ({
-            x: player.position.x,
-            z: player.position.z,
-            forwardX: player.forward.x,
-            forwardZ: player.forward.z,
-            use: player.use,
-          })),
-          positions
-        );
+        const itemsUpdate = items.update(dt, itemView, race.ranks());
         update.pickups = itemsUpdate.pickups;
         update.uses = itemsUpdate.uses;
         update.hits = itemsUpdate.hits;
@@ -136,17 +155,7 @@ export function createGameDirector(
 
       // Police only pressure players while racing.
       if (pursuit !== null && race !== null && race.phase === "racing") {
-        const pursuitUpdate = pursuit.update(
-          dt,
-          players.map((player) => ({
-            x: player.position.x,
-            z: player.position.z,
-            forwardX: player.forward.x,
-            forwardZ: player.forward.z,
-            speedKph: player.speedKph,
-          })),
-          cops
-        );
+        const pursuitUpdate = pursuit.update(dt, pursuitView, cops);
         update.slows = pursuitUpdate.slows;
         update.nudges = pursuitUpdate.nudges;
         update.caught = pursuitUpdate.caught;

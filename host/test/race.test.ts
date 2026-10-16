@@ -191,3 +191,38 @@ test("finishes after lapCount and records finish order", () => {
   const times = race.progress().map((p) => p.finishTime);
   assert.ok((times[1] as number) > (times[0] as number), "later finisher has a later time");
 });
+
+test("ranks() agrees with progress() standings and reuses one buffer", () => {
+  const race = new Race({ checkpoints: CPS, lapCount: 2, playerCount: 3, countdownSeconds: 0 });
+  const positions = [CPS[0].position, CPS[1].position, CPS[2].position];
+  startRacing(race, positions);
+
+  // Player 1 leads (a gate ahead), player 2 is still on the line.
+  cross(race, positions, 1, 1);
+  const fromRanks = race.ranks();
+  const fromProgress = race.progress().map((entry) => entry.position);
+  assert.deepEqual([...fromRanks], fromProgress, "ranks match the reported positions");
+  assert.equal(fromRanks[1], 1, "the player who passed a gate leads");
+
+  // The buffer is reused (documented), and the values are rewritten in place: each call refreshes
+  // it, so call it once per step (as the director does) rather than holding a stale copy.
+  const again = race.ranks();
+  assert.equal(again, fromRanks, "the same buffer is returned");
+  // Player 2 pulls two gates ahead of player 1 — the lead follows.
+  cross(race, positions, 2, 1);
+  cross(race, positions, 2, 2);
+  assert.equal(race.ranks()[2], 1, "the lead follows the new leader");
+  assert.equal(race.ranks()[1], 2, "the previous leader drops to second");
+  assert.deepEqual([...race.ranks()], race.progress().map((entry) => entry.position));
+
+  // A finisher outranks everyone still racing.
+  const lap = (player: number): void => {
+    for (const gate of [1, 2, 3, 0, 1, 2, 3, 0]) {
+      cross(race, positions, player, gate);
+    }
+  };
+  lap(0);
+  assert.equal(race.progress()[0].finished, true);
+  assert.equal(race.ranks()[0], 1, "a finished car is ranked first");
+  assert.equal(race.standings()[0], 0);
+});

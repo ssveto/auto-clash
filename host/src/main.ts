@@ -17,12 +17,12 @@ import { PhoneInputSource } from "./input/phone_input_source";
 import { createPlayerInput, type PlayerInput } from "./input/player_input";
 import { AiInputSource } from "./input/ai_input_source";
 import { AiDriver, copAiConfig, racerAiConfig } from "./gameplay/ai_driver";
-import { createGameDirector } from "./gameplay/director";
+import { createGameDirector, type PlayerFrame } from "./gameplay/director";
 import { draftStrength } from "./gameplay/draft";
 import { hazardSpotsFromPath, Obstacles, type HazardSpawn } from "./gameplay/obstacles";
 import { phoneStatusText } from "./gameplay/phone_status";
 import { pickupPadsFromPath } from "./gameplay/items";
-import { copPlan } from "./gameplay/pursuit";
+import { copPlan, type PursuitCop } from "./gameplay/pursuit";
 import { NetClient } from "./net/net_client";
 import type { InputMessage, PlayerJoined, PlayerLeft } from "./net/protocol";
 import { Vehicle } from "./physics/vehicle";
@@ -401,6 +401,14 @@ async function startGame(config: HostConfig): Promise<void> {
   const draftSpeeds = new Array<number>(vehicles.length).fill(0);
   /** Last projected centreline segment per car; seeds the windowed projection (D135). */
   const trackHints = new Array<number>(vehicles.length).fill(-1);
+  /** Pooled director inputs (the mode layer runs every physics step). */
+  const frames: PlayerFrame[] = vehicles.map(() => ({
+    position: { x: 0, y: 0, z: 0 },
+    forward: { x: 0, y: 0, z: -1 },
+    speedKph: 0,
+    use: false,
+  }));
+  const copPositions: PursuitCop[] = cops.map(() => ({ x: 0, z: 0 }));
 
   function frame(now: number): void {
     const dt = Math.min((now - last) / 1000, 0.1);
@@ -530,20 +538,21 @@ async function startGame(config: HostConfig): Promise<void> {
       }
 
       // Mode logic runs before the step so a hit impulse is applied in the same step (the vehicle's
-      // per-step force reset would otherwise clear an impulse queued after it).
-      const events = director.update(
-        fixed,
-        vehicles.map((vehicle, i) => ({
-          position: vehicle.position(),
-          forward: vehicle.forward(),
-          speedKph: vehicle.speedKmh(),
-          use: inputs[i]?.use ?? false,
-        })),
-        cops.map((cop) => {
-          const position = cop.position();
-          return { x: position.x, z: position.z };
-        })
-      );
+      // per-step force reset would otherwise clear an impulse queued after it). The frames are
+      // pooled: this runs every step, and the layer reads them and lets them go.
+      for (let i = 0; i < vehicles.length; i += 1) {
+        const frame = frames[i];
+        frame.position = playerPositions[i];
+        frame.forward = playerForwards[i];
+        frame.speedKph = vehicles[i].speedKmh();
+        frame.use = inputs[i]?.use ?? false;
+      }
+      for (let i = 0; i < cops.length; i += 1) {
+        const position = cops[i].position();
+        copPositions[i].x = position.x;
+        copPositions[i].z = position.z;
+      }
+      const events = director.update(fixed, frames, copPositions);
       for (const hit of events.hits) {
         vehicles[hit.target]?.applyImpulse({ x: hit.impulseX, y: 0, z: hit.impulseZ });
       }

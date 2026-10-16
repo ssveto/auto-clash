@@ -11,7 +11,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **Where things are:** the host is three.js + Rapier (`host/`); the OSM converter, host track
   loader, race rules and `/game/` main menu are implemented. The earlier Godot host has been
   **removed** (D117). Current content: the arena + built OSM circuits in `host/content/`.
-- **Verified:** relay 33 tests, host 156 tests; a loaded circuit renders 4-player at **60 fps** on
+- **Verified:** relay 33 tests, host 174 tests; a loaded circuit renders 4-player at **60 fps** on
   the reference iGPU (`docs/BENCH.md` §7).
 - **Next gate (needs a browser):** real-device phone pass over TLS; results screen + host→phone
   race events. See `docs/PLAN.md`.
@@ -1462,6 +1462,30 @@ Running log of decisions and open issues. Update this at the end of every sessio
   typechecks/builds clean, and `npm run bench` on the reference iGPU still **60 fps / sim 0.8 ms**
   with a real OSM circuit (`estoril`) loading through the new validator. Scope: host + controller +
   driving-lab + tools/osm + docs.
+
+- **D138** **Follow-ups from D137: the mode layer's per-step allocations, and headless coverage for
+  `render/*` + `ui/qr.ts`** (user: "go with follow ups"). **(1) Allocation:** the Items catch-up rule
+  needs each car's rank once per **physics step**, and the director was getting it from
+  `Race.progress()` — which sorts, builds a rank map and allocates one object per player per step —
+  plus three fresh `map` views for race/items/pursuit and a fresh `PlayerFrame[]` in `main.ts`. Now:
+  `Race.compare()` is the single ordering rule (used by both `standings()` and the new `ranks()`),
+  `ranks()` fills a **reused buffer** with 1-based positions via an insertion sort (four cars, so it
+  beats `Array#sort` here and allocates nothing), the director fills **pooled** race/items/pursuit
+  views in place, and `main.ts` pools the frames + cop positions it hands the director. Ordering is
+  unchanged (both sorts are stable) and no rule reads a view after the call, so the events are
+  identical — the whole existing suite is green with no test changes. **(2) Coverage:** 18 new tests
+  (**174 total**, was 156) for the previously untested modules: `render_layout` (`gridRects` /
+  `screenCells` tile the canvas, stay in bounds, centre a trimmed view), `render_views`
+  (`EffectView` pool cap + expiry, `ItemView` pads/shots/slicks and the shield driven through the
+  *public* pickup→use flow, `ChaseCamera` offset + FOV that saturates at the reference speed),
+  `vehicle_view` (body/wheels/shadow follow the physics pose, `setVisible` hides body *and* shadow, the
+  siren/hazard blink), `qr` (`drawQr` returns false instead of throwing on an unencodable payload —
+  the case the vendor encoder really does throw for: "code length overflow"), plus `ranks()`
+  agreement/identity and a director frame-count clamp. `render/post.ts`, `render/environment.ts` and
+  `ViewportRenderer` stay untested in Node by design (they need a real WebGL canvas) — `npm run bench`
+  is their coverage. Verified: host **174 tests** + relay 33 + osm 40, typechecks/builds clean, and
+  `npm run bench` on the reference iGPU **60 fps / sim 0.6–0.7 ms** (the change is allocation
+  pressure, not frame rate). Scope: host + docs.
 
 ## Open issues (current)
 

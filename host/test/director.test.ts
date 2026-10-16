@@ -87,3 +87,16 @@ test("only Pursuit builds a pursuit layer; the pool deploys and a catch slows", 
   assert.ok(caught.slows.length > 0, "the catch penalty slows the player");
   assert.ok(caught.caught.length > 0, "a catch is reported");
 });
+
+test("director tolerates fewer frames than its grid (the pooled views are clamped)", () => {
+  const race = new Race({ checkpoints: CPS, lapCount: 1, playerCount: 3, countdownSeconds: 0 });
+  const director = createGameDirector("race", race, { playerCount: 3 });
+  assert.doesNotThrow(() => director.update(1 / 60, [frame()]));
+  assert.doesNotThrow(() => director.update(1 / 60, [frame(), frame()]));
+  assert.doesNotThrow(() => director.update(1 / 60, [frame(), frame(), frame()]));
+  // Repeated updates with the same (pooled) frame objects never throw or drift.
+  const one = [frame(50)];
+  for (let i = 0; i < 20; i += 1) {
+    assert.doesNotThrow(() => director.update(1 / 60, one));
+  }
+});
