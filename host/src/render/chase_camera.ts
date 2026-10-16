@@ -24,6 +24,10 @@ export class ChaseCamera {
   private readonly baseFov: number;
   private readonly speedFov: number;
   private readonly maxSpeed: number;
+  // Scratch objects: `update` runs per camera per frame, so it must not allocate.
+  private readonly scratchQuaternion = new THREE.Quaternion();
+  private readonly scratchForward = new THREE.Vector3();
+  private readonly scratchTarget = new THREE.Vector3();
 
   constructor(options: ChaseCameraOptions = {}) {
     this.distance = options.distance ?? 7;
@@ -37,16 +41,16 @@ export class ChaseCamera {
 
   update(vehicle: Vehicle, dt: number): void {
     const rotation = vehicle.rotation();
-    const quaternion = new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion);
+    const quaternion = this.scratchQuaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    const forward = this.scratchForward.set(0, 0, -1).applyQuaternion(quaternion);
     const position = vehicle.position();
-    const target = new THREE.Vector3(position.x, position.y, position.z);
+    const target = this.scratchTarget.set(position.x, position.y, position.z);
 
     // Fixed offset behind the car (forward is -Z): no smoothing, so the distance is constant.
     this.camera.position
       .copy(target)
-      .addScaledVector(forward, -this.distance)
-      .add(new THREE.Vector3(0, this.height, 0));
+      .addScaledVector(forward, -this.distance);
+    this.camera.position.y += this.height;
     this.camera.lookAt(target.x, target.y + this.lookHeight, target.z);
 
     const speed = vehicle.speedMs();

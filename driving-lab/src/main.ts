@@ -153,6 +153,18 @@ async function main(): Promise<void> {
   // --- Network (Phone mode) ------------------------------------------------
   const relayParam = param("relay");
   const joinParam = param("join");
+  // Only an http(s) origin reaches the QR: the value goes straight into the join link.
+  const validatedJoin = ((): string => {
+    if (joinParam === null || joinParam === "") {
+      return "";
+    }
+    try {
+      const parsed = new URL(joinParam);
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin : "";
+    } catch {
+      return "";
+    }
+  })();
   const networking = relayParam !== null || param("phone") === "1";
   const joinCard = el("join-card");
   const joinLink = el("join-link");
@@ -168,7 +180,7 @@ async function main(): Promise<void> {
       joinStatus.textContent = `relay: ${String(state)}`;
     });
     net.events.on("room_created", (code) => {
-      const origin = joinParam !== null && joinParam !== "" ? joinParam : location.origin;
+      const origin = validatedJoin !== "" ? validatedJoin : location.origin;
       const url = `${origin}/?room=${String(code)}&tune=1`;
       joinCode.textContent = String(code);
       joinLink.textContent = url;
@@ -292,6 +304,10 @@ async function main(): Promise<void> {
       world.step();
       accumulator -= FIXED;
       steps += 1;
+    }
+    // Same backlog guard as the host: a long stall must not pin every frame at the step cap.
+    if (accumulator > 0.25) {
+      accumulator = 0.25;
     }
 
     view.sync();

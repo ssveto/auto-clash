@@ -21,12 +21,17 @@ export interface DraftConfig {
   minSpeedMs: number;
 }
 
+/** Shared read-only default. `draftStrength` runs every physics step, so its default config must
+ *  not be rebuilt (and re-`cos`ed) on each call. */
+const DEFAULT_DRAFT_CONFIG: Readonly<DraftConfig> = Object.freeze({
+  rangeM: 12,
+  halfAngleCos: Math.cos((14 * Math.PI) / 180),
+  minSpeedMs: 12,
+});
+
+/** A fresh copy of the default config (callers may mutate their own). */
 export function defaultDraftConfig(): DraftConfig {
-  return {
-    rangeM: 12,
-    halfAngleCos: Math.cos((14 * Math.PI) / 180),
-    minSpeedMs: 12,
-  };
+  return { ...DEFAULT_DRAFT_CONFIG };
 }
 
 /**
@@ -36,7 +41,7 @@ export function defaultDraftConfig(): DraftConfig {
 export function draftStrength(
   cars: DraftCar[],
   speeds: number[] = [],
-  config: DraftConfig = defaultDraftConfig()
+  config: DraftConfig = DEFAULT_DRAFT_CONFIG
 ): number[] {
   const out = new Array<number>(cars.length).fill(0);
   for (let i = 0; i < cars.length; i += 1) {
@@ -56,12 +61,9 @@ export function draftStrength(
       }
       const nx = dx / distance;
       const nz = dz / distance;
-      // The other car must be ahead of this one...
-      if (nx * car.forwardX + nz * car.forwardZ <= 0) {
-        continue;
-      }
-      // ...and within the cone ahead.
-      if (nx * car.forwardX + nz * car.forwardZ < config.halfAngleCos) {
+      const dot = nx * car.forwardX + nz * car.forwardZ;
+      // The other car must be ahead of this one *and* within the cone ahead.
+      if (dot <= 0 || dot < config.halfAngleCos) {
         continue;
       }
       // ...and heading roughly the same way (else it is oncoming traffic, not a tow).

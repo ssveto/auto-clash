@@ -39,7 +39,8 @@ converter (`tools/osm`) is implemented; the NFS pipeline is deferred.
   circuit's loop. Spawn headings in `track.json` are the **local road tangent** at the start line
   (`forward_tangent`), so the grid sits on the line pointing down the road — not the chord to the
   next checkpoint (which cut corners, D125). Tests: `python -m unittest discover -s tests`.
-  Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`.
+  Output goes to `host/content/<id>/` (git-ignored) and loads with `?track=<id>`. `_raw.json`
+  spacings are clamped where the file is read (`resample` cannot advance at ≤ 0 — it would loop).
 - `tools/car_prep/` — dev-only Blender CLI (`prepare_car.py`) that turns a raw car `.glb` into
   `CONTENT_FORMAT.md` car content (strip materials/images, find the 4 wheels, orient nose to −Z,
   scale to 4.5 m, write `car.glb` + `car.json`). See D126.
@@ -84,7 +85,7 @@ browser:
 ```sh
 cd host
 npm run typecheck
-npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps + track projector (152 tests)
+npm test          # vehicle + track + handling + dynamics + HUD + race rules + menu + materials + config + input + director + items + ai/pursuit + ai-on-track + phone + track map + lobby + content path + draft + obstacles + gaps + track projector + track metadata (156 tests)
 npm run build     # esbuild bundle -> host/dist/main.js
 npm run bench -- --url "http://localhost:8443/game/?track=race_track&local=1&players=4&start=1" --drive 5000
 ```
@@ -106,7 +107,10 @@ Open `/game/` in a real browser for hands-on feel; the bench covers render + per
   **controller** page has its own `?tune=1` for the phone tilt feel; see `docs/TUNING.md` for both.
 - The menu lists tracks from `content/manifest.json` (CONTENT_FORMAT.md §2). Regenerate it after
   building tracks: `cd tools/osm && python -m osmconv manifest --dir ../../host/content`.
-  A missing/invalid manifest degrades to the arena only — never a crash. The menu's **layout
+  A missing/invalid manifest degrades to the arena only — never a crash. `track.json` is
+  validated too (`parseTrackMetadata` in `content/track_loader.ts`, D137): malformed entries are
+  dropped and a payload that is not an object is reported by name, so a hand-edited sidecar cannot
+  crash the grid (an empty `spawnPoints` falls back to the arena spawns). The menu's **layout
   preview** fetches `content/<path>/track.json` on selection (`content/track_path.ts`, no glTF) and
   draws it with the shared `ui/track_map.ts` (the same code as the HUD minimap). Network mode shows
   the **lobby popup** (`ui/lobby.ts`) while the race is `waiting`; its host **Start now** button

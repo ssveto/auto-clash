@@ -15,7 +15,13 @@ export class Emitter {
 
   emit(type: string, ...args: unknown[]): void {
     for (const handler of this.handlers.get(type) ?? []) {
-      handler(...args);
+      try {
+        handler(...args);
+      } catch (error) {
+        // One bad listener must not stop the others — this bus carries WebSocket messages, so a
+        // throw here would also break the socket's message handler.
+        console.error(`emitter: "${type}" handler threw`, error);
+      }
     }
   }
 }

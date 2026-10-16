@@ -56,6 +56,11 @@ def polyline_length(points: list[tuple[float, float]]) -> float:
 def resample(points: list[tuple[float, float]], spacing: float) -> list[tuple[float, float]]:
     if len(points) < 2:
         return list(points)
+    if not math.isfinite(spacing) or spacing <= 0:
+        # A zero, negative or NaN spacing never advances the walk: the loop below would never
+        # terminate (and `% spacing` would divide by zero). Treat it as "do not resample" — the
+        # value comes straight from the user's `_raw.json`, so it must not be trusted.
+        return list(points)
     result = [points[0]]
     carry = 0.0
     for a, b in zip(points, points[1:]):

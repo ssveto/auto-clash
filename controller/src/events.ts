@@ -19,7 +19,12 @@ export class Emitter {
 
   emit(type: string, ...args: unknown[]): void {
     for (const handler of this.handlers.get(type) ?? []) {
-      handler(...args);
+      try {
+        handler(...args);
+      } catch (error) {
+        // One bad listener must not stop the others (nor break this socket's message handler).
+        console.error(`emitter: "${type}" handler threw`, error);
+      }
     }
   }
 }

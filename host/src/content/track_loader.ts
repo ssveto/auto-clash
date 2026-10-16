@@ -117,6 +117,77 @@ export function buildTrack(
   };
 }
 
+/** Coerce one `[x, y, z]` triple, or null when it is not three finite numbers. */
+function asVec3(value: unknown): [number, number, number] | null {
+  if (!Array.isArray(value) || value.length < 3) {
+    return null;
+  }
+  const x = Number(value[0]);
+  const y = Number(value[1]);
+  const z = Number(value[2]);
+  return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? [x, y, z] : null;
+}
+
+/**
+ * Parse a `track.json` sidecar (CONTENT_FORMAT.md §3). Malformed entries are skipped rather than
+ * throwing (`CONTENT_FORMAT.md` §5), so a hand-edited or converter-broken file degrades instead of
+ * crashing the host with a raw `TypeError`. Returns null when the payload is not a JSON object.
+ */
+export function parseTrackMetadata(raw: unknown): TrackMetadata | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+  const source = raw as Record<string, unknown>;
+
+  const spawnPoints: TrackMetadata["spawnPoints"] = [];
+  for (const entry of Array.isArray(source.spawnPoints) ? source.spawnPoints : []) {
+    const record = entry as { pos?: unknown; yawDeg?: unknown } | null;
+    const pos = asVec3(record?.pos);
+    if (pos === null) {
+      continue;
+    }
+    const yawDeg = Number(record?.yawDeg);
+    spawnPoints.push({ pos, yawDeg: Number.isFinite(yawDeg) ? yawDeg : 0 });
+  }
+
+  const checkpoints: TrackMetadata["checkpoints"] = [];
+  for (const entry of Array.isArray(source.checkpoints) ? source.checkpoints : []) {
+    const record = entry as { pos?: unknown; yawDeg?: unknown; width?: unknown } | null;
+    const pos = asVec3(record?.pos);
+    if (pos === null) {
+      continue;
+    }
+    const yawDeg = Number(record?.yawDeg);
+    const width = Number(record?.width);
+    checkpoints.push({
+      pos,
+      yawDeg: Number.isFinite(yawDeg) ? yawDeg : 0,
+      width: Number.isFinite(width) && width > 0 ? width : 8,
+    });
+  }
+
+  const aiPathSource = (source.aiPath ?? {}) as { closed?: unknown; points?: unknown };
+  const aiPathPoints: Array<{ pos: [number, number, number] }> = [];
+  for (const entry of Array.isArray(aiPathSource.points) ? aiPathSource.points : []) {
+    const pos = asVec3((entry as { pos?: unknown } | null)?.pos);
+    if (pos !== null) {
+      aiPathPoints.push({ pos });
+    }
+  }
+
+  const name = typeof source.name === "string" && source.name !== "" ? source.name : "";
+  const lapCount = Number(source.lapCount);
+  const format = Number(source.format);
+  return {
+    format: Number.isFinite(format) ? format : 1,
+    name,
+    lapCount: Number.isFinite(lapCount) && lapCount >= 1 ? Math.floor(lapCount) : 1,
+    spawnPoints,
+    checkpoints,
+    aiPath: { closed: aiPathSource.closed === true, points: aiPathPoints },
+  };
+}
+
 /**
  * Load a CONTENT_FORMAT track from `content/<path>/` (served under `/game/content/<path>/`).
  * The visual `track.glb` becomes the scene; `track_collision.glb` becomes Rapier trimeshes.
@@ -131,7 +202,10 @@ export async function loadTrack(id: string, basePath: string = id): Promise<Load
   if (!response.ok) {
     throw new Error(`track.json not found for "${id}" (${response.status})`);
   }
-  const meta = (await response.json()) as TrackMetadata;
+  const meta = parseTrackMetadata(await response.json());
+  if (meta === null) {
+    throw new Error(`track.json for "${id}" is not a valid CONTENT_FORMAT sidecar`);
+  }
 
   const loader = new GLTFLoader();
   const [visual, collision] = await Promise.all([

@@ -11,7 +11,7 @@ Running log of decisions and open issues. Update this at the end of every sessio
 - **Where things are:** the host is three.js + Rapier (`host/`); the OSM converter, host track
   loader, race rules and `/game/` main menu are implemented. The earlier Godot host has been
   **removed** (D117). Current content: the arena + built OSM circuits in `host/content/`.
-- **Verified:** relay 33 tests, host 152 tests; a loaded circuit renders 4-player at **60 fps** on
+- **Verified:** relay 33 tests, host 156 tests; a loaded circuit renders 4-player at **60 fps** on
   the reference iGPU (`docs/BENCH.md` §7).
 - **Next gate (needs a browser):** real-device phone pass over TLS; results screen + host→phone
   race events. See `docs/PLAN.md`.
@@ -1421,6 +1421,47 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `content/` → 200, POST → 405); and a live ws smoke (host creates a room → phone joins → input
   reaches the host → event reaches the phone → 12 wrong-code guesses refused → the same phone keeps
   driving). Scope: relay + host + controller + docs.
+
+- **D137** **Review sweep of the unreviewed modules: `gameplay/`, `render/`, `ui/`, the content
+  loaders, the Driving Lab and `tools/osm`** (user: "sweep all the other" modules, minus host
+  reconnection). Findings fixed: **(1)** `tools/osm/geometry.resample` **looped forever (and then
+  divided by zero)** for a zero/negative/NaN `spacing`, reachable from an operator's `_raw.json`
+  via `checkpoint_spacing_m` — it now returns the input unchanged for a non-positive spacing, and
+  `config.py` clamps `checkpoint_spacing_m` (≥1), `centerline_spacing_m` (≥0.5) and
+  `smooth_iterations` (≥0) where the file is read. **(2)** `track_loader.loadTrack` **cast
+  `track.json` with `as TrackMetadata`**, so a malformed sidecar crashed with a raw `TypeError`
+  (`spawnPoints.map` of undefined) instead of the `CONTENT_FORMAT.md` §5 "log a clear message
+  naming the file and field … never a crash" contract; new `parseTrackMetadata` coerces and drops
+  malformed entries (a non-boolean `closed` is not trusted, a bogus gate `width` falls back to a
+  usable default) and returns null for a non-object payload, which `loadTrack` reports by name.
+  Counts are deliberately *not* hard-failed, so existing content keeps loading; `main.ts` keeps the
+  arena spawns when a sidecar yields none (an empty array used to index `undefined` at grid build).
+  **(3)** `main.ts` guards the cop `obstaclesFor[plan.player]` lookup, which is `-1` for a
+  retreating cop with no target (it was only saved by `AiDriver`'s default parameter). **(4)**
+  `draftStrength` rebuilt its default config (including `Math.cos`) **every physics step**; hoisted
+  to a frozen module constant, with `defaultDraftConfig()` returning a fresh copy for callers/tests.
+  **(5)** Both `Emitter`s now isolate a throwing listener, so one bad handler cannot stop the others
+  or break the WebSocket message handler that dispatches into them. **(6)** `drawQr` returns false
+  instead of throwing when the vendor encoder rejects the payload (it runs inside the
+  `room_created` handler); the Lab also validates `?join=` to an http(s) origin, as the host now
+  does (D136). **(7)** Per-frame allocations removed from `ChaseCamera.update` and
+  `VehicleView.sync` (scratch quaternion/vector/Euler). **(8)** The Lab clamps its fixed-step
+  accumulator like the host (D136). **Reviewed and found sound** (recorded so nobody "fixes" them):
+  `race.ts` gate crossing/wrap and `standings` (note: `lastPos` stores the caller's `Vec3`
+  reference, so callers must not pool that object), `pursuit.ts` (a `-1` target is handled in every
+  state; heat is bounds-guarded), `items.ts` (`pickupPadsFromPath` guards a degenerate path; the
+  catch-up nitro test is a correct last-place check), `obstacles.ts`, `hud.ts`/`lobby.ts`/`menu.ts`
+  (player/manifest strings all go through `textContent`; the only `innerHTML` uses interpolate
+  numerics or escaped text), `render/*` instancing/disposal (page-lifetime, no leaks), `input/*`,
+  `vehicle_tuning.ts` (constants only), the `tools/osm` parsers (defensive `.get`/isinstance) and
+  the dev tools (`browser_bench.mjs` spawns with an argv array — no shell; `prepare_car.py` writes
+  JSON only). **Recorded, not done** (follow-ups; no contract change needed): `director.update`
+  calls `race.progress()` (sort + allocation) once per physics step for the item catch-up ranks;
+  `host/src/render/*`, `gameplay/*` and `ui/qr.ts` remain the least headlessly-tested host code.
+  Verified: host **156 tests** (4 new `track_metadata` cases) + relay 33 + osm 40, all
+  typechecks/builds clean, and `npm run bench` on the reference iGPU still **60 fps / sim 0.8 ms**
+  with a real OSM circuit (`estoril`) loading through the new validator. Scope: host + controller +
+  driving-lab + tools/osm + docs.
 
 ## Open issues (current)
 

@@ -136,7 +136,11 @@ async function startGame(config: HostConfig): Promise<void> {
     const track = await loadTrack(config.trackId, config.trackPath || config.trackId);
     scene.add(track.scene);
     track.addColliders(world);
-    spawnPoints = track.spawnPoints;
+    // A sidecar with no usable spawn points would leave the grid without a pose; keep the
+    // arena spawns rather than indexing an empty array.
+    if (track.spawnPoints.length > 0) {
+      spawnPoints = track.spawnPoints;
+    }
     trackName = track.name;
     hudTrack = track.aiPath;
     checkpoints = track.checkpoints;
@@ -486,7 +490,8 @@ async function startGame(config: HostConfig): Promise<void> {
           retreatOffsetM: RETREAT_OFFSET_M,
         });
         copSources[c].setTarget(plan.target);
-        copSources[c].setObstacles(obstaclesFor[plan.player]);
+        // A retreating cop can report no target (-1), so the "other cars" array may be absent.
+        copSources[c].setObstacles(obstaclesFor[plan.player] ?? []);
         const retreat = plan.patrol;
         copViews[c].setHazard(retreat);
         copSources[c].setSpeedScale(retreat ? pursuit.config.retreatSpeedScale : 1);

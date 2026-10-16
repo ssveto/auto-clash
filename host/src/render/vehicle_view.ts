@@ -84,6 +84,9 @@ export class VehicleView {
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
   private readonly wheelRadius: number;
   private readonly sirenMaterials: THREE.MeshStandardMaterial[] = [];
+  /** Scratch objects for `sync` (runs per car per frame — it must not allocate). */
+  private readonly scratchEuler = new THREE.Euler();
+  private readonly scratchYaw = new THREE.Quaternion();
   /** When true the siren bar blinks amber instead of red/blue — a police car disengaging. */
   private hazard = false;
 
@@ -271,8 +274,8 @@ export class VehicleView {
 
     // Fake contact shadow: flat on the ground under the car, yawed to its heading, faded when
     // the car is airborne (no grounded wheels).
-    const heading = new THREE.Euler().setFromQuaternion(this.group.quaternion, "YXZ").y;
-    const yaw = new THREE.Quaternion().setFromAxisAngle(UP, heading);
+    const heading = this.scratchEuler.setFromQuaternion(this.group.quaternion, "YXZ").y;
+    const yaw = this.scratchYaw.setFromAxisAngle(UP, heading);
     this.shadow.quaternion.copy(yaw).multiply(FLAT);
     this.shadow.position.set(position.x, lowest + 0.12, position.z);
     this.shadowMaterial.opacity = 0.6 * (this.vehicle.groundedWheels() / 4);

@@ -125,9 +125,11 @@ class TrackConfig:
                 ),
                 key=lambda item: item[0],
             ),
-            checkpoint_spacing_m=float(raw.get("checkpoint_spacing_m", 150.0)),
-            smooth_iterations=int(raw.get("smooth_iterations", 2)),
-            centerline_spacing_m=float(raw.get("centerline_spacing_m", 4.0)),
+            # Spacings are consumed by `resample`, which cannot make progress at <= 0 (it would
+            # loop forever). Clamp them to a sane positive floor here, where the file is read.
+            checkpoint_spacing_m=max(1.0, float(raw.get("checkpoint_spacing_m", 150.0))),
+            smooth_iterations=max(0, int(raw.get("smooth_iterations", 2))),
+            centerline_spacing_m=max(0.5, float(raw.get("centerline_spacing_m", 4.0))),
             road_width_by_highway=(
                 {str(k): float(v) for k, v in widths.items()}
                 if widths
