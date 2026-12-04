@@ -149,6 +149,47 @@ test("handling envelope: acceleration, top speed, cornering, braking", () => {
   assert.ok(brake > 15 && brake < 60, `brake distance out of range: ${brake.toFixed(1)}m`);
 });
 
+test("a live tune change reaches a car that is already running (Lab sliders)", () => {
+  // The Driving Lab's handling panel mutates the *shared* `VehicleTuning` object while the car is
+  // running; the vehicle must read the new values on its next step, with no restart. Braking is the
+  // clearest signal: half the brake force has to cost noticeably more distance.
+  const brakeTail = (mutate?: (t: ReturnType<typeof defaultTuning>) => void): number => {
+    const world = makeWorld();
+    const tuning = defaultTuning();
+    const vehicle = new Vehicle(world, tuning, { x: 0, y: 1, z: 0 });
+    const input = createPlayerInput();
+    input.throttle = 1;
+    drive(vehicle, world, input, 240);
+    input.throttle = 0;
+    input.brake = 1;
+    while (vehicle.speedKmh() > 50) {
+      vehicle.update(DT, input);
+      world.step();
+    }
+    const middle = vehicle.position();
+    mutate?.(tuning);
+    for (let i = 0; i < 60 * 20 && vehicle.speedKmh() > 2; i += 1) {
+      vehicle.update(DT, input);
+      world.step();
+    }
+    const end = vehicle.position();
+    return Math.hypot(end.x - middle.x, end.z - middle.z);
+  };
+
+  const control = brakeTail();
+  const softened = brakeTail((t) => {
+    t.brakeForce = defaultTuning().brakeForce * 0.5;
+  });
+  console.log(
+    `[handling] live tune: last 50 km/h takes ${control.toFixed(1)} m at full brake, ` +
+      `${softened.toFixed(1)} m after halving brakeForce mid-stop`
+  );
+  assert.ok(
+    softened > control * 1.2,
+    `live change ignored: ${control.toFixed(1)} vs ${softened.toFixed(1)} m`
+  );
+});
+
 test("nitro briefly exceeds the cap, then bleeds back", () => {
   const tuning = defaultTuning();
   const capKmh = tuning.maxSpeed * 3.6;

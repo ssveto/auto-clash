@@ -11,11 +11,13 @@ steer sources:
 | Steer source | What steers |
 |---|---|
 | **Keyboard** | WASD/arrows (binary full lock, like real P1) |
-| **Phone** | the real controller over the network (hosts a room, shows a join QR) |
+| **Phone** | the real controller over the network (hosts a room, shows the join **code**) |
 
 The **Phone** source is also how you tune tilt fast: the Lab's tilt panel pushes its values to the
 connected phone **live**, so you drag sliders with the mouse and the phone's steering changes
-instantly. See **`INSTRUCTION.md`** for the step-by-step phone setup.
+instantly. The **Tune compare** panel adds three A/B aids: **slots A/B/C** (apply with a click or
+**1/2/3**, per-slot best lap per circuit), **lap timing** off the track's own gates, and a
+**steering trace** with a twitch metric. See **`INSTRUCTION.md`** for the step-by-step phone setup.
 
 See **`TUNING.md`** in this folder for what every slider does and how changing it affects driving
 (a self-contained copy of `../docs/TUNING.md`).
@@ -55,13 +57,15 @@ Other scripts: `npm run build` (one-shot → `dist/main.js`), `npm run watch`, `
 | Key | Action |
 |---|---|
 | WASD / arrows | drive (Space = handbrake, E = item) |
-| R | reset the car |
+| R | reset the car (and the lap timer) |
+| 1 / 2 / 3 | apply tilt tune slot A / B / C |
 | `` ` `` | toggle the handling panel |
 
 ## Driving from a phone
 
-The Lab hosts a room on the existing relay and shows a QR. Start the relay first (it also serves the
-controller), then open the Lab with `?relay=` and (for the QR) `?join=` set to the public origin:
+The Lab hosts a room on the existing relay and shows the join **code** — type it into the phone's
+controller (no QR). Start the relay first (it also serves the controller), then open the Lab with
+`?relay=` and (so the phone knows where to go) `?join=` set to the public origin:
 
 ```sh
 scripts/serve.sh --tunnel                                  # terminal 1 (relay + Cloudflare tunnel)
@@ -69,8 +73,8 @@ cd driving-lab && npm run dev                              # terminal 2
 # open: http://localhost:8000/?relay=localhost:8443&join=https://<tunnel>.trycloudflare.com
 ```
 
-The phone loads the normal controller (`?room=CODE&tune=1`) and drives the Lab car; toggle **Phone**
-as the steer source. Use the tunnel origin for `?join=` so the phone gets HTTPS (needed for tilt).
+Open that origin on the phone, type the code, and drive the Lab car; toggle **Phone** as the steer
+source. Use the tunnel origin for `?join=` so the phone gets HTTPS (needed for tilt).
 While connected, the Lab's **tilt panel pushes its values to the phone live** — tune with the mouse
 on the desktop and the phone responds immediately. Full walkthrough: **`INSTRUCTION.md`**.
 
@@ -87,5 +91,5 @@ you get two Rapier wasm instances and the host's stays uninitialised.
 | `?source=keyboard\|phone` | initial steer source (default `keyboard`) |
 | `?track=<id>` | load a real track (e.g. `monaco`) instead of the flat test course |
 | `?relay=host:port` | relay to host a room on, for Phone mode |
-| `?join=https://origin` | public origin the join QR points at (e.g. a Cloudflare tunnel) |
+| `?join=https://origin` | public origin shown under the join code (e.g. a Cloudflare tunnel) |
 | `?room=CODE` | informational; shown on the join card |

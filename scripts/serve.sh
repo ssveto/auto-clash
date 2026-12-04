@@ -13,6 +13,10 @@
 #
 # One origin serves everything (relay): "/" controller, "/game/" host, "/ws" websocket.
 # The host opens at localhost (fast) and phones get the phone-facing origin via ?join=.
+#
+# The Driving Lab (`driving-lab/`, served on its own dev origin :8000) also hosts a room on this
+# relay, which is a cross-origin WebSocket. The relay allowlists that origin via ALLOWED_ORIGINS;
+# override the Lab's origins with LAB_ORIGINS if you serve it elsewhere.
 set -euo pipefail
 
 MODE="tunnel"
@@ -127,6 +131,15 @@ if [ "$MODE" = "lan" ]; then
 fi
 
 # --- Relay ----------------------------------------------------------------
+# /ws rejects a browser handshake whose Origin host is not the relay's Host. The Lab runs on a
+# different origin (its own dev server), so allowlist it explicitly.
+LAB_ORIGINS="${LAB_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}"
+if [ -n "${ALLOWED_ORIGINS:-}" ]; then
+  export ALLOWED_ORIGINS="$ALLOWED_ORIGINS,$LAB_ORIGINS"
+else
+  export ALLOWED_ORIGINS="$LAB_ORIGINS"
+fi
+
 log "starting relay on :$PORT ($MODE)…"
 if [ "$MODE" = "lan" ]; then
   ( cd "$ROOT/relay" && TLS_CERT="$CERT" TLS_KEY="$KEY" PORT="$PORT" exec node dist/index.js ) &

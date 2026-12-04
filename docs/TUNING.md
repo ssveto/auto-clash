@@ -53,23 +53,31 @@ server maps `/content/*` to `../host/content/`, so no copy or game change is nee
 
 **Tuning tilt from the Lab (fast path):** with a phone connected, the Lab's **tilt panel pushes its
 values to the phone live** — drag the sliders with the mouse and the phone's steering updates
-immediately, no need to open the tune panel on the phone. Full walkthrough:
-`driving-lab/INSTRUCTION.md`.
+immediately, no need to open the tune panel on the phone. The **Tune compare** panel makes it an
+A/B loop instead of guesswork: **slots A/B/C** hold whole tunes and re-apply with a click or
+**1/2/3** (pushed to the phone instantly), **lap timing** off the track's own checkpoint gates
+scores a slot on the clock (best lap per slot, per circuit), and a **steering trace** reports a
+**twitch** rate (direction changes per second) plus mean |steer| — the fastest read on whether the
+deadzone/smoothing/curve are fighting you. Full walkthrough: `driving-lab/INSTRUCTION.md`.
 
-**Driving from the phone:** start the Lab with a relay, then scan the QR it shows (or open the link)
-on your phone. The phone loads the normal controller (`?room=CODE&tune=1`) and its tilt panel.
+**Driving from the phone:** start the Lab with a relay, then type the join **code** it shows on your
+phone's controller (there is no QR). The phone loads the normal controller and its tilt panel.
 
 ```sh
 # terminal 1: the existing relay (also serves the controller)
 scripts/serve.sh --tunnel
-# terminal 2: the Lab, pointed at the relay; ?join= is the public origin for the QR
+# terminal 2: the Lab, pointed at the relay; ?join= is the origin to open on the phone
 cd driving-lab && npm run dev
 # then open:  http://localhost:8000/?relay=localhost:8443&join=https://<tunnel>.trycloudflare.com
 ```
 
-`?relay=host:port` makes it host a room; `?join=<origin>` is what the QR points at (use the
-Cloudflare tunnel origin so the phone gets HTTPS → tilt works). Without a relay the Lab still runs
-in Keyboard + Analog.
+`?relay=host:port` makes it host a room; `?join=<origin>` is the origin shown under the room code
+(use the Cloudflare tunnel origin so the phone gets HTTPS → tilt works). Without a relay the Lab
+still runs in Keyboard + Analog.
+
+`serve.sh` starts the relay with the Lab's dev origin (`http://localhost:8000`) allowlisted —
+`/ws` otherwise rejects the Lab's cross-origin handshake. Serving the Lab elsewhere? Start the
+relay with `LAB_ORIGINS=http://localhost:<port>`.
 
 **Controls:** WASD/arrows drive, **Space** handbrake, **E** item, **R** reset, **`** toggle the
 handling panel.
@@ -186,6 +194,7 @@ To clear a saved tune without touching code, run this in the browser console and
 | Value | File | Symbol |
 |---|---|---|
 | Driving Lab entry | `driving-lab/src/main.ts` | `main()` |
+| Driving Lab tuning aids (slots, laps, trace) | `driving-lab/src/compare_panel.ts` | `TuneComparePanel` |
 | Driving Lab build (dedupes three/rapier) | `driving-lab/scripts/build.mjs` | `dedupeHostDeps` |
 | Driving Lab dev server (serves `host/content`) | `driving-lab/scripts/build.mjs` | `serveLab` |
 | Track loading (`?track=`) | `host/src/content/track_loader.ts` | `loadTrack` |

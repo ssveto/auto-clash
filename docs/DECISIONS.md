@@ -1487,6 +1487,62 @@ Running log of decisions and open issues. Update this at the end of every sessio
   `npm run bench` on the reference iGPU **60 fps / sim 0.6–0.7 ms** (the change is allocation
   pressure, not frame rate). Scope: host + docs.
 
+- **D139** **The Driving Lab could not join its own relay: a cross-origin `/ws` handshake was
+  rejected, and the failure was invisible** (user: "no QR code in the driving lab, can't connect
+  the phone"). Two causes, both confirmed against the running stack. **(1)** `scripts/serve.sh`
+  started the relay without `ALLOWED_ORIGINS`, but the Lab is served from
+  `http://localhost:8000` and hosts its room on `ws://localhost:8443/ws`; `originAllowed`
+  (`relay/src/index.ts`) compares the `Origin` host with the request `Host`, so the handshake
+  returned **401** (curl-verified). The relay now starts with
+  `http://localhost:8000,http://127.0.0.1:8000` appended to `ALLOWED_ORIGINS` (override with
+  `LAB_ORIGINS`), and the script header says why. **(2)** `driving-lab/src/main.ts` unhid
+  `#join-card` only in `room_created`, so every `state`/`error` line was written into a hidden
+  card — the user saw *no QR and no error*. The card is now revealed as soon as `?relay=` is
+  present, shows the relay endpoint while connecting, turns "reconnect failed" into an actionable
+  message, warns when a missing `?join=` makes the link localhost-only, and explains the missing
+  relay when **Phone** is selected without one. Scope: relay launcher + driving-lab + docs.
+
+- **D140** **Live tuning verified end to end; the Lab now restores the tilt tune it saves** (user:
+  "check if live tuning really works correctly and changes the values immediately"). **Verified,
+  not assumed.** A headless harness ran the Lab (`?relay=…&source=phone`) and the *real* controller
+  page in two separate Chromium instances, emulated a 20° phone tilt with
+  `DeviceOrientation.setDeviceOrientationOverride`, and dragged the Lab's sliders with real `input`
+  events: `maxTiltDeg` 30 → 15 took the phone's steer **0.40 → 0.82**, `steerGain` 0.9 → 0.3 took
+  it back to **0.40**, and the phone's own panel (closed at the time) showed the pushed values.
+  Slider event → WebSocket `tilt` frame was **≈2 ms** when the send window was open; the 100 ms
+  throttle (about 10 pushes/s, well under the relay cap) is the only delay, then the phone applies
+  it synchronously on receipt. Cars are live too: a Node A/B run that halved `brakeForce` mid-stop
+  lengthened the last 50 km/h from **5.6 m to 8.6 m**, and that is now a regression test in
+  `host/test/handling.test.ts` (**175 tests**). **One real bug found:** the Lab's tilt panel writes
+  `autoclash.tilt-tune` but the Lab constructed `MotionController` without `loadStoredTuning()`, so
+  a reload (and every **course switch**, which reloads the page) silently reset the tune — and the
+  next phone join pushed those defaults over the phone's tune. The Lab now restores the stored copy
+  before building the panel, matching what `INSTRUCTION.md` already claimed. Scope: driving-lab +
+  host tests + docs.
+
+- **D141** **Driving Lab: the QR is gone and tuning became an A/B loop** (user: "delete the QR
+  code… just leave the room code… any way to improve this and make it easier to find the most
+  optimal settings for driving with phone tilt"). **Join card:** the QR canvas and the `drawQr`
+  import are removed (`host/src/ui/qr.ts` itself stays for the host lobby). The card now shows the
+  five-character code in large type, a **Copy code** button, and the `?join=` origin to open on the
+  phone — the only two facts a phone needs. **New `driving-lab/src/compare_panel.ts`**
+  (`TuneComparePanel`), three aids, each independently useful: **(1) slots A/B/C** snapshot the
+  whole `TiltTuning`, apply with a click or **1/2/3** (ignored while a form control has focus), and
+  push **immediately** via `sendTilt(true)` rather than waiting for the 100 ms drag throttle. Moving
+  any slider clears the active highlight, so a slot never silently means something else. **(2) Lap
+  timing** runs the game's own `Race` (`lapCount: 99`, so the Lab never finishes) over the loaded
+  track's `checkpoints` — `?track=` circuits only, since the flat course has no gates; `R` restarts
+  the lap. Each slot keeps its **best lap per circuit** in `localStorage`, so a tuning change is
+  scored on the clock. **(3) A steering trace** (last 10 s, peak-preserving downsample) plus a
+  **twitch** metric — direction changes per second over 5 s — which surfaces deadzone/smoothing
+  problems that a lap time hides. Tune slots also let a later session pick up where it left off
+  (`autoclash.tilt-slots`, `autoclash.tilt-bests`); the current tune still persists under the
+  controller's own `autoclash.tilt-tune` key. **Verified headlessly**, Lab + real controller in two
+  Chromium instances: save A=30°/B=20°, then key `1` took the phone to 30 and a click on **B** took
+  it to 20; dragging a slider cleared the highlight; the trace painted 686 green pixels with
+  `twitch 0.8/s`; on `?track=monaco` the lap line ticked 0:01.4 → 0:03.1 while driving. Scope:
+  driving-lab + docs.
+
 ## Open issues (current)
 
 - Phone end-to-end over **LAN TLS** is wired (D107: HTTPS relay + a phone-installable mkcert CA);

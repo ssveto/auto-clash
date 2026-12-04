@@ -11,7 +11,8 @@
  *   WASD / arrows      drive (P1 bindings; Space = handbrake, E = item)
  *   Phone mode         host a room; the real controller at <join>/?room=CODE&tune=1 drives it,
  *                      and the Lab's tilt panel pushes live tuning values to that phone
- *   R                  reset the car to the start
+ *   R                  reset the car to the start (and the lap timer)
+ *   1 / 2 / 3          apply tilt tune slot A / B / C
  *   `                  toggle the handling panel
  *
  * URL params:
@@ -19,7 +20,7 @@
  *   ?track=<id>                     load a real CONTENT_FORMAT track (e.g. `monaco`) instead of
  *                                   the flat test course; the Lab serves host/content at /content/
  *   ?relay=host:port                relay to host a room on, for Phone mode
- *   ?join=https://origin            public origin for the join QR (e.g. a Cloudflare tunnel)
+ *   ?join=https://origin            public origin shown under the join code (e.g. a tunnel)
  *   ?room=CODE                      (informational) prefill shown on the join card
  */
 import RAPIER from "@dimforge/rapier3d-compat";
@@ -38,14 +39,34 @@ import { ChaseCamera } from "../../host/src/render/chase_camera";
 import { addEnvironment } from "../../host/src/render/environment";
 import { PLAYER_COLORS, VehicleView } from "../../host/src/render/vehicle_view";
 import { HandlingTunePanel } from "../../host/src/ui/handling_tune";
-import { drawQr } from "../../host/src/ui/qr";
+import { Race, type RaceCheckpoint } from "../../host/src/race/race";
 
 import { MotionController } from "../../controller/src/motion";
-import { TunePanel } from "../../controller/src/tune";
+import { TunePanel, loadStoredTuning } from "../../controller/src/tune";
+import { TuneComparePanel } from "./compare_panel";
 
 const FIXED = 1 / 60;
 const SPAWN: Vec3 = { x: 0, y: 0.8, z: 70 };
 const SPAWN_YAW = 0; // heading -Z, towards the skidpad
+
+/** Keyboard shortcuts for the tune slots (Digit1..3 and the numeric row's aliases). */
+const SLOT_KEYS: Record<string, number> = {
+  Digit1: 0,
+  Digit2: 1,
+  Digit3: 2,
+  Numpad1: 0,
+  Numpad2: 1,
+  Numpad3: 2,
+};
+
+/** True when a form control has focus, so a slot shortcut must not swallow the key. */
+function isTypingTarget(element: Element | null): boolean {
+  return (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLSelectElement ||
+    element instanceof HTMLTextAreaElement
+  );
+}
 
 type SteerSource = "keyboard" | "phone";
 
@@ -59,6 +80,12 @@ function el<T extends HTMLElement>(id: string): T {
 
 function param(name: string): string | null {
   return new URLSearchParams(location.search).get(name);
+}
+
+/** True when this page is only reachable from the machine running the Lab. */
+function isLoopbackHost(): boolean {
+  const host = location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
 }
 
 async function main(): Promise<void> {
@@ -84,6 +111,7 @@ async function main(): Promise<void> {
   let spawn: Vec3 = { ...SPAWN };
   let spawnYaw = SPAWN_YAW;
   let courseName = "Flat test course";
+  let checkpoints: RaceCheckpoint[] = [];
   if (trackId !== "") {
     const entry = manifest.find((track) => track.id === trackId);
     const track = await loadTrack(trackId, entry?.path ?? trackId);
@@ -95,6 +123,11 @@ async function main(): Promise<void> {
       spawnYaw = (first.yawDeg * Math.PI) / 180;
     }
     courseName = track.name;
+    // The track's own gates drive the lap timer (CONTENT_FORMAT §4); a flat course has none.
+    checkpoints = track.checkpoints.map((checkpoint) => ({
+      position: { ...checkpoint.position },
+      width: checkpoint.width,
+    }));
   } else {
     buildCourse(scene, world);
   }
@@ -130,14 +163,28 @@ async function main(): Promise<void> {
   camera.camera.aspect = window.innerWidth / window.innerHeight;
   camera.camera.updateProjectionMatrix();
 
+  // --- Lap timing ----------------------------------------------------------
+  // A one-car Race over the track's own gates. 99 laps so the Lab never "finishes": it just keeps
+  // timing, which is what makes a tune change measurable on the clock.
+  const makeRace = (): Race | null =>
+    checkpoints.length < 2
+      ? null
+      : new Race({ checkpoints, lapCount: 99, playerCount: 1, countdownSeconds: 0 });
+  let race = makeRace();
+  let lapStartAt = 0;
+  let lastLapSeen: number | null = null;
+  const raceSnapshot = [{ position: { x: 0, y: 0, z: 0 } }];
+
   // --- Input sources -------------------------------------------------------
   const keys = new KeyboardSource("wasd");
   const phone = new PhoneInputSource();
   const input = createPlayerInput();
 
   // The phone tilt curve. The Lab owns a `MotionController` so the tilt panel can read/write its
-  // knobs; changes are pushed live to the connected phone (see `sendTilt`).
+  // knobs; changes are pushed live to the connected phone (see `sendTilt`). The panel persists to
+  // `localStorage`, so restore that copy first — a course switch reloads the page.
   const motion = new MotionController();
+  motion.setTuning(loadStoredTuning());
 
   let source: SteerSource = "keyboard";
   if (param("source") === "phone") {
@@ -153,7 +200,7 @@ async function main(): Promise<void> {
   // --- Network (Phone mode) ------------------------------------------------
   const relayParam = param("relay");
   const joinParam = param("join");
-  // Only an http(s) origin reaches the QR: the value goes straight into the join link.
+  // Only an http(s) origin is shown to the phone: the value goes straight into the join card.
   const validatedJoin = ((): string => {
     if (joinParam === null || joinParam === "") {
       return "";
@@ -170,23 +217,57 @@ async function main(): Promise<void> {
   const joinLink = el("join-link");
   const joinCode = el("join-code");
   const joinStatus = el("join-status");
+  const joinCopy = el<HTMLButtonElement>("join-copy");
+  const relayEndpoint = relayUrl(relayParam);
   let phoneConnected = false;
   let activePlayerId: string | null = null;
   let net: NetClient | null = null;
 
+  joinCopy.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(joinCode.textContent ?? "").catch(() => {});
+    joinCopy.textContent = "Copied";
+    window.setTimeout(() => (joinCopy.textContent = "Copy code"), 1000);
+  });
+
+  /** Phone mode without a relay can never receive input; say what to run instead of doing nothing. */
+  const showPhoneNeedsRelay = (): void => {
+    joinCard.hidden = false;
+    joinCode.textContent = "·····";
+    joinLink.textContent = "";
+    joinCopy.hidden = true;
+    joinStatus.textContent =
+      "Phone mode needs the relay — start scripts/serve.sh --tunnel, then reopen this page with ?relay=localhost:8443&join=https://<tunnel origin>";
+  };
+
   if (networking) {
+    // Show the card before the relay answers. It used to appear only on `room_created`, so a
+    // rejected or absent relay left the user with no room code and no error at all.
+    joinCard.hidden = false;
+    joinCode.textContent = "·····";
+    joinLink.textContent = relayEndpoint;
+    joinCopy.hidden = true;
+    joinStatus.textContent = `relay: connecting to ${relayEndpoint}…`;
     net = new NetClient();
     net.events.on("state", (state) => {
-      joinStatus.textContent = `relay: ${String(state)}`;
+      const text = String(state);
+      if (text === "reconnect failed") {
+        joinStatus.textContent = `relay: cannot reach ${relayEndpoint} — is scripts/serve.sh running, and does it allow this Lab origin (ALLOWED_ORIGINS)?`;
+      } else if (text === "connecting") {
+        joinStatus.textContent = `relay: connecting to ${relayEndpoint}…`;
+      } else {
+        joinStatus.textContent = `relay: ${text}`;
+      }
     });
     net.events.on("room_created", (code) => {
       const origin = validatedJoin !== "" ? validatedJoin : location.origin;
-      const url = `${origin}/?room=${String(code)}&tune=1`;
       joinCode.textContent = String(code);
-      joinLink.textContent = url;
-      drawQr(el<HTMLCanvasElement>("join-qr"), url, 5);
+      joinLink.textContent = origin;
+      joinCopy.hidden = false;
       joinCard.hidden = false;
-      joinStatus.textContent = "Scan to drive from your phone.";
+      joinStatus.textContent =
+        validatedJoin === "" && isLoopbackHost()
+          ? `Open ${origin} on your phone — but this page is only reachable here. Add &join=<public origin> (the tunnel origin) first.`
+          : `Open ${origin} on your phone and type this code.`;
     });
     net.events.on("player_joined", (message) => {
       const joined = message as PlayerJoined;
@@ -215,7 +296,18 @@ async function main(): Promise<void> {
       joinStatus.textContent = `${error.code}: ${error.message}`;
     });
     net.hostRoom(relayUrl(relayParam));
+  } else if (source === "phone") {
+    showPhoneNeedsRelay();
   }
+
+  // --- Tuning aids: slots, lap times, steering trace ------------------------
+  const compare = new TuneComparePanel(motion, {
+    courseKey: trackId === "" ? "flat" : trackId,
+    onChange: () => {
+      tilt.refresh();
+      sendTilt(true); // a slot click is deliberate: push immediately, past the drag throttle
+    },
+  });
 
   // --- Control bar ---------------------------------------------------------
   const sourceButtons = Array.from(
@@ -233,6 +325,11 @@ async function main(): Promise<void> {
       if (next === "keyboard" || next === "phone") {
         source = next;
         paintSources();
+        if (next === "phone" && net === null) {
+          showPhoneNeedsRelay();
+        } else if (next === "keyboard" && net === null) {
+          joinCard.hidden = true;
+        }
       }
     });
   }
@@ -243,6 +340,13 @@ async function main(): Promise<void> {
   window.addEventListener("keydown", (event) => {
     if (event.code === "KeyR") {
       reset();
+      return;
+    }
+    // 1/2/3 flip tune slots while driving — the fastest way to A/B a setting. Ignore the keys
+    // while a control has focus so they still type into the feedback box.
+    const slot = SLOT_KEYS[event.code];
+    if (slot !== undefined && !isTypingTarget(document.activeElement)) {
+      compare.applySlot(slot);
     }
   });
   window.addEventListener("resize", () => {
@@ -253,6 +357,10 @@ async function main(): Promise<void> {
 
   function reset(): void {
     vehicle.placeAt(spawn, spawnYaw);
+    race = makeRace();
+    lapStartAt = 0;
+    lastLapSeen = null;
+    compare.resetLap();
   }
 
   function readInput(dt: number): PlayerInput {
@@ -302,6 +410,13 @@ async function main(): Promise<void> {
       readInput(FIXED);
       vehicle.update(FIXED, input);
       world.step();
+      if (race !== null) {
+        const position = vehicle.position();
+        raceSnapshot[0].position.x = position.x;
+        raceSnapshot[0].position.y = position.y;
+        raceSnapshot[0].position.z = position.z;
+        race.update(FIXED, raceSnapshot);
+      }
       accumulator -= FIXED;
       steps += 1;
     }
@@ -314,11 +429,32 @@ async function main(): Promise<void> {
     // Feed the phone's live steer into the tilt panel's meter (the Lab doesn't steer locally).
     motion.steer = phoneConnected ? phone.steer : 0;
     tilt.tick();
+    compare.tick(input.steer, dt);
+    updateLap();
     camera.update(vehicle, dt);
     renderer.render(scene, camera.camera);
     sendTilt();
     updateTelemetry();
     requestAnimationFrame(frame);
+  }
+
+  /** Current/last lap for the panel, plus the per-slot best when a lap completes. */
+  function updateLap(): void {
+    if (race === null) {
+      compare.setLap(null);
+      return;
+    }
+    // One car, so progress()[0] is ours. `lastLapTime` changes only on a gate-0 crossing.
+    const progress = race.progress()[0];
+    if (progress !== undefined) {
+      const last = progress.lastLapTime;
+      if (last !== null && last !== lastLapSeen) {
+        lastLapSeen = last;
+        lapStartAt = race.raceTime;
+        compare.lapCompleted(last);
+      }
+      compare.setLap({ current: race.raceTime - lapStartAt, last });
+    }
   }
 
   function updateTelemetry(): void {
